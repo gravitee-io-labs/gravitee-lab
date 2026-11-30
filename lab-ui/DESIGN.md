@@ -535,7 +535,11 @@ What the person sees is in [docs/lab-ui.md](../docs/lab-ui.md#the-guide-and-the-
     bullets and numbers one item to a line, a quote as a calm callout (never a warning), tables for reference, links
     underlined, code in a box, images and diagrams spaced, nothing glued to what is above it.
   - It is a container of its own (`guide`), so it adapts to its own width wherever it is: under 520 px the step count goes.
-  - Check a long page at 600, 750 and 1000 px of guide, light and dark.
+    Beside the UIs, its panel is a container too (`guide-pane`): under 440 px the guide's side margins go from 28 to 16 px.
+  - Its text has one size, `--text-scale`, a share that every font size of its text is multiplied by (its spacing between blocks too);
+    the controls in it, its bar and its buttons keep theirs. *A−* and *A+* (`playground.js`) move it by the steps of a
+    browser's zoom, 80 to 200 %, kept in this browser; a guide of one page has the bar for them alone.
+  - Check a long page at 320, 600, 750 and 1000 px of guide, and at 200 % of text, light and dark.
 
 ## The model
 
