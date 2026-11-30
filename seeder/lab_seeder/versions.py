@@ -84,10 +84,13 @@ RELEASES = {
         APIM, "The application of an agent of the AI catalog (`identity` and `access` of an agent file)",
         {"4.13.0": "absent"},
         {"absent": "The seed stops on an agent file that gives them, before any call, with what to write instead",
-         "served": "The seed makes the application and subscribes it",
+         "served": "The seed makes the application and subscribes it; an Agent Identity Provider stops the seed before "
+                   "any change",
          "identity": "The seed links the agent to the AM application of its client id, which makes the agent's "
                      "application, and subscribes it; Re-seed resumes a subscription that was paused. An agent file "
-                     "that gives `access` gives an `identity` too, or the seed stops before any change"}),
+                     "that gives `access` gives an `identity` too, or the seed stops before any change. An identity "
+                     "may be the client id of an Agent Identity Provider (`seed/aim/agent-identity-providers/`), which "
+                     "the seed registers and associates with the agent; read on 4.14.0-alpha.1 only"}),
     "dashboard-module": Behavior(
         APIM, "The module of a dashboard",
         {"4.13.0": "required"},
