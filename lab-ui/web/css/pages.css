@@ -439,6 +439,10 @@
 .tab-alert { display: inline-flex; flex: none; color: var(--warn); }
 .tab-alert svg { width: 13px; height: 13px; }
 .pg-tools { display: flex; flex: none; gap: 2px; margin-left: auto; }
+/* Full screen (workspace.js): the card alone, with a narrow margin, on the whole window */
+body.full-screen { grid-template-columns: minmax(0, 1fr); }
+body.full-screen :is(.sidebar, #banner, #page-playground .page-head, #pg-progress) { display: none; }
+body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
 .pg-panels { position: relative; flex: 1; min-height: 0; }
 .pg-split .pg-panel { position: absolute; inset: 0; }
 .pg-split .pg-side { display: block; max-height: none; overflow: auto; align-self: stretch; }   /* it fills its panel, which the terminal may shorten: start would give it its content's height */

@@ -496,6 +496,8 @@ A playground that is on shows its guide beside its UIs. The page does not scroll
   with it open), the guide goes over the UIs. Nothing else changes.
 - **Hide the guide**: the button at the left of the tabs hides the guide, and the UIs take the whole card; it shows the
   guide again. Whether it is hidden is kept in this browser, for every playground.
+- **Full screen**: the button at the right of the tabs puts the browser in full screen and leaves only the guide and the
+  UIs on screen, without the menu and the page's head. Press Escape or the button again to leave it.
 - **The guide**: one page per section, with previous and next, a page picker, and its own address
   (`#/playgrounds/acme-shop/4`). It opens on the page you read last. Diagrams are drawn from Mermaid blocks. A play icon
   runs an action in the playground's app, and an eye opens a page of one of the UIs in its tab: in a sentence they read as

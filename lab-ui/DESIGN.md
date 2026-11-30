@@ -486,6 +486,10 @@ What the person sees is in [docs/lab-ui.md](../docs/lab-ui.md#the-guide-and-the-
   has what is left of the window: no width cap, narrow side margins, which is all that sets it apart from the other
   pages, whose menu it keeps. The two panels are columns, or rows (`.rows`) when the card has not the width for both
   (`fits`, `split.js`): the same panels, nothing is unloaded or disabled, only the divider goes.
+- **Full screen** (`fullScreen`, `workspace.js`): the page, not the card, goes to the browser's full screen, so that a menu, a
+  tooltip or a dialog it opens still shows over it; `body.full-screen` hides the menu, the banner, the page's head and the
+  progress of a job. Leaving the browser's full screen leaves it, and so does leaving the card. It is not kept: a browser goes
+  full screen only on a click.
 - **Frames.** A frame is made when its tab is first shown and **never drawn again by a refresh**: its card is written
   once (`setHTML` keeps it as long as its text is the same) and what changes is written apart, so nothing that the state
   holds may be in the card's own text.
