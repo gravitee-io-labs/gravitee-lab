@@ -742,7 +742,8 @@ class RulesAlone(Governance):
         return {"id": id, "toolIds": [], "tools": [], "argumentConditions": [], "notifications": {"mode": "NONE"},
                 "ruleAccess": body.get("ruleAccess") or [{"type": "USER", "id": "user-admin", "displayName": "Admin"}],
                 "canManage": True, "published": body["enabled"], "createdAt": "2026-11-25T00:00:00Z",
-                "updatedAt": "2026-11-25T00:00:00Z", **body, "approvers": approvers, "version": before.get("version", 0) + 1}
+                "updatedAt": "2026-11-25T00:00:00Z", "timeToRunSeconds": before.get("timeToRunSeconds", 3600), **body,
+                "approvers": approvers, "version": before.get("version", 0) + 1}
 
     def replace_versioned(self, call):
         found = self.world.rules.get(call.path.rsplit("/", 1)[1])
@@ -750,6 +751,8 @@ class RulesAlone(Governance):
             return 409, {"message": "The rule changed since", "http_status": 409}
         if not call.json.get("ruleAccess"):
             return 400, {"message": "ruleAccess must name at least one user or group", "http_status": 400}
+        if call.json.get("timeToRunSeconds") is None:   # 4.14.0
+            return 400, {"message": "must not be null", "path": "update.arg1.timeToRunSeconds", "http_status": 400}
         return self.world.replace_rule(call)
 
     def test_a_rule_is_created_with_its_approvers_by_id_and_the_time_they_have(self):
@@ -774,6 +777,7 @@ class RulesAlone(Governance):
         [sent] = [call.json for call in self.platform.sent("PUT", re.compile(RULES + "/[^/]+"))]
         self.assertEqual((sent["timeToDecideSeconds"], sent["version"]), (60, 1))
         self.assertEqual(sent["ruleAccess"], [{"type": "USER", "id": "user-admin", "displayName": "Admin"}])
+        self.assertEqual(sent["timeToRunSeconds"], 3600)
         self.assertEqual(self.rule()["version"], 2)
 
     def test_a_group_approves_by_its_id_in_the_environment(self):

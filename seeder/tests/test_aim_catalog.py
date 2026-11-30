@@ -598,8 +598,8 @@ class AgentFromCard(Catalog):
     def test_a_sponsor_on_a_platform_that_keeps_none_stops_the_seed_before_any_call(self):
         self.version("4.13.6", versions.APIM)
         self.seed_files({"aim/agents/acme-bakery-ace.yaml": AGENT_FILE + "sponsor: {user: camille}\n"})
-        with self.assertRaisesRegex(common.SeedError, "The agent 'ace' names a sponsor or is entered by hand: the build "
-                                                      "4.14.0-alpha.1 keeps them"):
+        with self.assertRaisesRegex(common.SeedError, "The agent 'ace' names a sponsor or is entered by hand: API "
+                                                      "Management 4.14.0 and later, the build 4.14.0-alpha.1"):
             aim_catalog.check()
         self.assertEqual(self.platform.calls, [])
 
@@ -645,8 +645,8 @@ class AgentByHand(Catalog):
 
     def test_a_platform_that_registers_from_a_card_only_stops_the_seed_before_any_call(self):
         self.version("4.13.6", versions.APIM)
-        with self.assertRaisesRegex(common.SeedError, "The agent 'triage' names a sponsor or is entered by hand: the build "
-                                                      "4.14.0-alpha.1"):
+        with self.assertRaisesRegex(common.SeedError, "The agent 'triage' names a sponsor or is entered by hand: API "
+                                                      "Management 4.14.0 and later, the build 4.14.0-alpha.1"):
             aim_catalog.check()
         self.assertEqual(self.platform.calls, [])
 

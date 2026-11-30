@@ -271,8 +271,10 @@ class Governance:
                 log(SECTION, f"✓ Approval rule created: {name}")
                 controls.touched()
             elif differs(found, body):
-                # What a replace of the rules variant needs: the version it is based on, and who manages the rule
-                kept = {key: found[key] for key in ("version", "ruleAccess") if key in found} if chosen == "rules" else {}
+                # What a replace of the rules variant needs: the version it is based on, who manages the rule, and the
+                # time an approved call has to run, which 4.14.0 refuses to be without and the file does not give
+                kept = {key: found[key] for key in ("version", "ruleAccess", "timeToRunSeconds")
+                        if key in found and key not in body} if chosen == "rules" else {}
                 self.aim.put(f"/approval-rules/{found['id']}", json={**body, **kept})
                 log(SECTION, f"✓ Approval rule updated: {name}")
                 controls.touched()
