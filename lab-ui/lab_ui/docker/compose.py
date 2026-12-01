@@ -1145,9 +1145,11 @@ def ps(variable=None):
     of). Asked by project name from a folder without compose files, so containers of what was turned off since are
     listed too. Docker has PS_TIMEOUT seconds to answer: "Docker did not answer within 10 s" otherwise."""
     command = [*by_name(), "ps", "-a", "--format", "json"]
-    rc, out, err = run(command, timeout=PS_TIMEOUT, cwd=scratch())
+    # And without COMPOSE_FILE: from Compose 5.8.1, a file it names is read even with -p, here where it is not
+    environ = {name: value for name, value in environment().items() if name != "COMPOSE_FILE"}
+    rc, out, err = run(command, timeout=PS_TIMEOUT, cwd=scratch(), environ=environ)
     if rc != 0 and "No such container" in err:   # removed while Compose was listing them: a job recreates it
-        rc, out, err = run(command, timeout=PS_TIMEOUT, cwd=scratch())
+        rc, out, err = run(command, timeout=PS_TIMEOUT, cwd=scratch(), environ=environ)
     if rc == 124:
         raise ComposeError(f"Docker did not answer within {PS_TIMEOUT} s")
     if rc != 0:

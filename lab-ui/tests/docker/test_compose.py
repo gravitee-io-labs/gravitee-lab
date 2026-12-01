@@ -607,10 +607,11 @@ class Containers(Case):
         """What `call` makes of Docker's answers to `compose ps`, given in turn."""
         answers = list(answers)
 
-        def run(cmd, timeout, cwd=None):
+        def run(cmd, timeout, cwd=None, environ=None):
             self.asked.append(cmd)
+            self.environs.append(environ)
             return (0, inspected, "") if cmd[1:3] == ["container", "inspect"] else answers.pop(0)
-        self.asked = []
+        self.asked, self.environs = [], []
         with mock.patch.object(compose, "project_name", return_value="lab"), \
                 mock.patch.object(compose, "run", side_effect=run):
             return call()
@@ -644,6 +645,15 @@ class Containers(Case):
         self.assertEqual({name: (c["config_hash"], c["image_id"]) for name, c in found.items()},
                          {"kiosk": ("h1", "sha256:k"), **dict.fromkeys(names[1:], (None, None))})
         self.assertNotIn("variable", found["kiosk"])   # not asked: not read
+
+    def test_asked_without_the_files_that_compose_file_names(self):
+        # Compose 5.8.1 reads the files COMPOSE_FILE names even with -p, from the folder it runs in: the scratch
+        # folder has none, and every listing failed ("compose file ... set by COMPOSE_FILE environment variable is invalid")
+        with mock.patch.object(compose, "scratch", return_value=Path("/scratch")):
+            self.ps((0, "", ""))
+        self.assertEqual(self.asked, [[*compose.COMPOSE, "-p", "lab", "ps", "-a", "--format", "json"]])
+        self.assertNotIn("COMPOSE_FILE", self.environs[0])
+        self.assertEqual(self.environs[0]["COMPOSE_EXPERIMENTAL_GIT_REMOTE"], "false")   # the rest of environment()
 
     def test_a_container_removed_while_they_are_listed_is_asked_again(self):
         line = {"Service": "kiosk", "State": "running", "Name": "gio-kiosk"}
