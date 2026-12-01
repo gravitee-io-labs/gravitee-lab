@@ -72,6 +72,9 @@ jobs:
           version: latest
       - name: Check with the newest Compose
         run: make check
+      # make check reads files: these run Compose as the Lab UI does (by project name, in folders, with its environment)
+      - name: Run Compose as the Lab UI does, with the newest Compose
+        run: python3 lab-ui/tests/run.py tests.docker.test_compose
 
   # The Makefile's messages and helpers, install.sh and gravitee-lab, the workflows and the conventions of the Compose files
   repository:

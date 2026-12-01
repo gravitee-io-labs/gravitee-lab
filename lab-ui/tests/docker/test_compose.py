@@ -624,6 +624,9 @@ class Containers(Case):
             "state": "running", "health": "healthy", "status": "Up 5 minutes (healthy)", "exit_code": 0,
             "image": "graviteeio/apim-gateway:4", "name": "gio-gateway", "ports": ["8082", "18082"], "oom": False,
             "restarts": 0, "config_hash": None, "image_id": None}})
+        # Asked by project name, which run() gives no file (ByName)
+        self.assertEqual(self.asked[0], [*compose.COMPOSE, "-p", "lab", "ps", "-a", "--format", "json"])
+        self.assertTrue(compose.asked_by_name(self.asked[0]))
 
     def test_inspect_tells_a_memory_kill_and_the_recent_restarts(self):
         def started(seconds_ago):
@@ -987,6 +990,27 @@ class Environment(Case):
         self.assertEqual(found["COMPOSE_EXPERIMENTAL_GIT_REMOTE"], "false")
         self.assertEqual(found["COMPOSE_EXPERIMENTAL_OCI_REMOTE"], "false")
         self.assertEqual(found["SHELL_KEEPS"], "this")
+
+    def test_a_command_by_project_name_names_no_file(self):
+        # Compose 5.8.1 reads the files that a set COMPOSE_FILE names even with -p, and takes an unset one from .env: an
+        # empty one is neither. Every other command reads the core and what is on, and what a caller sets wins
+        show = ["sh", "-c", 'printf "%s|%s" "${COMPOSE_FILE-unset}" "$COMPOSE_EXPERIMENTAL_GIT_REMOTE"']
+        by_name = [*compose.COMPOSE, "-p", "lab", "ps"]
+        found, real = [], subprocess.Popen
+
+        def popen(cmd, **how):
+            found.append(how["env"]["COMPOSE_FILE"])
+            return real(show, **how)
+        with mock.patch.object(compose.subprocess, "Popen", side_effect=popen):
+            self.assertEqual(compose.run(by_name, timeout=20)[1], "|false")
+            self.assertEqual(compose.run([*compose.COMPOSE, "ps"], timeout=20)[1], "docker-compose.yml:.lab/on.yml|false")
+            self.assertEqual(compose.run(by_name, timeout=20, env={"COMPOSE_FILE": "a.yml"})[1], "a.yml|false")
+            process = compose.spawn(by_name)
+            self.assertEqual(process.stdout.read(), "|false")
+            process.wait(10)
+            process.stdout.close()
+            compose.release(process)
+        self.assertEqual(found, ["", "docker-compose.yml:.lab/on.yml", "a.yml", ""])
 
     def test_a_command_gets_the_environment_it_is_given_in_place_of_the_shells(self):
         # scrubbed_environment() and build_environment() are given whole: nothing of the shell stays under them
@@ -1386,6 +1410,37 @@ echo "$@" >> "$GIT_LOG"
 exit 1
 """
 CORE = "name: lab\nservices:\n  core:\n    image: busybox\n"
+
+
+@unittest.skipUnless(COMPOSE_5, "Docker Compose 5 or later is not installed: what it does by project name is not tried")
+class ByName(ProjectFolder):
+    """What Compose itself does with a command of the Lab by project name, in a folder whose .env names a file that is not
+    there, as the Lab's .env names the core and what is on: it reads no file and goes as far as asking Docker. The Docker
+    it is given does not answer, so no lab is touched. Compose 5.8.1 read the file, and failed on it."""
+
+    def setUp(self):
+        super().setUp()
+        self.write(".env", "COMPOSE_FILE=missing.yml\n")
+        # A socket that is not there, at a short path (one under a long temporary folder is refused for its length)
+        self.start(mock.patch.dict(os.environ, {"DOCKER_HOST": f"unix:///tmp/gravitee-lab-test-{os.getpid()}.sock"}))
+
+    def test_it_reads_no_file_and_asks_docker(self):
+        for verb in (["ps", "-a", "--format", "json"], ["stop"], ["restart"], ["rm", "--stop", "--force", "-v"],
+                     ["down", "-v"]):
+            with self.subTest(verb=verb[0]):
+                code, _, err = compose.run([*compose.COMPOSE, "-p", "lab", *verb], timeout=60)
+                self.assertNotEqual(code, 0)
+                self.assertNotIn("COMPOSE_FILE", err)
+                self.assertTrue(compose.unreachable(err), err)
+
+    def test_a_job_reads_no_file_either(self):
+        process = compose.spawn([*compose.COMPOSE, "-p", "lab", "down", "-v"])
+        said = process.stdout.read()
+        process.wait(60)
+        process.stdout.close()
+        compose.release(process)
+        self.assertNotIn("COMPOSE_FILE", said)
+        self.assertTrue(compose.unreachable(said), said)
 
 
 @unittest.skipUnless(COMPOSE_5, "Docker Compose 5 or later is not installed: what a file can make it do is not tried")
