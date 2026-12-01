@@ -5,6 +5,8 @@ import itertools
 import json
 import re
 
+import yaml
+
 from lab_seeder import aim_proxies
 from lab_seeder import common
 from lab_seeder import versions
@@ -137,7 +139,9 @@ class World:
     def detail(self, call):
         proxy_id = ids(call)[0]
         if proxy_id in self.studios:
-            return 200, {"id": proxy_id, "fgaEnabled": self.studios[proxy_id]["fgaEnabled"]}
+            studio = self.studios[proxy_id]
+            return 200, {"id": proxy_id, "fgaEnabled": studio["fgaEnabled"],
+                         "humanApprovalEnabled": studio.get("humanApprovalEnabled", False)}
         api = self.apis[proxy_id]
         return 200, {"id": proxy_id, "supportedProtocolVersions": api["supported"], "endpointProtocolVersions": api["endpointSupported"],
                      "fgaEnabled": True}
@@ -564,6 +568,50 @@ class WithStudio(Proxies):
 
 
 class Studios(WithStudio):
+
+    def test_a_plain_studio_switches_approval_and_reseeds_without_writes(self):
+        self.version("4.14.0-alpha.1", versions.APIM)
+        path = "aim/studios/acme-bakery-toolkit.yaml"
+        switch = AIM + "/mcp-proxies/studio-1/human-approval"
+
+        def set_approval(call):
+            self.the_studio()["humanApprovalEnabled"] = call.json["enabled"]
+            return 204
+
+        self.platform.add({("GET", switch): lambda _: (200, {"enabled": self.the_studio().get("humanApprovalEnabled", False)}),
+                           ("PUT", switch): set_approval})
+        for enabled in (True, False):
+            self.seed_files({path: STUDIO_UNCHECKED + f"\nhumanApproval: {{enabled: {str(enabled).lower()}}}\n"})
+            self.platform.calls.clear()
+            self.seed()
+            self.assertEqual(self.the_studio()["humanApprovalEnabled"], enabled)
+            self.assertEqual(self.platform.changes()[-2:], [("PUT", switch), ("POST", V2 + "/apis/studio-1/deployments")])
+            self.platform.calls.clear()
+            self.seed()
+            self.assertEqual(self.platform.changes(), [])
+
+    def test_a_plain_studio_applies_the_hold_window_where_the_platform_exposes_its_flow(self):
+        self.version("4.13.0-amp-demo-SNAPSHOT", versions.APIM)
+        spec = yaml.safe_load(STUDIO_UNCHECKED)
+        spec["protocolVersion"] = spec.pop("supportedProtocolVersions")[0]
+        spec["humanApproval"] = {"holdWindowMs": 8000}
+        self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": yaml.safe_dump(spec)})
+        switch = AIM + "/mcp-proxies/studio-1/human-approval"
+
+        def set_approval(call):
+            self.the_studio()["humanApprovalEnabled"] = call.json["enabled"]
+            self.world.apis["studio-1"]["flows"] = [{"name": aim_proxies.APPROVAL_FLOW,
+                                                   "request": [{"policy": aim_proxies.APPROVAL, "configuration": {}}]}]
+            return 204
+
+        self.platform.add({("PUT", switch): set_approval})
+        aim_proxies.check()
+        self.seed()
+        flow = self.world.apis["studio-1"]["flows"][0]
+        self.assertEqual(flow["request"][0]["configuration"]["holdWindowMs"], 8000)
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.platform.changes(), [])
 
     def test_the_studio_is_made_from_the_catalog_tools_with_their_aliases_and_ships_with_its_authorization_check_on(self):
         self.seed()
