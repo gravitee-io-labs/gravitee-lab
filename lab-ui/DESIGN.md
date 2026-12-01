@@ -546,6 +546,8 @@ What the server decides and the page shows. A name in backticks is the code to r
 - Truth is the running containers and `.lab/on.yml` (`ON_FILE` in `paths.py`, "the on file"): an `include` list of at
   most one playground, then the add-ons turned on. Nothing on is an empty file. Compose reads it with the core through
   `COMPOSE_FILE`, which the Lab UI sets for its own commands and `.env.example` gives `.env`, for a command typed by hand.
+  A command by project name gets it empty, and reads no file (`compose.WITHOUT_FILES`). What else a command gets whatever
+  the shell says, and what of the shell it does not get, are `compose.PINNED` and `compose.NOT_CARRIED`.
 - Every add-on, setup and playground has two facts, both always shown.
   - Whether it is on (`on`): part of what runs with the platform.
   - What its containers do (`state`): running; partly running (`partly`: some run, the others stopped cleanly or were
@@ -622,8 +624,8 @@ What the server decides and the page shows. A name in backticks is the code to r
     changed meanwhile: try again*, before it removes, installs or writes anything (`layers.unchanged`). A Start on This
     machine writes what it brings for this machine, whatever platform it ran on before (the plan's `targets`), and makes
     again what of that runs, with the gateways its two files configure (`restarts`).
-  - Nothing is removed as an orphan: what was stopped on purpose stays stopped, what was started outside the Lab UI
-    stays.
+  - Nothing is removed as an orphan, whatever `COMPOSE_REMOVE_ORPHANS` says: what was stopped on purpose stays stopped,
+    what was started outside the Lab UI stays.
 - **Side effects are asked first.** The plan (`layers.plan`) lists what starts, stops (it runs), is turned off (it is on
   and does not run), is kept (what something else that is on uses, what a playground's seed created) and restarts.
   - When the action does more than the item (it starts, stops or turns off anything else, keeps an add-on, restarts

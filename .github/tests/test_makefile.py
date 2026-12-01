@@ -14,7 +14,11 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCKER = """#!/bin/sh
 echo "$*" >> "$FAKE_DOCKER_LOG"
 echo "${COMPOSE_FILE-unset} $*" >> "$FAKE_DOCKER_LOG.files"
+echo "${COMPOSE_PATH_SEPARATOR-unset}|${COMPOSE_REMOVE_ORPHANS-unset}|${COMPOSE_ENV_FILES-unset}|${COMPOSE_DISABLE_ENV_FILE-unset} $*" \
+    >> "$FAKE_DOCKER_LOG.shell"
 [ "$1 $2" = "compose version" ] && { echo 5.6.0; exit; }
+# The project's name, as Compose answers it for the core: FAKE_NAME, gravitee when it is unset; set empty, Compose refuses
+[ "$1 $2 $3 $4" = "compose -f docker-compose.yml config" ] && { [ -n "${FAKE_NAME-gravitee}" ] || exit 1; echo "name: ${FAKE_NAME-gravitee}"; exit; }
 if [ "$1" = info ]; then
     case "$FAKE_DAEMON" in
     denied) echo "permission denied while trying to connect to the docker API at unix:///var/run/docker.sock" >&2
@@ -121,6 +125,35 @@ class MakefileTest(unittest.TestCase):
         by_name = [line for line in files if "compose -p" in line]
         self.assertEqual(len(by_name), 3)
         self.assertTrue(all(line.startswith(" compose -p gravitee ") for line in by_name), by_name)
+
+    def test_the_project_is_the_name_compose_gives(self):
+        # A COMPOSE_PROJECT_NAME of the shell or .env names the project of the targets without -p: stop names the same
+        self.assertEqual(0, self.make("stop", FAKE_NAME="lab2")[0])
+        self.assertIn("compose -p lab2 stop", self.log.read_text().splitlines())
+        # Compose cannot read it (a .env it refuses, a name it finds invalid): nothing is stopped, no name is guessed
+        self.log.write_text("")
+        code, out = self.make("stop", FAKE_NAME="")
+        self.assertNotEqual(0, code)
+        self.assertIn("Compose cannot read the project's name", out)
+        self.assertNotIn("compose -p", self.log.read_text())
+
+    def test_compose_reads_the_lab_s_env_with_its_separator_and_removes_no_orphan_unasked(self):
+        # As the Lab UI's commands, whatever the shell says
+        shell = {"COMPOSE_PATH_SEPARATOR": ";", "COMPOSE_REMOVE_ORPHANS": "true", "COMPOSE_ENV_FILES": ".env.other",
+                 "COMPOSE_DISABLE_ENV_FILE": "true"}
+        self.assertEqual(0, self.make("stop", **shell)[0])
+        # The commands of the recipes (make 3.81 gives no exported variable to $(shell), where the project's name is
+        # asked with -f and nothing is removed)
+        logged = Path(f"{self.log}.shell").read_text().splitlines()
+        calls = [call for call in logged if " compose -p " in call]
+        self.assertTrue(calls)
+        for call in calls:
+            self.assertTrue(call.startswith(":|false|unset|unset "), call)
+        # The project's name is asked with the lab's .env too (-f names the file, and nothing is removed)
+        asked = [call for call in logged if " compose -f docker-compose.yml config " in call]
+        self.assertTrue(asked)
+        for call in asked:
+            self.assertIn("|unset|unset compose -f", call)
 
     # docker is running, or is not
 

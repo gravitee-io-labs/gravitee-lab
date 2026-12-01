@@ -135,10 +135,19 @@ def scratch():
 NO_REMOTE = {"COMPOSE_EXPERIMENTAL_GIT_REMOTE": "false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE": "false"}
 
 
+# Variables of the shell that would make Compose read another .env than the Lab's, or none: the license and the settings
+# would be missing, and a command in a folder without that file would fail. A caller that needs another one passes --env-file
+NOT_CARRIED = ("COMPOSE_ENV_FILES", "COMPOSE_DISABLE_ENV_FILE")
+# What every command gets whatever the shell or .env says: COMPOSE_FILE is a list of files that ":" separates, and nothing is
+# removed as an orphan but by a command that says --remove-orphans (an add-on turned off keeps its containers until the Lab
+# removes them; Compose 5.7.2 and later read COMPOSE_REMOVE_ORPHANS for `run` too, and refuse it with COMPOSE_IGNORE_ORPHANS)
+PINNED = {"COMPOSE_FILE": COMPOSE_FILE, "COMPOSE_PATH_SEPARATOR": ":", "COMPOSE_REMOVE_ORPHANS": "false", **NO_REMOTE}
+
+
 def environment():
-    """The shell's environment, for a command, with the files Compose reads: the core and what is on, whatever the
-    shell or .env says, and no remote include (NO_REMOTE)."""
-    return {**os.environ, "COMPOSE_FILE": COMPOSE_FILE, **NO_REMOTE}
+    """The shell's environment, for a command, without NOT_CARRIED, with PINNED: the files Compose reads (the core and
+    what is on), how their list is separated, no orphan removed unasked and no remote include (NO_REMOTE)."""
+    return {**{name: value for name, value in os.environ.items() if name not in NOT_CARRIED}, **PINNED}
 
 
 # What a command asked by project name (by_name) gets on top of environment(): no file. From Compose 5.8.1, a COMPOSE_FILE
