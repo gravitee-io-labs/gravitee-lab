@@ -787,6 +787,17 @@ class WhatItNeeds(Studios):
         self.version("4.13.0-amp-demo-SNAPSHOT", versions.APIM)
         aim_proxies.check()
 
+    def test_custom_flows_leave_the_generated_checks_to_their_switches(self):
+        for flows, message in (("[{name: FGA Authorization}]", "authorization and human approval"),
+                               ("[{name: Renamed, request: [{policy: human-approval}]}]", "authorization and human approval"),
+                               ("[{name: Guardrails, id: server-id}]", "without a platform id"),
+                               ("[{name: Guardrails}, {name: Guardrails}]", "names must be unique")):
+            with self.subTest(flows=flows):
+                self.file(STUDIO + f"\nflows: {flows}\n")
+                with self.assertRaisesRegex(common.SeedError, message):
+                    aim_proxies.check()
+                self.assertEqual(self.platform.calls, [])
+
 
 class PlatformFlow(Studios):
     """4.14.0-alpha.1: human approval is switched and read through its own route, its step in a flow the API does not show."""
@@ -798,10 +809,13 @@ class PlatformFlow(Studios):
         self.file(STUDIO.replace("  holdWindowMs: 60000\n", ""))
 
     def test_it_is_switched_once_and_read_from_its_route(self):
+        self.file(STUDIO.replace("  holdWindowMs: 60000\n", "") + "\nflows: [{name: Guardrails}]\n")
         aim_proxies.check()
         self.seed()
         self.assertEqual([call.json for call in self.platform.calls
                           if call.method == "PUT" and call.path.endswith("/mcp-proxies/studio-1/human-approval")], [{"enabled": True}])
+        self.assertEqual([flow["name"] for flow in self.the_api()["flows"]], ["FGA Authorization", "Guardrails"])
+        self.assertTrue(self.world.studios[self.the_studio()]["approval"])
         self.again()
         self.assertEqual(self.changes(), [])
 
@@ -1247,12 +1261,17 @@ class Analytics(Studios):
 
     def test_a_studio_built_in_steps_records_the_payloads_and_traces_in_the_update_of_its_flows(self):
         self.made_with_the_defaults()
+        self.file(STUDIO + ANALYTICS + "\nflows: [{name: Guardrails, request: [{policy: request-content-limit}]}]\n")
         self.seed()
         analytics = self.the_api()["analytics"]
         self.assertEqual((analytics["enabled"], analytics["logging"]["content"], analytics["tracing"]),
                          (True, {"headers": False, "payload": True}, {"enabled": True, "verbose": True}))
         self.assertEqual(len(self.platform.sent("PUT", V2 + "/apis/studio-1")), 1, "one update with the flows")
         self.assertEqual(self.the_api()["deploymentState"], "DEPLOYED")
+        self.assertEqual([flow["name"] for flow in self.the_api()["flows"]], ["FGA Authorization", "Human approval", "Guardrails"])
+        self.the_flow("Guardrails")["id"] = "guardrails-server-id"
+        self.again()
+        self.assertEqual(self.changes(), [])
 
     def test_a_second_run_writes_nothing_and_what_someone_switched_off_is_put_back(self):
         self.made_with_the_defaults()

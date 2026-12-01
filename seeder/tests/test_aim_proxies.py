@@ -38,6 +38,7 @@ class World:
 
     def __init__(self):
         self.next_id = itertools.count(1)
+        self.flow_ids = itertools.count(1)
         self.servers = [{"id": "server-1", "entityId": "mcp-server.acme-bakery-mcp", "slug": "acme-bakery-mcp",
                          "definition": {"serverInfo": {"name": "Acme Bakery MCP"}}}]
         self.tools = {f"mcp-tool.acme-bakery-mcp.{t}": f"tool-{t}" for t in TOOLS}
@@ -109,6 +110,9 @@ class World:
     def put_api(self, call):
         api = self.apis[ids(call)[0]]
         api.update({k: v for k, v in call.json.items() if k in ("endpointGroups", "responseTemplates", "analytics")})
+        if "flows" in call.json:
+            api["flows"] = [{**flow, "id": flow.get("id") or f"flow-{next(self.flow_ids)}", "subscribe": flow.get("subscribe") or None}
+                            for flow in call.json["flows"]]
         api["deploymentState"] = "NEED_REDEPLOY"
         return 200, api
 
@@ -616,6 +620,60 @@ class Studios(WithStudio):
             self.seed()
             self.assertEqual(self.platform.changes(), [])
             aim_proxies.remove(common.created())
+
+    def test_a_named_flow_keeps_its_id_and_the_authorization_flow_on_reseed(self):
+        self.version("4.14.0", versions.APIM)
+        self.seed()
+        [studio_id] = self.world.studios
+        api = self.world.apis[studio_id]
+        authorization = {"id": "authz-flow", "name": "FGA Authorization", "request": [{"policy": "authz-pep"}], "subscribe": None}
+        api["flows"] = [authorization]
+        file = "aim/studios/acme-bakery-toolkit.yaml"
+        flow = ("\nflows:\n  - name: Guardrails\n    subscribe: []\n    request:\n"
+                "      - policy: request-content-limit\n        configuration: {limit: 32768}\n")
+        condition = "        condition: '{#request.method == \"POST\"}'\n"
+        self.seed_files({file: STUDIO + flow + condition})
+        self.platform.calls.clear()
+        self.seed()
+        update = f"{V2}/apis/{studio_id}"
+        deployment = f"{update}/deployments"
+        self.assertEqual(self.platform.changes(), [("PUT", update), ("POST", deployment)])
+        self.assertEqual([f["id"] for f in api["flows"]], ["authz-flow", "flow-1"])
+        self.assertEqual(api["flows"][0], authorization)
+        self.assertEqual(api["flows"][1]["request"][0]["condition"], '{#request.method == "POST"}')
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.platform.changes(), [])
+
+        self.seed_files({file: STUDIO + flow.replace("32768", "65536") + condition})
+        self.seed()
+        self.assertEqual(self.platform.changes(), [("PUT", update), ("POST", deployment)])
+        self.assertEqual(api["flows"][1]["id"], "flow-1")
+        self.assertEqual(api["flows"][1]["request"][0]["configuration"], {"limit": 65536})
+        self.assertEqual(api["flows"][0], authorization)
+
+        self.platform.calls.clear()
+        self.seed_files({file: STUDIO + flow.replace("32768", "65536")})
+        self.seed()
+        self.assertEqual(self.platform.changes(), [("PUT", update), ("POST", deployment)])
+        self.assertEqual(api["flows"][1]["id"], "flow-1")
+        self.assertIsNone(api["flows"][1]["request"][0].get("condition"))
+        self.assertEqual(api["flows"][0], authorization)
+
+        self.platform.calls.clear()
+        api["flows"][1]["request"][0]["condition"] = ""
+        self.seed()
+        self.assertEqual(self.platform.changes(), [])
+
+        self.platform.calls.clear()
+        api["deploymentState"] = "NEED_REDEPLOY"
+        self.seed()
+        self.assertEqual(self.platform.changes(), [("POST", deployment)])
+        self.platform.calls.clear()
+        self.seed_files({file: STUDIO + "\nflows: []\n"})
+        self.seed()
+        self.assertEqual(self.platform.changes(), [])
+        self.assertEqual([f["id"] for f in api["flows"]], ["authz-flow", "flow-1"])
 
     def test_a_studio_whose_file_changed_is_replaced_and_its_record_follows(self):
         self.seed()

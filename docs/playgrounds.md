@@ -554,6 +554,9 @@ serve the lessons:
 - `analytics` says what the gateway records of the calls: `logging` (`mode`, `phase`, `content`), `tracing` and
   `otelLogs`, as the API keeps them. It is written over what the platform made, on every run. An MCP proxy file takes the
   same key.
+- `flows` adds or updates custom studio flows by unique name, using the APIM flow format. Leave platform IDs out of the
+  file. The seed keeps the ID of a flow it updates and keeps the other flows in order. An empty or omitted list leaves
+  existing flows as they are. Use the studio's authorization and human approval settings for their generated checks.
 
 - In a file with `access`, `authorization.agentIdentityResolution: true` makes the authorization check put the agent the
   token names in the context (`context.agent`), which authz-pep 3.0.2 leaves out by default. A file with `plan` switches

@@ -81,6 +81,7 @@ V4_PLAN_READ_ONLY = ("id", "apiId", "createdAt", "updatedAt", "publishedAt", "cl
 # The flows the platform writes when the switches of a studio are turned on, and the policies a flow edit looks for
 FGA_FLOW, APPROVAL_FLOW = "FGA Authorization", "Human approval"
 PEP, ASSIGN, APPROVAL = "authz-pep", "policy-assign-attributes", "human-approval"
+FLOW_PHASES = ("request", "response", "publish", "subscribe")
 KINDS = {"mcp-proxy": "MCP proxy", "studio": "MCP studio"}
 KINDS_PLURAL = {"MCP proxy": "MCP proxies", "MCP studio": "MCP studios"}   # of the label of a subscription's record
 # The keys of a studio's file that give its protocol versions, one of the two: which one depends on the build, and a release
@@ -348,6 +349,62 @@ def with_analytics(api, analytics):
     api["analytics"] = merge(api.get("analytics") or {}, copy.deepcopy(analytics))
     return True
 
+
+def studio_check_flow(flow):
+    """The authorization and approval switches own their flows, even if one was renamed in the console."""
+    return flow.get("name") in (FGA_FLOW, APPROVAL_FLOW) or any(
+        isinstance(step, dict) and step.get("policy") in (PEP, APPROVAL)
+        for phase in FLOW_PHASES if isinstance(flow.get(phase), list) for step in flow[phase]
+    )
+
+
+def check_studio_flows(spec, path):
+    flows = spec.get("flows", [])
+    if not isinstance(flows, list) or not all(isinstance(flow, dict) and isinstance(flow.get("name"), str)
+                                             and flow["name"].strip() and "id" not in flow for flow in flows):
+        raise SeedError(f"{path}: flows is a list of flow objects with a name and without a platform id")
+    if len({flow["name"] for flow in flows}) != len(flows):
+        raise SeedError(f"{path}: studio flow names must be unique")
+    if any(studio_check_flow(flow) for flow in flows):
+        raise SeedError(f"{path}: configure the studio's authorization and human approval through their settings")
+
+
+def studio_flow_conditions(flow):
+    """Compare a supplied step without a condition as unconditional, including APIM's empty values."""
+    return {**flow, **{
+        phase: [{**step, "condition": step.get("condition") or None} if isinstance(step, dict) else step
+                for step in flow[phase]]
+        for phase in FLOW_PHASES if isinstance(flow.get(phase), list)
+    }}
+
+
+def with_studio_flows(api, wanted):
+    """Update named custom flows in place and append new ones, keeping every other flow and its order."""
+    if not wanted:
+        return False
+    flows = list(api.get("flows") or [])
+    changed = False
+    for flow in wanted:
+        name = flow["name"]
+        matches = [i for i, existing in enumerate(flows) if existing.get("name") == name]
+        if not matches:
+            flows.append(copy.deepcopy(flow))
+        else:
+            if len(matches) != 1 or studio_check_flow(flows[matches[0]]):
+                raise SeedError(f"MCP studio {api.get('name')}: cannot update flow {name!r}, which is ambiguous or manages a studio check")
+            index = matches[0]
+            existing = flows[index]
+            # APIM adds ids and defaults and may return an unused phase or selector list as null.
+            comparable = {**existing, **{key: existing.get(key) or [] for key in (*FLOW_PHASES, "selectors")}}
+            if contains(studio_flow_conditions(comparable), studio_flow_conditions(flow)):
+                continue
+            flows[index] = {**existing, **copy.deepcopy(flow)}
+        changed = True
+    if changed:
+        api["flows"] = flows
+    return changed
+
+
 class McpProxies:
     def __init__(self):
         self.g = gamma.Gamma()
@@ -561,22 +618,23 @@ class McpProxies:
         toggled = self.g.aim.get(f"/mcp-proxies/{found['id']}").json().get("fgaEnabled", False) != enabled
         if toggled:
             self.g.aim.put(f"/mcp-studios/{found['id']}/fga", json={"enabled": enabled})
-        recording = self.studio_analytics(found["id"], analytics)   # after the switch, which may rewrite the API
-        if toggled or recomposed or recording:
+        settings = self.studio_settings(found["id"], analytics, spec.get("flows") or [])   # after the switch, which may rewrite the API
+        if toggled or recomposed or settings:
             self.g.v2.post(f"/apis/{found['id']}/deployments", json=DEPLOYMENT)
         if toggled:
             log(SECTION, f"  ✓ Authorization check {'on' if enabled else 'off'}")
         self.subscribe(found["id"], name, subscriptions)
 
-    def studio_analytics(self, api_id, analytics):
-        """The file's `analytics` on the API of a studio made in one go, written over it as it was read. Whether it wrote."""
-        if not analytics:
+    def studio_settings(self, api_id, analytics, flows):
+        """Write analytics and custom flows in one API update, and say whether the API needs a deployment."""
+        if not (analytics or flows):
             return False
         api = self.g.v2.get(f"/apis/{api_id}").json()
-        if not with_analytics(api, analytics):
-            return False
+        changed = with_analytics(api, analytics)
+        if not (with_studio_flows(api, flows) or changed):
+            return bool(flows) and api.get("deploymentState") == "NEED_REDEPLOY"
         self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
-        log(SECTION, "  ✓ What the gateway records written")
+        log(SECTION, "  ✓ Studio API settings written" if flows else "  ✓ What the gateway records written")
         return True
 
     def kept(self, name, path, wanted, body):
@@ -776,7 +834,8 @@ class McpProxies:
             changed = True
         templates = response_templates(spec, f"MCP studio {spec.get('name')}")
         analytics = read_analytics(spec, f"MCP studio {spec.get('name')}")
-        if not (check or hold or templates or analytics):
+        flows = spec.get("flows") or []
+        if not (check or hold or templates or analytics or flows):
             return changed
         api = self.g.v2.get(f"/apis/{api_id}").json()
         written = [with_analytics(api, analytics)]
@@ -789,6 +848,7 @@ class McpProxies:
             written.append(approval_flow(api, approval["holdWindowMs"], studio))
         if check and hold:
             written.append(authorize_before_approving(api))
+        written.append(with_studio_flows(api, flows))
         if any(written):
             self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
             log(SECTION, "  ✓ Flows written")
@@ -822,12 +882,13 @@ class McpProxies:
 
 
 def check():
-    """The studio files, against what this version serves: the protocol versions they give, and human approval."""
+    """The studio files: protocol versions, human approval and custom flows."""
     if not has_seed(*FOLDERS):
         return
     for path in files("aim", "studios"):
         spec = load(path)
         protocol_versions(spec)
+        check_studio_flows(spec, path)
         if spec.get("humanApproval") is not None and versions.variant("studio-human-approval") == "absent":
             raise SeedError(f"MCP studio {spec.get('name')}: this platform has no human approval on a studio, "
                             f"{versions.where('studio-human-approval', 'served')} has: leave humanApproval out")
