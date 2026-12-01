@@ -17,17 +17,27 @@ endif
 # The Python to run: the one of .venv when `make setup` made it, else PYTHON3
 PYTHON ?= $(if $(wildcard .venv/bin/python),.venv/bin/python,$(PYTHON3))
 
-# The core file's name: stop, down and reset name the project instead of reading the files, so they reach every
-# container and volume of the lab, also those of an add-on turned off since, as the Lab UI does
-project := $(shell sed -n 's/^name: *//p' docker-compose.yml)
+# The project's name: stop, down and reset name the project instead of reading the files, so they reach every
+# container and volume of the lab, also those of an add-on turned off since, as the Lab UI does. Compose's answer for the
+# core, as the Lab UI's, which a COMPOSE_PROJECT_NAME of the shell or .env changes, with the lab's .env (make 3.81 gives
+# $(shell) the shell's variables, not the exported ones). Asked only by a target that uses it; when Compose cannot answer,
+# the target stops rather than guess a name, which could be another lab's
+project = $(or $(shell env -u COMPOSE_ENV_FILES -u COMPOSE_DISABLE_ENV_FILE docker compose -f docker-compose.yml config \
+	--no-interpolate --no-consistency --format yaml 2>/dev/null | sed -n 's/^name: *//p'),$(error Compose cannot read \
+	the project's name from docker-compose.yml: `docker compose config` says why))
 # With an empty COMPOSE_FILE: from Compose 5.8.1, one that is set names files to read even with -p, and one that is unset
 # is taken from .env; empty, it is neither
-by_name := COMPOSE_FILE= docker compose -p $(project)
+by_name = COMPOSE_FILE= docker compose -p $(project)
 
 # What is on is .lab/on.yml, which Compose reads with the core: through this for the targets below, through .env for a
 # `docker compose` typed by hand.
 on := .lab/on.yml
 export COMPOSE_FILE := docker-compose.yml:$(on)
+# As the Lab UI's commands (compose.environment): the list is separated by ":", nothing is removed as an orphan but by a
+# target that says --remove-orphans, and Compose reads the lab's .env, not one that the shell names or turns off
+export COMPOSE_PATH_SEPARATOR := :
+export COMPOSE_REMOVE_ORPHANS := false
+unexport COMPOSE_ENV_FILES COMPOSE_DISABLE_ENV_FILE
 
 help:   # what `make` alone prints
 	@color=0; [ -t 1 ] && [ -z "$$NO_COLOR" ] && color=1; \
