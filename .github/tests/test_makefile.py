@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # `docker info` fails the way FAKE_DAEMON says; Compose is version 5.6.0. Every call is logged, to FAKE_DOCKER_LOG.
 DOCKER = """#!/bin/sh
 echo "$*" >> "$FAKE_DOCKER_LOG"
+echo "${COMPOSE_FILE-unset} $*" >> "$FAKE_DOCKER_LOG.files"
 [ "$1 $2" = "compose version" ] && { echo 5.6.0; exit; }
 if [ "$1" = info ]; then
     case "$FAKE_DAEMON" in
@@ -108,6 +109,18 @@ class MakefileTest(unittest.TestCase):
         self.assertEqual(0, code, out)
         calls = [call for call in self.log.read_text().splitlines() if call.startswith("compose -p")]
         self.assertEqual(calls, ["compose -p gravitee rm --stop --force -v", "compose -p gravitee down"])
+
+    def test_a_target_by_project_name_names_no_file(self):
+        # From Compose 5.8.1, a COMPOSE_FILE that is set names files to read even with -p, and one that is unset is taken
+        # from .env: stop and down give it empty, so that they reach what was turned off since, as before
+        for target in ("stop", "down"):
+            with self.subTest(target=target):
+                code, out = self.make(target)
+                self.assertEqual(0, code, out)
+        files = Path(f"{self.log}.files").read_text().splitlines()
+        by_name = [line for line in files if "compose -p" in line]
+        self.assertEqual(len(by_name), 3)
+        self.assertTrue(all(line.startswith(" compose -p gravitee ") for line in by_name), by_name)
 
     # docker is running, or is not
 

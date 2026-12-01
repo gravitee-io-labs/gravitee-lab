@@ -141,6 +141,23 @@ def environment():
     return {**os.environ, "COMPOSE_FILE": COMPOSE_FILE, **NO_REMOTE}
 
 
+# What a command asked by project name (by_name) gets on top of environment(): no file. From Compose 5.8.1, a COMPOSE_FILE
+# that is set names files to read even with -p, and one that is unset is taken from the .env of the folder it runs in;
+# empty, it is neither, and Compose goes by the project's labels, as every release before did with -p alone
+WITHOUT_FILES = {"COMPOSE_FILE": ""}
+
+
+def asked_by_name(cmd):
+    """Whether a command is Compose asked by project name (by_name)."""
+    return list(cmd[:len(COMPOSE) + 1]) == [*COMPOSE, "-p"]
+
+
+def _variables(cmd, env):
+    """The variables run() and spawn() set for a command on top of its environment: WITHOUT_FILES for one asked by
+    project name, then `env`."""
+    return {**(WITHOUT_FILES if asked_by_name(cmd) else {}), **(env or {})}
+
+
 # What a command that reads or builds the files of a stranger (a catalog's pull request) is told of the shell: these
 # variables, and no other, so that `${ACTIONS_RUNTIME_TOKEN}`, a token or the agent's socket in a file it reads is
 # empty. No COMPOSE_* of the shell is carried (a COMPOSE_FILE, COMPOSE_PROFILES or COMPOSE_ENV_FILES would change
@@ -360,7 +377,8 @@ def run(cmd, timeout=120, cwd=None, env=None, environ=None, given=None):
         return 130, "", f"{cmd[0]} was not run: the Lab UI is ending"
     try:
         process = subprocess.Popen(cmd, cwd=cwd or ROOT,
-                                   env={**(environment() if environ is None else environ), "PWD": str(cwd or ROOT), **(env or {})},
+                                   env={**(environment() if environ is None else environ), "PWD": str(cwd or ROOT),
+                                        **_variables(cmd, env)},
                                    stdin=subprocess.DEVNULL if given is None else subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE,
                                    encoding="utf-8", errors="replace", start_new_session=True)
@@ -395,7 +413,7 @@ def spawn(cmd, env=None):
     reads its lines, waits for it, then calls release()."""
     if _ending:
         return None
-    process = subprocess.Popen(cmd, cwd=ROOT, env={**environment(), "PWD": str(ROOT), **(env or {})},
+    process = subprocess.Popen(cmd, cwd=ROOT, env={**environment(), "PWD": str(ROOT), **_variables(cmd, env)},
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
                                errors="replace", bufsize=1, start_new_session=True)
     _running.add(process)
@@ -1105,8 +1123,8 @@ def project_name():
 
 
 def by_name():
-    """Compose asked by project name, without the files: it then acts on every container of the project, also those
-    of an add-on that was turned off since."""
+    """Compose asked by project name, without the files: it then acts on every container and volume of the project, also
+    those of an add-on that was turned off since. run() and spawn() give such a command WITHOUT_FILES."""
     return [*COMPOSE, "-p", project_name()]
 
 
@@ -1145,11 +1163,9 @@ def ps(variable=None):
     of). Asked by project name from a folder without compose files, so containers of what was turned off since are
     listed too. Docker has PS_TIMEOUT seconds to answer: "Docker did not answer within 10 s" otherwise."""
     command = [*by_name(), "ps", "-a", "--format", "json"]
-    # And without COMPOSE_FILE: from Compose 5.8.1, a file it names is read even with -p, here where it is not
-    environ = {name: value for name, value in environment().items() if name != "COMPOSE_FILE"}
-    rc, out, err = run(command, timeout=PS_TIMEOUT, cwd=scratch(), environ=environ)
+    rc, out, err = run(command, timeout=PS_TIMEOUT, cwd=scratch())
     if rc != 0 and "No such container" in err:   # removed while Compose was listing them: a job recreates it
-        rc, out, err = run(command, timeout=PS_TIMEOUT, cwd=scratch(), environ=environ)
+        rc, out, err = run(command, timeout=PS_TIMEOUT, cwd=scratch())
     if rc == 124:
         raise ComposeError(f"Docker did not answer within {PS_TIMEOUT} s")
     if rc != 0:
