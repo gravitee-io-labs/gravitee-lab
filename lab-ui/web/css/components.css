@@ -202,10 +202,10 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 
 /* TOOLTIP and POPOVER (tipHtml, applyBadge in ui.js): a button that keeps the look of what it sits in, and what it opens, placed in the
    window by ui.js so that no card clips it, with an arrow toward its button. A TOOLTIP says a label or one line: a dark bubble, 12 px,
-   280 px at most. A POPOVER explains: a card of the surface, a title, rows, a foot. Both open on hover after a short delay, at once on
-   keyboard focus and on a tap; they can be hovered (a strip over the gap keeps them open on the way); Escape closes them while the
-   pointer or the focus stays (.dismissed), a click elsewhere, a scroll or a resize too. The box of a bubble never clips: its arrow and
-   its bridge are outside it, and what is cut or scrolls is inside (the line of a tooltip, the body of a popover). */
+   as wide as its line up to the window. A POPOVER explains: a card of the surface, a title, rows, a foot. Both open on hover after a
+   short delay, at once on keyboard focus and on a tap; they can be hovered (a strip over the gap keeps them open on the way); Escape
+   closes them while the pointer or the focus stays (.dismissed), a click elsewhere, a scroll or a resize too. The box of a bubble never
+   clips: its arrow and its bridge are outside it, and what is cut or scrolls is inside (the line of a tooltip, the body of a popover). */
 .tip { display: inline-flex; flex: none; max-width: 100%; }
 .tip-btn { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; text-align: left; }
 .tip-btn:not(.pill, .state) { min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
@@ -237,9 +237,9 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
   background: inherit; transform: rotate(45deg); border-radius: 1px 0 0 0;
 }
 :is(.tip-text, .tip-card).above::after { top: auto; bottom: -4px; border-radius: 0 0 1px 0; }
-/* The tooltip: one short line, which never wraps (what is longer is a popover: tipHtml decides) */
+/* The tooltip: one short line, or one with no space, which never wraps (what is longer is a popover: tipHtml decides) */
 .tip-text {
-  max-width: 280px; padding: 6px 10px; border-radius: var(--r-inner); white-space: nowrap;
+  max-width: calc(100vw - 24px); padding: 6px 10px; border-radius: var(--r-inner); white-space: nowrap;
   background: var(--text); color: var(--bg); box-shadow: var(--shadow-md);
   font-size: var(--fs-1); line-height: var(--lh-1); font-weight: var(--fw-1);
 }
@@ -582,12 +582,12 @@ button.stack-sep { display: flex; align-items: center; gap: 8px; width: 100%; bo
 /* Two lines at a fixed height: a row never moves when its state changes */
 .list-row { height: var(--h-row); }
 /* A row that opens: a list item on its detail, a group of the Stack on its containers, a pack of the license on its
-   features, a section of Images on its components. One that cannot be closed is no button, and takes no click. */
+   features and a feature on its plugins, a section of Images on its components. One that cannot be closed is no button, and takes no click. */
 /* It opens from its toggle, the chevron, a button named for the row that the keyboard reaches (the row itself is no button, so that
    its controls are controls of their own), or from a click anywhere on it but its controls. The ring of the focused toggle is the row's. */
-:is(.list-row, .group-row.opens, .core-sep.opens, .panel-row[data-sub], .pack-row[role="button"]), button.stack-sep { cursor: pointer; user-select: none; }
-:is(.list-row, .group-row.opens, .core-sep.opens, .panel-row[data-sub], .pack-row[role="button"]):hover, button.stack-sep:hover { background: var(--row-hover); }
-:is(.pack-row, .stack-sep):focus-visible, :is(.list-row, .group-row, .core-sep, .panel-row):has(> .s-toggle:focus-visible, > .panel-name > .s-toggle:focus-visible) {
+:is(.list-row, .group-row.opens, .core-sep.opens, .panel-row[data-sub], :is(.pack-row, .feature-row)[role="button"]), button.stack-sep { cursor: pointer; user-select: none; }
+:is(.list-row, .group-row.opens, .core-sep.opens, .panel-row[data-sub], :is(.pack-row, .feature-row)[role="button"]):hover, button.stack-sep:hover { background: var(--row-hover); }
+:is(.pack-row, .feature-row, .stack-sep):focus-visible, :is(.list-row, .group-row, .core-sep, .panel-row):has(> .s-toggle:focus-visible, > .panel-name > .s-toggle:focus-visible) {
   outline: 2px solid var(--text-2); outline-offset: -2px;
 }
 /* Its chevron points down once it is open */

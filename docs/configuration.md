@@ -85,6 +85,13 @@ The Lab UI only reads the license, on your machine, and sends it nowhere. It che
 | Expiry | An expired license is *Expired* and Enterprise features are off. The banner warns 30 days before |
 | Tier, packs, features | The license model inside the product images says what the license gives. Until an image is pulled, the dialog says `Not known until <image> is pulled` and offers *Pull images* |
 
+A feature is often in several packs, so a pack that is not in your license may still have all of its features through
+others. Each pack of the dialog says how many of its features your license includes (*11 of 11 included*). A pack that is
+not in the license but whose features all are reads *Covered*, and each of its features names the pack of your license
+that gives it (*via Agent management*). *Included* lists the packs whose features you can all use, *Not included* those
+that lack at least one. A feature is one line that says how many plugins of your lab need it: open it to see them, by
+product (*APIM endpoint-a2a-proxy*). A search also finds a feature by the name of a plugin, and shows its plugins.
+
 The products enforce the license. The Lab UI uses what it reads to warn before a start: *Needs a license*,
 *License expired* or *Not in the license* on a row, with the packs that give the feature. Start waits when all of what
 the row runs needs it, and says why; when only a step of a playground needs it, the row names the step and still starts.
@@ -130,8 +137,10 @@ ones. It writes the `.env` files for you.
 The key button of an add-on or a playground opens its settings as a form. The form comes from the compose file:
 
 - Every `${VAR}` of the file is a field. A comment on its line, or heading its block, is the description you see.
-- A name with `TOKEN`, `SECRET`, `PASSWORD`, `LICENSE` or `_KEY` goes under *Secrets*, the others under *Settings*.
-- A variable without a default is *Required*. An add-on that lacks one keeps its *Start*, which waits and says which.
+- A name with `TOKEN`, `SECRET`, `PASSWORD`, `LICENSE` or `_KEY`, or with the word `PAT` (a personal access token: `GH_PAT`,
+  not `_PATH`), goes under *Secrets*, the others under *Settings*.
+- A variable without a default is *Required*. An add-on or a playground that lacks one keeps its *Start*, which waits
+  and says which.
 - Every demo password, secret, token and key is one of these variables, with its public demo value as the default: [Logins](#logins) lists them. Changing one is a line in a `.env`.
 - Image versions and registries stay on the Images page.
 

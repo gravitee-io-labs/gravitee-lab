@@ -73,19 +73,20 @@ def conflicts(project, ids):
     return found
 
 
+def unset_settings(unit):
+    """The required settings of an add-on or a playground left without a value in its .env or the root one, which Compose
+    gives precedence. The .env of a catalog's item is read as a catalog's file is (project._dotenv): one that is a link or a
+    pipe holds none."""
+    required = [setting["key"] for setting in unit.get("settings") or () if setting["required"]]
+    if not required:
+        return []
+    values = {**_dotenv(unit["env_file"]), **_dotenv(paths.ENV_FILE)}
+    return [key for key in required if not values.get(key)]
+
+
 def _unset(project):
-    """The add-ons with a required setting left without a value in their .env or the root one, which Compose gives
-    precedence: {id: [the names of those settings]}. The .env of a catalog's add-on is read as a catalog's file is
-    (project._dotenv): one that is a link or a pipe holds none."""
-    found = {}
-    for aid, addon in sorted(project["addons"].items()):
-        required = [setting["key"] for setting in addon["settings"] if setting["required"]]
-        if required:
-            values = {**_dotenv(addon["env_file"]), **_dotenv(paths.ENV_FILE)}
-            lacking = [key for key in required if not values.get(key)]
-            if lacking:
-                found[aid] = lacking
-    return found
+    """The add-ons with a required setting left without a value: {id: [the names of those settings]}."""
+    return {aid: found for aid, addon in sorted(project["addons"].items()) if (found := unset_settings(addon))}
 
 
 def _effective(project, playground, explicit):
@@ -707,7 +708,7 @@ def taken(project, names):
 def _blocked(project, state, kind, unit, do, gateway=None, up=None, going=frozenset()):
     """Why the action cannot run, or None: the on file is locked; the policy blocks
     the item or something it brings, or it lacks a catalog; the twin of the item or of something it brings is on
-    (_twins_on); an add-on it brings lacks a setting; a playground is on images older than it needs, which would end on its
+    (_twins_on); an add-on it brings lacks a setting, or a playground one of its own; a playground is on images older than it needs, which would end on its
     seed, after the whole setup, so its Start waits for them; a host port it publishes is taken. A stop is refused
     only by a locked file: a unit that is blocked never keeps anything from stopping. `gateway`: the add-on of a remote place's gateway, whose token the job writes, so it
     is not asked for; the images are the core's, which a remote place does not run, and the gateway is judged with the
@@ -726,6 +727,9 @@ def _blocked(project, state, kind, unit, do, gateway=None, up=None, going=frozen
     names = sorted(project["addons"][aid]["name"] for aid in lacking)
     if names:
         return f"{names[0]} needs settings"
+    # Its own: its seed would stop on them at the end of the whole start
+    if kind == "playground" and unset_settings(unit):
+        return f"{unit['name']} needs settings"
     old = too_old(project, unit) if kind == "playground" and not gateway and not switch(project, unit) else None
     return old or _port_clash(project, state, up, kind, unit, going)
 
@@ -1178,43 +1182,51 @@ def platform_starts(project, state, up):
 
 
 def applies(project, on, states, behind):
-    """What applying what was saved does: {names, restarts, starts, runs}. `names`: what its `up --no-deps` names;
-    `restarts` and `starts` (rows): what it makes again, what it starts again; `runs`: whether anything of what is on
-    runs, without which it does nothing, what was saved applying at the next start. `on`: the services `up` would
-    run, `states` their states (model.service_state), `behind` the services that run behind what is saved
-    (model.behind), None when that is not known: then everything that runs is named, and Compose makes again what
-    changed.
+    """What applying what was saved does: {names, restarts, starts, creates, runs}. `names`: what its `up --no-deps`
+    names; `restarts` and `starts` (rows): what it makes again, what it starts again; `creates`: the services it
+    creates because their item runs; `runs`: whether anything of what is on runs, without which it does nothing, what
+    was saved applying at the next start. `on`: the services `up` would run, `states` their states
+    (model.service_state), `behind` the services that run behind what is saved (model.behind), None when that is not
+    known: then everything that runs is named, Compose makes again what changed, and nothing is created.
 
     What runs behind what is saved is made again. What failed starts again, and so do the one-shots all that depends
     on (_once): Compose would run them first. Either waits for what it depends on among what is on: what neither runs,
     nor ended well, nor starts with it would fail again alone. And what needs a license, which was held back
     (held_back) for want of one and has no container: the license is usable now, and a start would have started it.
-    Nothing else: what was stopped stays stopped, what has no container is not created. A one-shot is said with what
-    needs it: made again with what is made again."""
+    And, waiting the same way, a service of an add-on or a playground with no container while another of its item
+    runs: Compose's `up` would create it (one the item's file gained since it started, one removed by hand). Not one
+    of the platform, which the start of what depends on it, a group's Start and API Management in the Cloud leave
+    partly created. Nothing else: what was stopped stays stopped, what else has no container is not created. A
+    one-shot is said with what needs it: made again with what is made again."""
     services, on = project["services"], list(on)
 
     def state(name):
         return states.get(name) or {"key": "absent", "running": False}
     running = [name for name in on if state(name)["running"]]
     if not running:
-        return {"names": [], "restarts": [], "starts": [], "runs": False}
+        return {"names": [], "restarts": [], "starts": [], "creates": [], "runs": False}
     recreate = set(running) if behind is None else {name for name in running if name in behind}
     failed = {name for name in on if state(name)["key"] == "issue" and not state(name)["running"]}
     unlocked = {name for name in on if (services.get(name) or {}).get("needs_license") and project["license_usable"]
                 and state(name)["key"] == "absent"}
+    items = [services[name]["owner"] for name in running if name in services]
+    made = set() if behind is None else {
+        name for name in on if name in services and services[name]["owner"]["kind"] in ("addon", "playground")
+        and services[name]["owner"] in items and not services[name]["oneshot"] and state(name)["key"] == "absent"}
     ready = set(running) | {name for name in on if state(name)["key"] == "done"}
     alone = set()   # what would fail again alone: the one-shots only it needed are not run either
     while True:
-        starting = (failed | unlocked | _once(project, set(on), recreate | failed | unlocked)) - alone
+        starting = (failed | unlocked | made | _once(project, set(on), recreate | failed | unlocked | made)) - alone
         left = {name for name in starting
                 if set((services.get(name) or {}).get("depends_on", ())) & set(on) - ready - recreate - starting}
         if not left:
             break
         alone |= left
-        failed -= left
+        failed, made = failed - left, made - left
     known, again = set(services), recreate | (starting & _once(project, set(on), recreate))
     return {"names": sorted(recreate | starting), "restarts": start_rows(project, sorted(again & known)),
-            "starts": start_rows(project, sorted((starting - again) & known)), "runs": True}
+            "starts": start_rows(project, sorted((starting - again) & known)), "creates": sorted(made),
+            "runs": True}
 
 
 def _on_the_file(project, plan):

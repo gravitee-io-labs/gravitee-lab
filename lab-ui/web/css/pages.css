@@ -403,6 +403,9 @@
 .pg-split.guide-hidden .pg-uis { border-top: 0; }
 .pg-split .pg-pane { min-width: 0; min-height: 0; overflow: auto; }
 .pg-split .guide { border-right: 0; padding-top: 0; }   /* next to the UIs the page selector is the top of the panel, below */
+/* A guide made narrow leaves its text the room its margins took: the panel is the container, the guide its own */
+.pg-guide-pane { container: guide-pane / inline-size; }
+@container guide-pane (max-width: 440px) { .pg-guide-pane .guide { --inline: 16px; } }
 .pg-split.dragging { cursor: col-resize; user-select: none; }
 .pg-split.dragging iframe, .pg-split.dragging-term iframe { pointer-events: none; }   /* the pointer stays with the divider over a frame */
 .pg-split.dragging-term { cursor: row-resize; user-select: none; }
@@ -436,6 +439,10 @@
 .tab-alert { display: inline-flex; flex: none; color: var(--warn); }
 .tab-alert svg { width: 13px; height: 13px; }
 .pg-tools { display: flex; flex: none; gap: 2px; margin-left: auto; }
+/* Full screen (workspace.js): the card alone, with a narrow margin, on the whole window */
+body.full-screen { grid-template-columns: minmax(0, 1fr); }
+body.full-screen :is(.sidebar, #banner, #page-playground .page-head, #pg-progress) { display: none; }
+body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
 .pg-panels { position: relative; flex: 1; min-height: 0; }
 .pg-split .pg-panel { position: absolute; inset: 0; }
 .pg-split .pg-side { display: block; max-height: none; overflow: auto; align-self: stretch; }   /* it fills its panel, which the terminal may shorten: start would give it its content's height */
@@ -479,29 +486,36 @@
 
 /* The guide: markdown, written for reading. Text of 15 px on a 1.7 line that takes the whole width of its panel (padding
    keeps it comfortable), one rhythm of space between blocks (--flow), a title that opens each page and sub-headings that
-   open its parts, bullets that read one action a line, calm callouts, and nothing glued to what is above it. */
-.guide { --flow: 16px; --media: 56em; padding: 20px 28px 36px; font-size: 15px; line-height: 1.7; color: var(--text-2); min-width: 0;
-  border-right: 1px solid var(--border); overflow-wrap: break-word; }
+   open its parts, bullets that read one action a line, calm callouts, and nothing glued to what is above it. What it holds adapts to
+   its own width (`guide`), beside the UIs, before a start and in the editor's preview alike. Its text is the size --text-scale of
+   these (1, or the share the person chose, playground.js); the controls in it keep theirs. */
+.guide { --text-scale: 1; --flow: calc(16px * var(--text-scale)); --media: 56em; --inline: 28px; padding: 20px var(--inline) 36px;
+  font-size: calc(15px * var(--text-scale)); line-height: 1.7; color: var(--text-2); min-width: 0;
+  border-right: 1px solid var(--border); overflow-wrap: break-word; container: guide / inline-size; }
 .guide > :first-child { margin-top: 0; }
 .guide :is(p, ul, ol, blockquote, table, pre, figure, hr) { margin: 0 0 var(--flow); }
 /* A picture or a diagram is not text: it grows with the panel up to --media, not across a screen */
 .guide :is(figure, p:has(> img)) { max-width: var(--media); }
 .guide :is(h1, h2, h3, h4, h5, h6) { color: var(--text); text-wrap: balance; }
-.guide h1 { font-size: 24px; line-height: 1.25; letter-spacing: -.02em; margin: 0 0 12px; }
-.guide h2 { font-size: 20px; line-height: 1.3; letter-spacing: -.015em; margin: 40px 0 10px; padding-top: 20px; border-top: 1px solid var(--border); }
+.guide h1 { font-size: calc(24px * var(--text-scale)); line-height: 1.25; letter-spacing: -.02em; margin: 0 0 12px; }
+.guide h2 { font-size: calc(20px * var(--text-scale)); line-height: 1.3; letter-spacing: -.015em; margin: 40px 0 10px; padding-top: 20px; border-top: 1px solid var(--border); }
 /* In pages: the section a page is opens it, as the guide's title opens the first; the lines after it, which say why, are the lead */
-.guide-page > :is(h1, h2):first-child { font-size: 24px; line-height: 1.25; letter-spacing: -.02em; margin: 0 0 12px; padding-top: 0; border-top: 0; }
-.guide-page > :is(h1, h2):first-child + p { font-size: 16.5px; line-height: 1.6; color: var(--text); }
-.guide h3 { font-size: 16.5px; line-height: 1.4; font-weight: 650; letter-spacing: -.01em; margin: 32px 0 8px; }
-.guide :is(h4, h5, h6) { font-size: 11.5px; line-height: 1.4; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
+.guide-page > :is(h1, h2):first-child { font-size: calc(24px * var(--text-scale)); line-height: 1.25; letter-spacing: -.02em; margin: 0 0 12px; padding-top: 0; border-top: 0; }
+.guide-page > :is(h1, h2):first-child + p { font-size: calc(16.5px * var(--text-scale)); line-height: 1.6; color: var(--text); }
+.guide h3 { font-size: calc(16.5px * var(--text-scale)); line-height: 1.4; font-weight: 650; letter-spacing: -.01em; margin: 32px 0 8px; }
+.guide :is(h4, h5, h6) { font-size: calc(11.5px * var(--text-scale)); line-height: 1.4; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
   margin: 24px 0 6px; }
 .guide :is(h3, h4, h5, h6) + :is(p, ul, ol) { margin-top: 0; }
 .guide-nav { display: flex; align-items: center; gap: 6px; margin: -4px 0 20px; }
 .guide-nav .combo-btn { max-width: 380px; min-width: 0; }
 .guide-nav .icon-btn { flex: none; }
 .guide-nav .combo-btn .value { font-family: inherit; font-size: var(--fs-2); }
-.guide-count { margin-left: auto; font-variant-numeric: tabular-nums; white-space: nowrap; }
-@container (max-width: 520px) { .guide-count { display: none; } }   /* the picker says the step already */
+/* At the right end of the bar, which a guide of one page has for them alone: the step, and the size of the text */
+.guide-end { display: flex; flex: none; align-items: center; gap: 6px; margin-left: auto; }
+.guide-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.guide-size { display: flex; gap: 2px; }
+.guide-size .icon-btn { font-size: var(--fs-2); font-weight: var(--fw-3); }
+@container guide (max-width: 520px) { .guide-count { display: none; } }   /* the picker says the step already */
 .guide-prev svg { transform: rotate(90deg); }
 .guide-next svg { transform: rotate(-90deg); }
 .guide-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 40px; padding-top: 20px;
@@ -514,7 +528,7 @@
 .guide :is(a.guide-link, .guide-nav a.icon-btn) { color: var(--text); text-decoration: none; }
 /* Next to the UIs, the page selector is a bar as high as theirs, which stays at the top of the guide's panel as it scrolls */
 .pg-split .guide-nav {
-  position: sticky; top: 0; z-index: 2; box-sizing: border-box; height: 49px; margin: 0 -28px 24px; padding: 0 28px;
+  position: sticky; top: 0; z-index: 2; box-sizing: border-box; height: 49px; margin: 0 calc(-1 * var(--inline)) 24px; padding: 0 var(--inline);
   background: var(--surface); border-bottom: 1px solid var(--border);
 }
 /* Lists: real bullets and numbers in the margin of the text, one item a line of space apart, a list in a list close under its item */
@@ -533,14 +547,33 @@
   text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
 .guide a:hover { text-decoration-color: currentColor; }
 .guide strong { color: var(--text); font-weight: 650; }
-/* An action link: the Lab's button with its play icon, centered in the line it was written in. Its margins are part of the
-   line, which grows to hold the whole button (32px and 3px each side, for a 25.5px line of text): the button never touches
-   the lines around it, and has room beside it for its focus ring */
-.guide .guide-action { margin: 3px 4px; vertical-align: middle; }
-.guide .guide-action:focus-visible { outline-offset: 1px; }
-.guide-action svg { color: var(--accent); }
+/* An action, or a link to a page of a UI, alone on its line or in a row of them: the Lab's button with its icon, centered in its
+   line. Its margins are part of the line, which grows to hold the whole button (32px and 3px each side): the button never touches
+   the lines around it, and has room beside it for its focus ring. A link drawn so has the button's colors, and its words wrap in a
+   narrow guide */
+.guide .guide-action.btn { margin: 3px 4px 3px 0; vertical-align: middle; }
+.guide .guide-action.btn:focus-visible { outline-offset: 1px; }
+.guide-action.btn svg { color: var(--accent); }
 /* What only shows something: its eye is quiet, the play of what does something is the accent */
-.guide-action.look svg { color: var(--muted); }
+.guide-action.btn.look svg { color: var(--muted); }
+.guide a.guide-action.btn { --btn-color: var(--text); color: var(--btn-color); text-decoration: none; white-space: normal; height: auto;
+  min-height: var(--btn-h); padding-block: 4px; text-align: left; }
+.guide a.guide-action.btn > svg { flex: none; }
+/* In a sentence: a link of the text, in the height of its line, its icon before its text and in its color. An action is a button
+   all the same, drawn as that link, which the browser lays out as one box: it moves to the next line whole, and breaks inside only
+   when it is longer than a line. Only a link to a UI flows as text */
+.guide button.guide-action:not(.btn) { display: inline; max-width: 100%; overflow-wrap: anywhere; margin: 0; padding: 0; border: 0; background: none; font: inherit; color: var(--accent-ink);
+  text-align: inherit; cursor: pointer; text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px;
+  text-decoration-color: color-mix(in srgb, currentColor 40%, transparent); }
+.guide button.guide-action:not(.btn):hover:not(:disabled, [aria-disabled="true"]) { text-decoration-color: currentColor; }
+.guide button.guide-action:not(.btn):is(:disabled, [aria-disabled="true"]) { color: var(--muted); cursor: default; text-decoration: none; }
+.guide .guide-action:not(.btn):focus-visible { outline-offset: 1px; border-radius: 3px; }
+/* In a link to a UI, its icon and the word glued to it, and a short name; an id in a copy field (markdown.js): one box, which moves
+   to the next line whole and breaks inside only when it is longer than a line */
+.guide :is(.guide-glue, .guide-action.short, .guide-word) { display: inline-block; max-width: 100%; white-space: normal;
+  overflow-wrap: anywhere; }
+.guide .guide-glue { text-decoration: inherit; }   /* a box takes no underline from its link: the first word keeps the link's own */
+.guide :is(.guide-glue, button.guide-action:not(.btn)) > svg { width: 1em; height: 1em; margin-right: .3em; vertical-align: -.15em; }
 /* A block to run: its button is in the corner of the block, which keeps its text clear of it */
 .guide-code { position: relative; margin: 0 0 var(--flow); }
 .guide-code pre { margin: 0; }
@@ -549,13 +582,19 @@
 .guide-run svg { color: var(--accent); }
 /* An account link: the sign-in a step asks for, a card in the line it was written in, with the user and the password to copy */
 .guide .guide-account { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); margin: 2px;
-  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); vertical-align: middle; line-height: var(--lh-3); background: var(--surface-2);
+  padding: var(--sp-1) var(--sp-1) var(--sp-1) var(--sp-2); vertical-align: middle; line-height: calc(var(--lh-3) * var(--text-scale)); background: var(--surface-2);
   border: 1px solid var(--border); border-radius: var(--r-pop); }
 .guide-account > svg { width: 16px; height: 16px; color: var(--accent); flex: none; }
 .guide-account-name { color: var(--text); font-weight: var(--fw-3); }
 .guide-account .pg-cred { display: inline-flex; }
 .guide-account .pg-cred-label { width: auto; }
 .guide .guide-account code { background: var(--surface); }
+/* A copy field: the text to copy in a field on its own line, under the link that sends it if there is one, with its copy button at
+   the end: the same place whether the text is short or long */
+.guide .guide-copy { display: flex; width: fit-content; align-items: center; gap: var(--sp-2); max-width: 100%; margin: 6px 0 2px;
+  padding: 2px var(--sp-1) 2px var(--sp-2); line-height: calc(var(--lh-3) * var(--text-scale)); background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--r-pop); }
+.guide-copy-text { min-width: 0; color: var(--text); overflow-wrap: anywhere; }
+.guide .guide-copy code { background: var(--surface); }
 .guide :is(code, kbd) { font-size: .86em; color: var(--text); background: var(--surface-2); padding: .08em .38em; border: 1px solid var(--border);
   border-radius: 6px; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .guide hr { border: 0; border-top: 1px solid var(--border); margin: 32px 0; }
@@ -568,19 +607,22 @@
 /* A note ([!NOTE]): the status role of information, not the brand red of an action */
 .guide blockquote.guide-note { border-left-color: var(--info); background: var(--info-soft); color: var(--text); }
 /* A table is for reference: a header, light rules, cells that wrap */
-.guide table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13.5px; line-height: 1.5; border: 1px solid var(--border);
+.guide table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: calc(13.5px * var(--text-scale)); line-height: 1.5; border: 1px solid var(--border);
   border-radius: 10px; overflow: hidden; }
-.guide th { background: var(--surface-2); color: var(--muted); font-size: 11.5px; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
+.guide th { background: var(--surface-2); color: var(--muted); font-size: calc(11.5px * var(--text-scale)); font-weight: 650; letter-spacing: .06em; text-transform: uppercase; }
 .guide th, .guide td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
 .guide tbody tr:last-child > td, .guide table > tr:last-child > td { border-bottom: 0; }
 /* A code block, and the whole guide as it is written when its libraries cannot load */
-.guide pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.6 var(--mono); }
-.guide pre code { display: block; padding: 12px 14px; font-size: 12.5px; border-radius: 10px; overflow-wrap: anywhere; }   /* one box, not a word's look on each line */
+.guide pre { white-space: pre-wrap; overflow-wrap: anywhere; font: calc(12.5px * var(--text-scale))/1.6 var(--mono); }
+.guide pre code { display: block; padding: 12px 14px; font-size: calc(12.5px * var(--text-scale)); border-radius: 10px; overflow-wrap: anywhere; }   /* one box, not a word's look on each line */
 /* A diagram (```mermaid), in the page's colors whatever the theme: its own style is set aside. The names in
    [class~=…] are Mermaid's, in the SVG it draws. */
 .diagram { margin: 8px 0 24px; overflow-x: auto; text-align: center; }
 .diagram svg { display: block; width: 100%; height: auto; margin: 0 auto; }   /* not an icon: its own size, up to the page's width */
 .diagram [class~="node"] :is(rect, polygon, circle, path) { fill: var(--surface-2) !important; stroke: var(--border-strong) !important; }
+.diagram rect[class~="actor"] { fill: var(--surface-2) !important; stroke: var(--border-strong) !important; }   /* a sequence's actors, as a flowchart's nodes */
+.diagram line[class~="actor-line"] { stroke: var(--border-strong) !important; }
+.diagram text[class~="actor"] > tspan { fill: var(--text) !important; }   /* Mermaid's own rule colors a sequence's names on their tspan */
 .diagram [class~="cluster"] rect { fill: none !important; stroke: var(--accent) !important; stroke-dasharray: 4 3; }
 .diagram :is(text, span, p) { fill: var(--text) !important; color: var(--text) !important; }
 .diagram [class~="cluster-label"] :is(text, span, p) { fill: var(--accent) !important; color: var(--accent) !important; }
@@ -926,7 +968,10 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .compose-files { display: flex; flex-direction: column; overflow: hidden auto; border-right: 1px solid var(--border); background: var(--bg); }
 .file-list { list-style: none; margin: 0; padding: 0 8px 8px; display: grid; gap: 2px; }
 /* A section's name, then its files indented under it, closer to it than to the section above */
-.file-group { padding: 14px 10px 2px; }
+.file-group { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 14px 10px 2px; }
+.file-group > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Its folder's Open in, a row's icon in the height of its line */
+.file-group .icon-btn { --btn-h: var(--h-inner); width: var(--h-inner); flex: none; margin: -5px -6px -5px 0; color: var(--muted); }
 .file-item {
   display: flex; align-items: center; gap: 9px; width: calc(100% - 8px); margin-left: 8px; padding: 6px 10px; border: 0; border-radius: 8px;
   background: none; color: var(--text-2); text-align: left; cursor: pointer;
@@ -1050,18 +1095,23 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .pack-row .s-toggle { width: 22px; }
 .pack-name { font-weight: var(--fw-3); }
 .pack.off .pack-name { color: var(--muted); font-weight: var(--fw-2); }
-.pack-meta { margin-left: auto; color: var(--muted); font-size: var(--fs-2); }
+.pack-meta { margin-left: auto; color: var(--muted); font-size: var(--fs-2); white-space: nowrap; }
+.pack-meta.full { color: var(--ok); }   /* every feature of the pack is in the license, through it or through others */
 .lic { display: inline-flex; flex: none; }
 .lic svg { width: 14px; height: 14px; }
 .lic.yes { color: var(--ok); }
 .lic.no { color: var(--muted); }
 .features { list-style: none; margin: 0; padding: 0 0 8px; }
-/* A feature: its check, its name, and the plugins that need it, at the right of the name when they fit and under it when
-   they do not. The name breaks where it must (a long id breaks anywhere): nothing goes past the edge, whatever the width */
-.feature { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-height: 32px;
-  padding: 4px var(--pad) 4px calc(var(--pad) + 28px); }
-.feature code { flex: 0 1 auto; min-width: 0; font-size: var(--fs-1); overflow-wrap: anywhere; }
-.feature-plugins { display: flex; flex: 1 1 auto; flex-wrap: wrap; gap: 4px; justify-content: flex-end; min-width: 0; max-width: 100%; }
+/* A feature is a line: its toggle under its pack's check, its check, its name and the packs that give it, then how many plugins need
+   it; opened, those plugins under its name. The name breaks where it must (a long id breaks anywhere): nothing goes past the edge */
+.feature-row { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 4px var(--pad) 4px calc(var(--pad) + 24px); }
+.feature-row .s-toggle { width: 22px; flex: none; }
+.feature-name { flex: 1 1 auto; min-width: 0; }
+.feature code { font-size: var(--fs-1); overflow-wrap: anywhere; }
+/* After the name, and on its line when it breaks: the packs of the license that give a feature of a pack it lacks */
+.feature-via { color: var(--muted); font-size: var(--fs-1); }
+.feature-meta { flex: none; color: var(--muted); font-size: var(--fs-2); white-space: nowrap; }
+.feature-plugins { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px var(--pad) 8px calc(var(--pad) + 80px); }
 .feature-plugins .pill { max-width: 100%; font-family: var(--mono); font-weight: var(--fw-2); font-size: var(--fs-1); overflow-wrap: anywhere; white-space: normal; height: auto; min-height: var(--h-pill); }
 
 @media (max-width: 800px) {

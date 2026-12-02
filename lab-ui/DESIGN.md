@@ -71,12 +71,14 @@ catalog (the State of the lists and of the Dashboard). Don't: a pill on one row 
 green dot beside a word that warns, a second line under it, an icon and a word of its own (an arrow and a version) for a state.
 
 **Tooltip** (`tipHtml(inner, line)` with one short line; `data-tip` on a control). A label or one line of 40 characters at most
-(`LINE` in `ui.js`): a dark bubble (`--text` on `--bg`, inverted in dark), 12 px, 6 by 10 inside, 28 px high, on one line that
-never wraps, an arrow toward its button. Anything longer is a popover, whichever way it is given: `tipHtml` and the shared bubble
-decide by the length. It opens on hover after `--delay`, at once on keyboard focus and on a tap; it is placed in the window so
-that no card clips it, and its own box clips nothing (its line is cut inside it, its arrow and the bridge to its button are outside
-it), so the pointer can go from the button into it. Escape closes it while the pointer or the focus stays (WCAG 1.4.13), and that
-alone: in a dialog the next Escape closes the dialog, and what was typed stays. A resize of the window closes it. `tipHtml` makes its own button,
+(`LINE` in `ui.js`), or a line with no space at any length (a path, an address, a name: cut over lines, it would not read): a dark
+bubble (`--text` on `--bg`, inverted in dark), 12 px, 6 by 10 inside, 28 px high, on one line that never wraps, as wide as its line
+up to the window, an arrow toward its button. Anything longer is a popover, whichever way it is given: `tipHtml`, the shared bubble
+and the note badge decide by the length and the spaces (`tooLong`). It opens on hover after `--delay`, at once on keyboard focus
+and on a tap; it is placed in the window so that no card clips it, and its own box clips nothing (its line is cut inside it, its
+arrow and the bridge to its button are outside it), so the pointer can go from the button into it. Escape closes it while the
+pointer or the focus stays (WCAG 1.4.13), and that alone: in a dialog the next Escape closes the dialog, and what was typed stays.
+A resize of the window closes it. `tipHtml` makes its own button,
 which carries the line as its name for a screen reader (the bubble is `aria-hidden`); `short` names it by its label alone and makes
 the explanation its description (a column's head). A control that acts on a click (a note badge that leads to its fix, the cloud
 mark, the sidebar's chip) takes `data-tip` instead, and `data-tip-card` for a card: one shared bubble shows it on hover and focus,
@@ -103,11 +105,12 @@ page closes it.
 name for a screen reader is the server's sentence (`note_title`, `reason`), its popover is drawn from the server's causes
 (`note_causes`, `platform.behind[].causes`): *Differs from what is saved*, a line for each cause (the versions under *Running* and
 *Saved*), *Apply restarts it with what is saved.* (*them* when the causes are about several services; *, older versions included*
-when a version saved is older than the one that runs: Apply goes back). The words are neutral: what runs may be older or newer than
-what is saved. The head's badge has *N containers differ from what is saved*, a row for each product, add-on or playground, and the
-same foot. Without causes the reason is its explanation, a tooltip when it is short. A badge that stands in the place of another
-word (a product's Status, whose newer version it would hide) says that word as a last line of its card (`more`: *Update available*
-and the version), and to a screen reader.
+when a version saved is older than the one that runs: Apply goes back; *creates*, or *restarts or creates*, with a cause *Not created
+yet*: a service with no container while its add-on or playground runs, `layers.applies`). The words are neutral: what
+runs may be older or newer than what is saved. The head's badge has *N services differ from what is saved*, a row for each product,
+add-on or playground, and the same foot. Without causes the reason is its explanation, a tooltip when it is short. A badge that
+stands in the place of another word (a product's Status, whose newer version it would hide) says that word as a last line of its
+card (`more`: *Update available* and the version), and to a screen reader.
 
 **Notice** (`noticeHtml({tone, title, text, action})`, `.notice`). A fact about the lab as a whole, above the page (the banner):
 its icon in its tone (`warn`, `err`, `calm` for a fact that is no problem), its headline in strong `--text`, a short
@@ -116,7 +119,7 @@ its name for a screen reader, so that a voice that says it finds it), its action
 primary, as they are in the heads that have them. 44 px with its 32 px button, 14 px at its left, a 10 px radius, the soft fill and
 the line of its tone; its icon, its words and its button stand on the line of its headline, however many lines the words take.
 Under 520 px the words take the whole width and the button goes on its own line, at its right, at its size. Do: a count in the
-summary ("12 containers differ from what is saved"), the detail in its popover. Don't: names as underlined links in a row, a notice
+summary ("12 services differ from what is saved"), the detail in its popover. Don't: names as underlined links in a row, a notice
 for what a page's head already says (the Apply notice is not drawn on Containers, the Dashboard, Images and Plugins: a page has one
 Apply).
 
@@ -325,7 +328,8 @@ Every page and dialog does the same thing the same way. Before adding a piece, f
   one keeps its place (`GAP`). A file and its settings open from their icons (`fileButtons`), never from a menu.
 - **Links to an item**: a name that leads to an add-on or a setup opens its row in its list, a playground's its page
   (`itemLink`, `hrefOf`): the "via" note, the lines of a detail, the groups of Containers, a playground's "What runs" and
-  "Before you start".
+  "Before you start", except its line of the playground's own settings, which names the page itself: a plain name and
+  its key.
 - **What to open** (`paintLinks` in `ui.js`, one component): the consoles of the components under their product, each
   in a browser tab.
   - The order is the same on every page: the platform's groups in their order (API Management, Access Management...),
@@ -482,6 +486,10 @@ What the person sees is in [docs/lab-ui.md](../docs/lab-ui.md#the-guide-and-the-
   has what is left of the window: no width cap, narrow side margins, which is all that sets it apart from the other
   pages, whose menu it keeps. The two panels are columns, or rows (`.rows`) when the card has not the width for both
   (`fits`, `split.js`): the same panels, nothing is unloaded or disabled, only the divider goes.
+- **Full screen** (`fullScreen`, `workspace.js`): the page, not the card, goes to the browser's full screen, so that a menu, a
+  tooltip or a dialog it opens still shows over it; `body.full-screen` hides the menu, the banner, the page's head and the
+  progress of a job. Leaving the browser's full screen leaves it, and so does leaving the card. It is not kept: a browser goes
+  full screen only on a click.
 - **Frames.** A frame is made when its tab is first shown and **never drawn again by a refresh**: its card is written
   once (`setHTML` keeps it as long as its text is the same) and what changes is written apart, so nothing that the state
   holds may be in the card's own text.
@@ -508,6 +516,18 @@ What the person sees is in [docs/lab-ui.md](../docs/lab-ui.md#the-guide-and-the-
     page it is on) and when its UI goes away, which also drops the queue.
   - The button says why it is disabled (`actionReason`: not running, no UI, the UI itself), and the workspace repaints
     it whenever any of that changes. Nothing the app does is read back: the guide is as good as the app is.
+- **A link to a UI and a text to copy** (the syntax is in [docs/playgrounds.md](../docs/playgrounds.md#links-to-a-ui)).
+  - `markdown.js` draws a link under the origin of a tab (`inTab`, split.js) with the eye of an action that shows something,
+    and leaves it a link: a click is `Workspace.follow`, a key held is the browser's. The editor's preview has no tabs.
+  - An action and such a link are drawn by where they stand (`withLines`): alone in their paragraph, item or cell, or in a row
+    of them, the Lab's button (`btn guide-action`); in a sentence, drawn as a link of the text (`guide-action` alone), so the
+    line keeps its height. An action stays a button, which the browser lays out as one box: it moves to the next line whole. Only
+    a link to a UI flows as text, its icon glued to its first word (`guide-glue`) so the two move to the next line together.
+  - A link whose address is `copy:` alone is a field with the copy button of every dialog (`copyButton`), which copies the text
+    as it reads. It holds only what shows (code, bold, italics, without attributes), so nothing hidden is copied. The sanitizer
+    keeps `copy:` alone; `make check` refuses any other `copy:` and a field without text.
+  - The archive's README (`catalogs/standalone.py`) draws the same links as text: a copy field is its text, an account the
+    sign-in the page would show.
 - **A note** is a quote that opens with `[!NOTE]` (GitHub's alert syntax; the syntax is in
   [docs/playgrounds.md](../docs/playgrounds.md#a-note-in-a-guide)). `markdown.js` drops the marker (`withNotes`) and the quote
   takes `guide-note`, drawn with the status role of information (`--info`, `--info-soft`).
@@ -518,7 +538,12 @@ What the person sees is in [docs/lab-ui.md](../docs/lab-ui.md#the-guide-and-the-
   - The page's title with a lead under it, `###` sub-headings that open its parts, `####` as a quiet label, real
     bullets and numbers one item to a line, a quote as a calm callout (never a warning), tables for reference, links
     underlined, code in a box, images and diagrams spaced, nothing glued to what is above it.
-  - Check a long page at 600, 750 and 1000 px of guide, light and dark.
+  - It is a container of its own (`guide`), so it adapts to its own width wherever it is: under 520 px the step count goes.
+    Beside the UIs, its panel is a container too (`guide-pane`): under 440 px the guide's side margins go from 28 to 16 px.
+  - Its text has one size, `--text-scale`, a share that every font size of its text is multiplied by (its spacing between blocks too);
+    the controls in it, its bar and its buttons keep theirs. *A−* and *A+* (`playground.js`) move it by the steps of a
+    browser's zoom, 80 to 200 %, kept in this browser; a guide of one page has the bar for them alone.
+  - Check a long page at 320, 600, 750 and 1000 px of guide, and at 200 % of text, light and dark.
 
 ## The model
 
@@ -529,6 +554,8 @@ What the server decides and the page shows. A name in backticks is the code to r
 - Truth is the running containers and `.lab/on.yml` (`ON_FILE` in `paths.py`, "the on file"): an `include` list of at
   most one playground, then the add-ons turned on. Nothing on is an empty file. Compose reads it with the core through
   `COMPOSE_FILE`, which the Lab UI sets for its own commands and `.env.example` gives `.env`, for a command typed by hand.
+  A command by project name gets it empty, and reads no file (`compose.WITHOUT_FILES`). What else a command gets whatever
+  the shell says, and what of the shell it does not get, are `compose.PINNED` and `compose.NOT_CARRIED`.
 - Every add-on, setup and playground has two facts, both always shown.
   - Whether it is on (`on`): part of what runs with the platform.
   - What its containers do (`state`): running; partly running (`partly`: some run, the others stopped cleanly or were
@@ -552,7 +579,9 @@ What the server decides and the page shows. A name in backticks is the code to r
   with what comes stops, or is turned off, with what needs it.
 - A required setting does block: an add-on that uses `${VAR}` without a default cannot be turned on until its `.env`
   holds a value. Its Start waits for it ("Needs settings: VAR"), its note opens its settings; one that runs all the same
-  (started by a command) is stopped from its row.
+  (started by a command) is stopped from its row. A playground's own `${VAR}` without a default holds its Start the same
+  way, and *Before you start* gives it a line, on This machine and on a remote place, whose key opens the playground's
+  settings.
 
 ### Creating, sharing and deleting
 
@@ -603,8 +632,8 @@ What the server decides and the page shows. A name in backticks is the code to r
     changed meanwhile: try again*, before it removes, installs or writes anything (`layers.unchanged`). A Start on This
     machine writes what it brings for this machine, whatever platform it ran on before (the plan's `targets`), and makes
     again what of that runs, with the gateways its two files configure (`restarts`).
-  - Nothing is removed as an orphan: what was stopped on purpose stays stopped, what was started outside the Lab UI
-    stays.
+  - Nothing is removed as an orphan, whatever `COMPOSE_REMOVE_ORPHANS` says: what was stopped on purpose stays stopped,
+    what was started outside the Lab UI stays.
 - **Side effects are asked first.** The plan (`layers.plan`) lists what starts, stops (it runs), is turned off (it is on
   and does not run), is kept (what something else that is on uses, what a playground's seed created) and restarts.
   - When the action does more than the item (it starts, stops or turns off anything else, keeps an add-on, restarts
@@ -956,8 +985,8 @@ The Containers page acts on containers and keeps what is on (`stack.py`).
   - Its item, its group and its line show the badge "Apply needed" (`applyBadge`, `note_apply` in the note the server
     gives), its name for a screen reader the reason (`reasons.py`, one plain line, `note_title`) and its popover the same causes
     as data (`reasons.causes`, `note_causes`: the kind, `tag` with `saved` and `running`, `image` with its `tag` and `built`,
-    `settings` with their names, `config`; and `services`, who a cause is about when it is not all of the row's). The rows of
-    `platform.behind` carry them too, with `count`, how many of their containers run behind. The cause is the first that holds: another tag saved
+    `settings` with their names, `config`, `absent`, a service with no container while its item runs (`layers.applies`); and
+    `services`, who a cause is about when it is not all of the row's). The rows of `platform.behind` carry them too, with `count`, how many of their services differ from what is saved. The cause is the first that holds: another tag saved
     than the one that runs ("4.13.3 is saved, 4.14.0-alpha.4 still runs"; the system the two tags share, `-debian`, is left
     out of the words, and said in full when it is what differs), the same tag on another image ("Image 3.0.2 changed since it
     started"; also a tag that a pull moved, which Docker then names by its id or digest, never read as a version), a
@@ -975,7 +1004,7 @@ The Containers page acts on containers and keeps what is on (`stack.py`).
     its tooltip the one saved ("4.12.20 is saved"), and its containers have no badge of their own: the group's badge says it for them, as the head's says it
     for the groups (one level, one badge). The license chip of the core, the license dialog, the editor's license line and a playground's License check show it of a license saved that
     what runs does not read yet; with no license saved, while one still runs, it says that none is saved.
-  - The banner's notice says how many containers run behind, its popover which and why, with Apply, on every page but
+  - The banner's notice says how many services differ from what is saved, its popover which and why, with Apply, on every page but
     Containers and the Dashboard, whose heads have the badge and Apply, Images, whose head's Apply (or Save & apply) is the
     one action, and Plugins, whose head's Apply is the platform's while no plugin is chosen, with the badge beside its title
     (`PLATFORM_HEAD` in `sidebar.js`): there it is not drawn, so that the page says it once and has one Apply. The second button of the editor and of Images reads Apply while nothing is unsaved.
@@ -983,7 +1012,8 @@ The Containers page acts on containers and keeps what is on (`stack.py`).
     nothing, and its Start makes them again.
 - An apply (`stack._apply`) runs `up -d --no-deps` of what runs behind what is saved and of what failed whose
   dependencies are fine, after the one-shots they depend on. What was stopped stays stopped, what has no container is
-  not created (but what needs a license, held back until one is usable, is started once it is), nothing is removed. While nothing of what is on runs it does nothing ("Nothing runs: applied on next
+  not created (but a service of an add-on or a playground that runs is, `layers.applies`, cause `absent`, and what needs
+  a license, held back until one is usable, is started once it is), nothing is removed. While nothing of what is on runs it does nothing ("Nothing runs: applied on next
   start").
 - `POST /api/effects` says before it what it makes again and starts again. It is read only.
   - Of what is saved (`{}`), or with a draft not saved yet: a `.env` form's values (`{file, values}`), a compose file's
@@ -1301,8 +1331,8 @@ The Containers page acts on containers and keeps what is on (`stack.py`).
 - ***Before you start*, for a remote place**, replaces the lines about the core (the platform, its plugins and image
   versions, its license) with: the platform (*Connected*), then in the existing three groups.
   - *Needs your attention*: *Cloud Token* (*Not set*, *Expired*, *Refused*; a key button; blocks *Start*), *Hybrid gateway*
-    (*None in Development* with a plus button, *Its token is not kept here*, *Not connected*), the add-on's missing
-    settings and the host prerequisites.
+    (*None in Development* with a plus button, *Its token is not kept here*, *Not connected*), the missing settings of
+    the playground's own file and of its add-ons, and the host prerequisites.
   - *Done for you at start*: *Hybrid gateway* (*Turned on at start*, *Started at start*, *Switches to Development*), and
     the playground's add-ons and apps.
   - *Already in place*: *Connected*, *Valid*, *Running*.
@@ -1354,6 +1384,11 @@ The Containers page acts on containers and keeps what is on (`stack.py`).
 
 - The editor shows a file with the ones that go with it, by section, each saying whether it is on and whether something
   of it runs while it is on (`runs`): Save & apply only then, never for a setup or a guide.
+- *Open in* (a `.btn` with the chevron, before Discard) opens the file on screen in an app of this machine, and a section's
+  folder button (`folder` of the section: the project's for Core, an add-on's or a playground's, none for a setup or the on
+  file) opens its folder. The menu lists only the apps found here (`apps.found`), read once when the editor first opens: with
+  none, neither button is drawn. A file not on disk yet (`missing`, a .env before its first save) holds Open in, "Not saved
+  yet". The server opens only a path the pane shows (`files.openable`).
 - The on file is one of its files: a "What is on" section after Core, with the core's files. It opens from its problem
   line in the banner too, is checked on the core and saved like a compose file.
 - An on file with more than the Lab UI's `include` list, or with an entry whose file does not load, is never rewritten
@@ -1560,7 +1595,8 @@ dark, at 1440 and 900 px wide.
    ("Share": what keeps it, then where it goes and what changes with it) and deleted ("Turn it off first" while it is on
    and stopped).
 8. **A playground.**
-   - "Before you start": the platform line first, the names that lead to their items, a license line that opens the
+   - "Before you start": the platform line first, the names that lead to their items (the playground's own line has its
+     key only), a license line that opens the
      License form, a version line whose "Images page" opens that row (`#/images/<VARIABLE>`).
    - Its guide is readable before it starts. Start until it runs, Re-seed, then its two ways to stop.
    - Stopped from Containers, its Start runs it again in one job, without its seed. Re-seed says which service it waits for.
@@ -1596,7 +1632,10 @@ dark, at 1440 and 900 px wide.
     - A container stopped leaves its group "Partly running". Reset says that it turns off the playground that is on.
     - Without a license, the Alert Engine is off with "Needs a license" (its form opens), has no Start, and the platform
       reads Running; once a license is saved, it is a group as any other and Start runs it. With a license, the License dialog keeps
-      no empty cell for the ways to get one, and the packs stay beside the facts.
+      no empty cell for the ways to get one, and the packs stay beside the facts. Each pack says how many of its features the license
+      includes, in green when all are; one not in the license whose features all are has the pill *Covered* (its tooltip names the
+      packs that give them), its features *via* those packs; *Not included* keeps only the packs that lack a feature. A feature is
+      one line that opens as a pack does, on the plugins that need it ("3 plugins"); a search shows them, with nothing to open.
     - The platform stopped, an add-on running alone: the head has Stop, Restart and Update.
 12. **Apply needed.** A version saved on Images while its container runs: the rows and the banner's notice, on every page but Containers, show the badge "Apply needed" (the notice its count; no page has it beside its title); hover it, tab to it (its name for a screen reader holds
     the reason) and tap it on a touch screen: the popover is one table, the tags that run and those saved under *Running* and
