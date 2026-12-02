@@ -8,13 +8,26 @@
     mcp-servers/*.yaml    an MCP server, discovered from here and imported
     knowledge/*.yaml      an inline document
     skills/<name>/        a skill: SKILL.md and the files next to it, zipped here
-    agents/*.yaml         an A2A agent, registered from its card, with the `metadata` the file gives it
+    agents/*.yaml         an agent: an A2A agent registered from its card (`url`), or one entered by hand (`definition`)
     api-tools/*.yaml      the tools of an API of API Management that publishes an OpenAPI page
     workflow-tools/*.yaml a workflow tool: an Arazzo document over APIs of API Management, published as one MCP tool
 
 An agent file may carry `metadata`, stored with the card: `riskClassification` (negligible, limited, moderate or
-high) and any key the catalog keeps about an agent. The keys `identity` and `access` are read by aim_agents and ignored
-here.
+high) and any key the catalog keeps about an agent. Where the platform reads the card itself (versions.RELEASES,
+agent-registration: card), it may name its `sponsor`, the user of API Management accountable for the agent apart from
+its owner (the user the seed signs in as): `{user: NAME}`, with its `source` where two sources have that name.
+It signs in once first, or seed/apim/users.yaml makes it. The keys `identity` and `access` are read by aim_agents and
+ignored here.
+
+An agent that serves no card is an entry made by hand, as Add agent > Custom makes it (origin CUSTOM), from its
+`definition`: a `name`, a `description`, and any other key of an agent's definition (instructions, models, tools). The
+platform keeps such entries where it reads cards itself (versions.RELEASES, agent-registration: card):
+
+    entityId: triage-agent
+    source: Support
+    definition: {name: Triage agent, description: Sets the priority and the team of new helpdesk tickets}
+    sponsor: {user: carol}
+    metadata: {riskClassification: limited}
 
 An api-tools file names the API, and the operations of its OpenAPI page that become tools. Without `operations` every
 operation does, as the page gives it. With them only those do, in the order of the file; an operation the page does not
@@ -104,6 +117,7 @@ the playground's settings): its record keeps the fingerprint of the secret, neve
 """
 
 import io
+import json
 import os
 import re
 import zipfile
@@ -113,7 +127,8 @@ import yaml
 from . import aim_proxies
 from . import common
 from . import controls
-from .apim import ENDED, SECTION as APIM, digest_of
+from . import versions
+from .apim import ENDED, SECTION as APIM, digest_of, user_id, user_of
 from .common import Api, HttpError, SeedError, contains, excerpt, files, has_seed, load, log, owned, parallel, record, wait_until
 from .gamma import CATALOG, Gamma
 
@@ -130,7 +145,7 @@ GAMMA = ("aim",)
 ORDER = ["llm-proxy", "workflow-tool", "workflow-credential", "api-tools", "agent", "skill", "knowledge", "mcp-server",
          "model-source", "model", "provider", "credential"]
 # What the Lab UI calls each kind when it asks whether to delete them: plural, ending in an s
-LABELS = {"llm-proxy": "LLM proxies", "workflow-tool": "workflow tools", "workflow-credential": "workflow credentials", "api-tools": "API tools", "agent": "A2A agents", "skill": "skills", "knowledge": "knowledge documents",
+LABELS = {"llm-proxy": "LLM proxies", "workflow-tool": "workflow tools", "workflow-credential": "workflow credentials", "api-tools": "API tools", "agent": "agents", "skill": "skills", "knowledge": "knowledge documents",
           "mcp-server": "MCP servers", "model-source": "model sources", "model": "AI models", "provider": "AI providers",
           "credential": "credentials"}
 PATHS = {"llm-proxy": "/deployable", "workflow-tool": "/workflow-tools", "workflow-credential": "/auth-profiles", "api-tools": "/catalog/sources", "agent": "/catalog/agents", "skill": "/catalog/skills",
@@ -302,6 +317,13 @@ def manual_source(aim, name):
     return found or aim.post("/catalog/sources", json={"sourceKind": "manual", "definition": {"type": "manual", "name": name}}).json()
 
 
+def model_rows(rows, slug):
+    """A model is stored as model.<slug> or model.<source-slug>.<slug>. Keep the exact id first within each source."""
+    exact = f"model.{slug}"
+    matches = [row for row in rows if row["entityId"].startswith("model.") and row["entityId"].rpartition(".")[2] == slug]
+    return sorted(matches, key=lambda row: row["entityId"] != exact)
+
+
 def seed_item(aim, kind, spec, name, body, source, **extra):
     """Creates the item when it is missing, and replaces it when what the seed sends changed. A PUT is a full replace, so it
     sends the file's `metadata` over what the platform holds, which Compliance also writes. The fingerprint is of the body
@@ -313,8 +335,16 @@ def seed_item(aim, kind, spec, name, body, source, **extra):
         raise SeedError(f"{slug}: an entity id is made of lower case letters, digits, - and _")
     body = {"sourceId": source["id"], **body}
     wanted = f"{kind}.{slug}"
-    rows = [i for i in aim.rows(PATHS[kind], CATALOG) if i["entityId"] == wanted]
-    found, ours = own(kind, rows, f"The {noun(kind)} '{wanted}'", name)
+    live = aim.rows(PATHS[kind], CATALOG)
+    if kind == "model":
+        matches = model_rows(live, slug)
+        rows = [row for row in matches if row["sourceId"] == source["id"]]
+        # An owned model can move to a different source. Keep the existing conflict for an unowned exact id.
+        if not rows:
+            rows = [row for row in matches if row["entityId"] == wanted or common.recorded(SECTION, kind, row["id"])]
+    else:
+        rows = [row for row in live if row["entityId"] == wanted]
+    found, ours = own(kind, rows, f"The {noun(kind)} '{rows[0]['entityId'] if len(rows) == 1 else wanted}'", name)
     digest = digest_of(body)
     if found is None:
         with common.making(SECTION, kind, LABELS[kind], name, missing=True, source=spec["source"], **extra):
@@ -389,16 +419,52 @@ def agent_metadata(spec):
     return metadata
 
 
-def seed_agents(aim):
+def seed_agents(aim, users):
     """The platform reads a card itself only from a public address, so the seed reads it and registers what it says. The
     file's `metadata` is stored with the card. `identity` and `access` are for aim_agents, which gives the agent what it
-    needs to sign in and to call a server once the catalog holds it."""
-    asked = list(specs("agents", "entityId", "source", "url"))
+    needs to sign in and to call a server once the catalog holds it. `users`: the organization's Management API, where a
+    sponsor is looked up."""
+    asked = [agent_spec(spec) for spec in specs("agents", "entityId", "source")]
     metadata_of = [agent_metadata(spec) for spec in asked]
-    cards = parallel(lambda spec: catalog_card(fetch_card(spec["url"])), asked)   # the cards are read together
-    for spec, metadata, definition in zip(asked, metadata_of, cards):
-        body = {"definition": definition, **({"metadata": metadata} if metadata else {})}
-        seed_item(aim, "agent", spec, definition["name"], body, manual_source(aim, spec["source"]))
+    # The cards are read together
+    cards = parallel(lambda spec: fetch_card(spec["url"]) if "url" in spec else None, asked)
+    from_card = versions.variant("agent-registration") == "card"
+    for spec, metadata, card in zip(asked, metadata_of, cards):
+        if card is None:   # an entry made by hand, as Add agent > Custom makes it
+            body = registered(spec["definition"], "CUSTOM", metadata)
+        elif from_card:   # as Add agent > From agent card makes it: the agent keeps the card whole, with its endpoints
+            definition = aim.post("/catalog/agents/_parseCard", json={"card": json.dumps(card)}, what="the agent card",
+                                  idempotent=True).json()
+            body = registered(definition, "AGENT_CARD", metadata)
+        else:
+            body = {"definition": catalog_card(card), **({"metadata": metadata} if metadata else {})}
+        if "sponsor" in spec:
+            body["sponsorId"] = user_id(users, *user_of(spec["sponsor"]))
+        seed_item(aim, "agent", spec, body["definition"]["name"], body, manual_source(aim, spec["source"]))
+
+
+def agent_spec(spec):
+    """An agent file: a card to read (`url`) or a definition of its own (`definition`, with a `name`), one or the other,
+    and a `sponsor` that is `{user: NAME}`, with its `source` where two sources have that name."""
+    if ("url" in spec) == ("definition" in spec):
+        raise SeedError(f"The agent '{spec['entityId']}': its file gives the url of its card or its definition, one of "
+                        "them")
+    definition = spec.get("definition")
+    if "definition" in spec and not (isinstance(definition, dict) and isinstance(definition.get("name"), str)
+                                     and definition["name"]):
+        raise SeedError(f"The agent '{spec['entityId']}': its definition is a mapping with a name")
+    if "sponsor" in spec and user_of(spec["sponsor"]) is None:
+        raise SeedError(f"The agent '{spec['entityId']}': its sponsor is {{user: NAME}} or {{user: NAME, source: SOURCE}}")
+    return spec
+
+
+def registered(definition, origin, metadata):
+    """An agent as Add agent makes it, by hand (origin CUSTOM) or from its card (AGENT_CARD): its risk classification is
+    a field of its own, and the rest of the file's `metadata` is stored with it."""
+    rest = {key: value for key, value in metadata.items() if key != "riskClassification"}
+    risk = metadata.get("riskClassification")
+    return {"definition": definition, "origin": origin, **({"riskClassification": risk.upper()} if risk else {}),
+            **({"metadata": rest} if rest else {})}
 
 
 # --- Model sources: where the models an LLM proxy takes from the catalog are served ---------
@@ -482,7 +548,7 @@ def seed_model_sources(aim):
                 record(SECTION, "model-source", LABELS["model-source"], name, made["id"], file=file)
             say("model-source", "created", name)
             continue
-        if found["definition"] == definition:
+        if {k: v for k, v in found["definition"].items() if k != "slug"} == definition:   # 4.14.x adds a slug of its own
             if ours.get("file") != file:   # recorded before the record named its file
                 record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
             say("model-source", "up to date", name)
@@ -584,27 +650,29 @@ def llm_proxy(aim, name):
                     "LLM proxy of seed/apim/apis")
 
 
-def model_fits(api, source, model, put):
-    """Stops the seed on a model of a provider that aim/models does not put into the provider's source: `put` is the source
-    it is in, None when the seed makes no such model."""
-    if put is None:
+def model_fits(api, source, model, *, exists, in_source):
+    """Stops the seed on a model the seed does not put into the provider's source."""
+    if not exists:
         raise SeedError(f"The LLM proxy '{api}' uses the model {model}, which aim/models does not make")
-    if put != source:
+    if not in_source:
         raise SeedError(f"The LLM proxy '{api}' takes the model {model} from {source}, and its file in aim/models puts it in "
                         "another source")
 
 
 def catalog_models(aim, sources, entries, api):
     """The catalog model of each model an entry names, by entity id: one of the seed's, in the source of the entry."""
-    rows = {m["entityId"]: m for m in aim.rows(PATHS["model"], CATALOG)}
+    owned = {row["id"] for row in common.owned(common.created(), SECTION, ("model",))}
+    rows = [row for row in aim.rows(PATHS["model"], CATALOG) if row["id"] in owned]
     found = {}
     for entry in entries:
+        name = entry["source"]
+        source_id = sources[name]["id"]
         for model in entry["models"]:
-            row = rows.get(f"model.{model['model']}")
-            mine = row is not None and common.recorded(SECTION, "model", row["id"])
-            put = next((n for n, s in sources.items() if s["id"] == row["sourceId"]), "another source") if mine else None
-            model_fits(api, entry["source"], model["model"], put)
-            found[model["model"]] = row
+            slug = model["model"]
+            matches = model_rows(rows, slug)
+            row = next((row for row in matches if row["sourceId"] == source_id), None)
+            model_fits(api, name, slug, exists=bool(matches), in_source=row is not None)
+            found[slug] = row
     return found
 
 
@@ -623,7 +691,7 @@ def compared(provider, governance):
     """A provider as Gamma gives it back, with what the seed sends of it: a parametersOverride it has none of is left out,
     and the governance only when the file gives one."""
     return {"kind": provider.get("kind"), "catalogSourceId": provider.get("catalogSourceId"),
-            "credentials": provider.get("credentials") or {},
+            "credentials": {k: v for k, v in (provider.get("credentials") or {}).items() if k != "type"},   # 4.14.x adds the auth type
             "models": [{"catalogId": m.get("catalogId"), "aliases": m.get("aliases") or [],
                         **({"parametersOverride": m["parametersOverride"]} if m.get("parametersOverride") is not None else {})}
                        for m in provider.get("models") or []],
@@ -1111,12 +1179,20 @@ def check():
     would refuse of them comes after the objects they need were written."""
     if not has_seed(*FOLDERS):
         return
+    agents = [agent_spec(spec) for spec in specs("agents", "entityId", quiet=True)]
+    unkept = [spec["entityId"] for spec in agents if {"sponsor", "definition"} & set(spec)]
+    if unkept and versions.variant("agent-registration") != "card":
+        raise SeedError(f"The agent '{unkept[0]}' names a sponsor or is entered by hand: "
+                        f"{versions.where('agent-registration', 'card')} keeps them, this platform registers an agent "
+                        "from its card")
     sources, skipped = model_sources()
     models = {spec["entityId"]: spec["source"] for spec in specs("models", "entityId", "source", "definition", quiet=True)}
     for spec in specs("llm-proxies", "api", "providers", quiet=True):
         for entry in provider_entries(spec, sources, skipped):
             for model in entry["models"]:
-                model_fits(spec["api"], entry["source"], model["model"], models.get(model["model"]))
+                declared = models.get(model["model"])
+                model_fits(spec["api"], entry["source"], model["model"],
+                           exists=declared is not None, in_source=declared == entry["source"])
 
 
 def seed():
@@ -1124,7 +1200,7 @@ def seed():
         return   # before any setting is read or any connection made: a playground that does not seed this is untouched
     gamma = connect()
     for step in (seed_credentials, seed_providers, seed_model_sources, seed_models, seed_mcp_servers, seed_knowledge,
-                 seed_skills, seed_agents, seed_api_tools, seed_workflow_tools):
+                 seed_skills, lambda aim: seed_agents(aim, gamma.org_v1), seed_api_tools, seed_workflow_tools):
         step(gamma.aim)
     seed_llm_proxies(gamma)   # an LLM proxy takes models of the catalog, and its API is deployed through API Management
 

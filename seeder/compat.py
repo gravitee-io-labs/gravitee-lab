@@ -34,7 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "seeder"), str(ROOT / "lab-ui")]
-from lab_seeder import gamma, versions  # noqa: E402
+from lab_seeder import aim_proxies, gamma, versions  # noqa: E402
 from lab_ui.docker import envfiles  # noqa: E402
 
 MONGO = "mongo:8.3.11"
@@ -198,17 +198,49 @@ def gamma_modules(api):
 
 @probe(versions.APIM, "agent-application")
 def agent_application(api):
-    return by_routes(api, "agent-application", "served", "absent")
+    """Served with the routes of an agent's application; identity where the application comes with the agent's
+    identity."""
+    found = by_routes(api, "agent-application", "served", "absent")
+    if found.measured == "absent" and not lacking(api, AGENT_IDENTITY):
+        return Found("identity")
+    return found
+
+
+@probe(versions.APIM, "agent-registration")
+def agent_registration(api):
+    """Card where the platform reads a card itself (_parseCard). What rides on it, a sponsor and an entry made by hand, was read
+    on 4.14.0-alpha.1 (versions.RELEASES)."""
+    return by_routes(api, "agent-registration", "card", "fields")
 
 
 @probe(versions.APIM, "governance")
 def governance(api):
-    return by_routes(api, "governance", "served", "absent")
+    """Rules where the approval rules alone are served, as on 4.14.0-alpha.1: the seed writes them, and a playground
+    that gives approval settings or compliance stops. Absent where some other part only is served. The notes say what is
+    lacking."""
+    found = by_routes(api, "governance", "served", "absent")
+    if not found.measured.startswith("partly served"):
+        return found
+    return Found("absent" if "approval-rules" in found.measured else "rules", found.measured)
 
 
 @probe(versions.APIM, "studio-human-approval")
 def studio_human_approval(api):
-    return by_routes(api, "studio-human-approval", "served", "absent")
+    """Whether a studio has the switch, and where its step goes once it is on: a flow of the API, which the seed writes the
+    hold window on, or a flow of the platform's that the API does not show. Switched off again after."""
+    found = by_routes(api, "studio-human-approval", "served", "absent")
+    if found.measured != "served":
+        return found
+    made = studio(api)
+    if not made.id:
+        return Found(f"no studio: {refusal(made.answer)}")
+    answer = api.call("PUT", f"{AIM}/mcp-proxies/{made.id}/human-approval", {"enabled": True})
+    if answer[0] >= 300:
+        return Found(f"not switched: {refusal(answer)}")
+    _, live = api.call("GET", f"{V2}/apis/{made.id}")
+    api.call("PUT", f"{AIM}/mcp-proxies/{made.id}/human-approval", {"enabled": False})
+    flows = [flow.get("name") for flow in (live or {}).get("flows") or [] if isinstance(flow, dict)]
+    return Found("served" if aim_proxies.APPROVAL_FLOW in flows else "switch")
 
 
 @probe(versions.APIM, "authz-schema-documents")
@@ -341,6 +373,7 @@ BEHAVIOR_ROUTES = {
     "agent-application": """POST aim /catalog/agents/X/application, GET aim /catalog/agents/X/application,
         PUT aim /catalog/agents/X/application/identity, DELETE aim /catalog/agents/X/application/identity,
         GET aim /catalog/agents/X/access, POST aim /catalog/agents/X/access/_restore""",
+    "agent-registration": "POST aim /catalog/agents/_parseCard",
     "governance": """GET aim /approval-settings, PUT aim /approval-settings, GET aim /approval-rules, POST aim /approval-rules,
         PUT aim /approval-rules/X, DELETE aim /approval-rules/X, GET aim /compliance/activations,
         POST aim /compliance/activations, DELETE aim /compliance/activations/X, PUT aim /compliance/agents/X/metadata,
@@ -348,6 +381,11 @@ BEHAVIOR_ROUTES = {
     "studio-human-approval": "PUT aim /mcp-proxies/X/human-approval",
     "authz-schema-documents": "GET authz /schemas, PUT authz /schemas/X",
 }
+# Where an agent gets its application with its identity: the variant identity of agent-application
+AGENT_IDENTITY = """GET aim /catalog/agents/X/identity, POST aim /catalog/agents/X/identity/access-management/_link,
+    DELETE aim /catalog/agents/X/identity, POST aim /catalog/agents/X/identity, GET aim /catalog/agent-identity-providers,
+    POST aim /catalog/agent-identity-providers, PUT aim /catalog/agent-identity-providers/X,
+    DELETE aim /catalog/agent-identity-providers/X"""
 ROUTES = """GET aim /mcp-proxies, GET aim /mcp-proxies/X, DELETE aim /mcp-proxies/X, GET aim /mcp-proxies/X/plans,
     GET aim /mcp-proxies/X/subscriptions, POST aim /mcp-proxies/X/subscriptions, POST aim /mcp-proxies/X/subscriptions/X/_accept,
     POST aim /mcp-proxies/X/subscriptions/X/_close, POST aim /mcp-studios, PUT aim /mcp-studios/X/specification,

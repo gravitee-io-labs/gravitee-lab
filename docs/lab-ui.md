@@ -79,8 +79,8 @@ into *Update* while a newer one is out (a dot on the logo says it when the menu 
 
 The banner above the page is a notice for each thing that needs you, most blocking first, each with its icon, a headline,
 a short summary and its button at the right: the Lab UI not answering, Docker not answering, the platform stopped (with
-*Start*), a license problem (with *Set license*), containers that differ from what is saved (*Apply needed*, how many
-containers, and *Apply*; the summary opens the list of what and why), Docker's memory, and any file the Lab UI could not
+*Start*), a license problem (with *Set license*), services that differ from what is saved (*Apply needed*, how many
+services, and *Apply*; the summary opens the list of what and why), Docker's memory, and any file the Lab UI could not
 read, which opens in the editor. Before the Lab UI first answers, the page says it is reading the lab; when it does not
 answer at all, the page says so, how to start it (`make ui`) and *Try again*. Once you connected a
 [Gravitee Cloud account](#gravitee-cloud), it leaves out the calm *stopped* line while an add-on or a playground runs, because a deploy to
@@ -133,9 +133,9 @@ with an information mark tells more on hover, focus or a tap. A long name is cut
 setting keeps its *Start*, which waits for it and says which (hover or focus it), or its *Stop* while it runs; its key button
 opens its settings, as the badge does. A button that cannot be used says why when you hover it, focus it or tap it.
 
-An explanation is one look everywhere: a short label is a dark tooltip on one line, anything longer a card under its button
-(a title, the sentence, rows with versions and settings' names in monospace, what the action does). You can move the pointer
-onto the card, scroll it when it is long, and Escape closes it.
+An explanation is one look everywhere: a short label, or a path or an address however long, is a dark tooltip on one line,
+anything longer a card under its button (a title, the sentence, rows with versions and settings' names in monospace, what the
+action does). You can move the pointer onto the card, scroll it when it is long, and Escape closes it.
 
 ## Start and stop an item
 
@@ -289,7 +289,7 @@ The head acts on containers, and what is on stays on:
 | Stop | Stops every container. They stay stopped when Docker restarts. A container that crashes starts again by itself |
 | Restart | Restarts what runs, as it is |
 | Update | Pulls the images, then recreates the containers that run and changed. What was stopped stays stopped |
-| Apply | Recreates the containers that do not run what is saved |
+| Apply | Recreates the containers that do not run what is saved, and creates the missing ones of an add-on or a playground that runs |
 | ⋯ → Remove containers | Removes containers with their anonymous volumes, and networks; keeps the data volumes |
 | ⋯ → Reset | Deletes every container and volume, and turns off the playground that is on. You type `reset` to confirm |
 
@@ -306,17 +306,22 @@ them. Until then, the row, each group of the Containers page, each product of th
 why: a table of the version that runs and the one that is saved (under *Running* and *Saved*; a version saved that is older than
 the one that runs is amber, as *Apply* goes back to it), that an
 image under the same tag changed since the container started, or which settings changed since it started, their names in
-monospace and never their values (or, when only what Compose sets for the container changed, that its configuration did).
-The badge of the head and the summary of the banner open a card with how many containers differ from what is saved, a row for each
+monospace and never their values (or, when only what Compose sets for the container changed, that its configuration did),
+or that a service is not created yet.
+The badge of the head and the summary of the banner open a card with how many services differ from what is saved, a row for each
 product, add-on or playground with its causes (the services a cause is about when it is not all of them), and what *Apply*
 does. When the cause cannot be told, the card says that the configuration changed. You can move the pointer onto the card
 to read it at leisure, and Escape closes it.
 
-- *Apply* recreates the containers that do not run what is saved. It starts nothing that was stopped. Its dialog says what it
-  recreates, and, in red, what goes back to an older version than the one that runs (data a newer version wrote may not open in
-  it) and what loses the license it runs when none is saved: check them before you confirm.
-- *Save & apply*, in the editor and on Images, saves first. It says which containers it recreates before it does. With nothing
-  unsaved the button is *Apply*, and the badge *Apply needed* beside the page's title says why.
+- *Apply* recreates the containers that do not run what is saved, and creates the container of a service of an add-on or
+  a playground that runs when it has none (*Not created yet*), such as one its file gained since it started. It starts
+  nothing that was stopped. Its dialog says what it recreates and what it starts or creates, and, in red, what goes back
+  to an older version than the one that runs (data a newer version wrote may not open in it) and what loses the license
+  it runs when none is saved: check them before you confirm.
+- *Save & apply*, in the editor and on Images, saves first. It says which containers it recreates before it does, but
+  not a service the change adds. When nothing else changes, it only saves, and the badge *Apply needed* then says *Not
+  created yet* until you click *Apply*. When it applies other changes, that apply creates the new service too. With
+  nothing unsaved the button is *Apply*, and the badge *Apply needed* beside the page's title says why.
 - With nothing running, a change is applied at the next start.
 
 ## Logs
@@ -387,6 +392,11 @@ The file button of a row opens its compose file in an editor. The editor checks 
 before it saves, marks an error on its line, and lists the files that go with it. A guide opens with *Code* and
 *Preview*.
 
+*Open in* opens the file on screen in an app of your machine, and the folder button of a section opens that item's
+folder: Finder on a Mac, File Explorer in WSL, your desktop's file manager on Linux, and the code editors installed (VS Code,
+Cursor, Windsurf, Zed, Sublime Text, IntelliJ IDEA). Only the apps found on your machine are listed. A file of a catalog
+opens there too, to read: an update of the catalog replaces what you change in it.
+
 The key button opens the settings of a `.env` as a form, with *Secrets* and *Settings* sections. Each field shows the
 comment that describes it in the compose file, and *Required* when it has no default. See
 [Images and versions](configuration.md#images-and-versions) for how the form is built.
@@ -429,6 +439,8 @@ attention:
 The lines cover:
 
 - **The platform**: *Created at start*, *Started at start* or *Running*.
+- **Its own settings**: *Needs settings* with the names of the required settings of the playground's own file that
+  have no value, and a key that opens them.
 - **Add-ons**: *Turned on at start*, *Started at start*, *Running*, or *Needs settings*, which opens them. An add-on
   that conflicts says *Stops at start* or *Turned off at start*. The core services it changes say *Restarts at start*.
 - **Its apps**: built and started.
@@ -443,20 +455,20 @@ The lines cover:
 - **Docker's memory**, when it is short.
 - **Ports**: a port that what starts publishes and another program of your machine uses (a database or a dev server of
   yours). Start is refused for it, before it changes anything: [A port is already allocated](troubleshooting.md#a-port-is-already-allocated).
-- **Host prerequisites**, such as Ollama with a model: a missing one warns, with the fix. A check is an http or https
-  address, called from your machine.
+- **Host prerequisites**, such as Ollama with the model its settings choose: a missing one warns, with the fix. A check
+  is an http or https address, called from your machine.
 - **A place besides This machine**: with a [Gravitee Cloud account](#gravitee-cloud) connected, the lines follow the place that *Deploy
   to* shows: [Deploy to](#deploy-to).
 
 The checks are read again when the window comes back, so what you fixed meanwhile shows.
 
 A warning does not block Start: the part of the guide that needs the missing piece will not work. A required setting
-missing on one of its add-ons does block it, so does an image version older than the playground needs, and so does a
-license that everything of it needs (*Needs a license*, *License expired*, *Not in the license*); a license needed for
-one step only blocks nothing. The button says why. For the images, it names every one that is too old in one sentence,
-such as *Needs Access Management 4.14 or later and API Management 4.14 or later: choose them on the Images
-page*, so one visit to Images is enough. A port another program uses is asked when you click Start, which is refused
-then, its line saying which. The guide is readable before the first start.
+missing on one of its add-ons or in the playground's own file does block it, so does an image version older than the
+playground needs, and so does a license that everything of it needs (*Needs a license*, *License expired*, *Not in the
+license*); a license needed for one step only blocks nothing. The button says why. For the images, it names every one
+that is too old in one sentence, such as *Needs Access Management 4.14 or later and API Management 4.14 or later:
+choose them on the Images page*, so one visit to Images is enough. A port another program uses is asked when you click
+Start, which is refused then, its line saying which. The guide is readable before the first start.
 
 ### What Start does
 
@@ -477,17 +489,22 @@ up again.
 
 A playground that is on shows its guide beside its UIs. The page does not scroll: each panel does.
 
-- **Two panels**: the guide on the left, at least 600 px wide, and the UIs on the right, at least 480 px. Drag the
-  divider to resize, or use the arrow keys (16 px, 64 px with Shift; Home and End go to the limits). A double click
-  puts it back at 600 px. The width is kept in this browser.
+- **Two panels**: the guide on the left, 600 px wide at first and at least 320 px, and the UIs on the right, at least
+  480 px. Drag the divider to resize, or use the arrow keys (16 px, 64 px with Shift; Home and End go to the limits). A
+  double click puts it back at 600 px. The width is kept in this browser.
 - **Rows**: where the page lacks the room for both panels, about 1,200 px of window with the menu collapsed (1,370 px
   with it open), the guide goes over the UIs. Nothing else changes.
 - **Hide the guide**: the button at the left of the tabs hides the guide, and the UIs take the whole card; it shows the
   guide again. Whether it is hidden is kept in this browser, for every playground.
+- **Full screen**: the button at the right of the tabs puts the browser in full screen and leaves only the guide and the
+  UIs on screen, without the menu and the page's head. Press Escape or the button again to leave it.
 - **The guide**: one page per section, with previous and next, a page picker, and its own address
-  (`#/playgrounds/acme-shop/4`). It opens on the page you read last. Diagrams are drawn from Mermaid blocks. A button
-  with a play icon runs an action in the playground's app. Where a step says to sign in, the account shows with its user and
-  password, each with a copy button.
+  (`#/playgrounds/acme-shop/4`). It opens on the page you read last. Diagrams are drawn from Mermaid blocks. A play icon
+  runs an action in the playground's app, and an eye opens a page of one of the UIs in its tab: in a sentence they read as
+  links, alone on their line as buttons.
+  Where a step says to sign in, the account shows with its user and password, each with a copy button, and a text to paste
+  (a question, an id) shows in a field with its own copy button. *A−* and *A+*, at the right of the guide's bar, make
+  its text smaller or larger, from 80 % to 200 %; the size is kept in this browser, for every playground.
 - **Tabs**: one per console the playground lists, then *Details*. A UI loads when you first open its tab, and stays
   loaded. *Reload* loads the page it is on again (a UI on another port does not let the Lab UI read its page, so it is
   told: the platform's consoles say it, any other loads the address the Lab UI loaded last), *Back to start* loads its start address, and *Open in a new

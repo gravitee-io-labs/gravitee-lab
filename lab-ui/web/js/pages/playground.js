@@ -56,13 +56,9 @@ export const seeded = (item) => item.created.map((c) => `${c.count} ${c.count ==
 
 // --- Items of this machine and of catalogs ----------------------------------------------
 
-// What an item uses of this machine beyond its containers, in the words its author gave (`uses_machine`): their reasons, once each, cut at
-// USES characters, and the whole in a tooltip where the page cuts it. "" for most items.
-const USES = 120;
-export function usesMachine(item) {
-  const letters = Array.from([...new Set((item.uses_machine || []).map((use) => use.why).filter(Boolean))].join(", "));
-  return letters.length > USES ? `${letters.slice(0, USES - 1).join("").trimEnd()}\u2026` : letters.join("");
-}
+// What an item uses of this machine beyond its containers, in the words its author gave (`uses_machine`): their reasons,
+// once each. "" for most items.
+export const reasonsOf = (item) => [...new Set((item.uses_machine || []).map((use) => use.why).filter(Boolean))].join(", ");
 
 // What keeps Share and Delete of an item of this machine: the reason the server holds them for, and the Lab UI not answering
 function held(why) {
@@ -405,8 +401,41 @@ function currentPage(item, pages) {
   return pages.find((page) => page.slug === wanted) || pages[0];
 }
 
-// Previous and next: at the top, beside the picker of every page; at the bottom, with the title of where they lead
+// The size of the guide's text, a percent of its own: the steps of a browser's zoom from 80 to 200 (a guide on a stage is read
+// from afar). Kept in this browser, for every playground; what is kept that is none of them is its own size.
+const TEXT_SIZES = [80, 90, 100, 110, 125, 150, 175, 200];
+const TEXT_SIZE = "text:guide";
+const textSize = () => (TEXT_SIZES.includes(Number(recall(TEXT_SIZE))) ? Number(recall(TEXT_SIZE)) : 100);
+
+// A smaller and a larger A, which `paintSize` says the state of
+const sizeButtons = () => `<span class="guide-size" role="group" aria-label="Text size">${
+  [[-1, "Smaller text", "\u2212"], [1, "Larger text", "+"]].map(([by, label, sign]) =>
+    `<button type="button" class="icon-btn" data-text-size="${by}" aria-label="${label}">A${sign}</button>`).join("")}</span>`;
+
+// The guide (`el`) at the size kept, and its buttons: at an end, the one that goes no further says so and keeps the focus, for the
+// key that goes back
+function paintSize(el) {
+  const at = TEXT_SIZES.indexOf(textSize());
+  el.style.setProperty("--text-scale", String(TEXT_SIZES[at] / 100));
+  for (const button of $$("[data-text-size]", el)) {
+    const smaller = button.dataset.textSize === "-1", end = smaller ? at === 0 : at === TEXT_SIZES.length - 1;
+    button.dataset.tip = end ? (smaller ? "Smallest text" : "Largest text") : button.getAttribute("aria-label");
+    button.setAttribute("aria-disabled", String(end));
+  }
+}
+
+// The guide's text one step smaller (-1) or larger (1), within the steps
+function resizeText(el, by) {
+  const to = TEXT_SIZES[TEXT_SIZES.indexOf(textSize()) + by];
+  if (!to) return;
+  remember(TEXT_SIZE, to === 100 ? null : String(to));
+  paintSize(el);
+}
+
+// Previous and next: at the top, beside the picker of every page; at the bottom, with the title of where they lead. The size of
+// the text at the right end, the only control of a guide of one page.
 function guideNav(item, pages, at) {
+  if (pages.length < 2) return `<nav class="guide-nav"><span class="guide-end">${sizeButtons()}</span></nav>`;
   const [prev, next] = [pages[at - 1], pages[at + 1]];
   const arrow = (page, cls, label) => (page
     ? `<a class="icon-btn ${cls}" href="${esc(stepHref(item, page))}" data-tip="${esc(page.title)}" aria-label="${label}">${icon("chevron")}</a>`
@@ -415,7 +444,7 @@ function guideNav(item, pages, at) {
   return `<nav class="guide-nav">${arrow(prev, "guide-prev", "Previous")}
       <button class="combo-btn" data-steps aria-haspopup="dialog"><span class="sr-only">Page of the guide: </span><span class="value">${esc(page.title)}</span>${icon("chevron")}</button>
       ${arrow(next, "guide-next", "Next")}
-      ${page.step !== null && steps ? `<span class="sub guide-count">Step ${pages.filter((p) => p.step !== null).indexOf(page) + 1} of ${steps}</span>` : ""}</nav>`;
+      <span class="guide-end">${page.step !== null && steps ? `<span class="sub guide-count">Step ${pages.filter((p) => p.step !== null).indexOf(page) + 1} of ${steps}</span>` : ""}${sizeButtons()}</span></nav>`;
 }
 
 function guideFoot(item, pages, at) {
@@ -464,10 +493,11 @@ async function renderGuide(item, el) {
   const pages = guidePages(markdown), page = currentPage(item, pages), at = pages.indexOf(page);
   remember(lastRead(item), page.slug === INTRO ? null : page.slug);
   nameThePage(item, pages);
-  const body = await markdownHtml(page.markdown, { accounts: item.accounts });
+  const body = await markdownHtml(page.markdown, { accounts: item.accounts, tabs: item.tabs });
   if (el.dataset.shown !== key) return;   // another page was asked for meanwhile
   el.innerHTML = pages.length > 1 ? guideNav(item, pages, at) + `<div class="guide-page">${body}</div>` + guideFoot(item, pages, at)
-    : body;
+    : guideNav(item, pages, at) + body;
+  paintSize(el);
   // Another page, asked for by a click, opens at the top of the page, as any address does. Before a start, the
   // details above the guide would hide it: the guide comes up under the page's head, as far as the page scrolls. Once
   // it runs, the top of the page is where the progress of a job shows, with the guide under it: it stays there. Next to
@@ -505,11 +535,12 @@ const COMPAT = { new: ["Needs a newer Gravitee Lab", "Run make update, then rest
 // A row says what (name, linked to it when it is an item) and what happens to it (action); a problem is told in full
 // under the name. One that settings answer keeps where they are (file); one of an image's version, the variable that
 // holds it (variable), when the server names it; one of a remote place that a form answers here, what it lacks (fix). What it lacks of the
-// catalogs and of this Lab comes first, and what it uses of this machine is one line among what Start does.
+// catalogs and of this Lab comes first; what it uses of this machine is one line among what Start does, its reasons
+// whole under the name.
 function prepGroups(item) {
   const attention = (item.needs_catalogs || []).map(catalogLine), auto = [], ready = [];
   if (COMPAT[item.compat]) attention.push({ name: COMPAT[item.compat][0], sub: COMPAT[item.compat][1] });
-  if (usesMachine(item)) auto.push({ name: "Uses this machine", action: usesMachine(item) });
+  if (reasonsOf(item)) auto.push({ name: "Uses this machine", sub: reasonsOf(item) });
   for (const x of checks || []) {
     const problem = x.state === "warn";
     (x.state === "ok" ? ready : problem ? attention : auto).push({ name: x.name, action: problem ? "" : x.detail,
@@ -518,8 +549,9 @@ function prepGroups(item) {
   return { attention, auto, ready };
 }
 
-// What answers a line: the key of an add-on's settings, or the form that takes a new license, a button of its words
-const settingsButton = (it) => (it.target?.kind === "addon"
+// What answers a line: the key of the settings of the item it names (an add-on, or the playground itself), or the form
+// that takes a new license, a button of its words
+const settingsButton = (it) => (it.target
   ? `<button class="icon-btn" data-settings="${esc(`${it.target.kind}:${it.target.id}`)}" data-tip="Settings" aria-label="Settings">${icon("key")}</button>`
   : `<button class="btn" ${licenseForm()}>Set license</button>`);
 
@@ -538,9 +570,12 @@ function fixButton(fix) {
 const helpHtml = (text, variable) => esc(text).replace(/`([^`]+)`/g, "<code>$1</code>")
   .replace(/the Images page/g, `<a class="text-link" href="#/images${variable ? `/${esc(variable)}` : ""}">the Images page</a>`);
 
+// A line's name leads to the item it names, unless that is the playground on screen
+const elsewhere = (target) => target && !(target.kind === "playground" && target.id === shown);
+
 const prepItem = (it, cls) => `<li class="pg-prep-item ${cls}">
   <span class="pg-prep-icon">${PREP_ICON[cls]}</span>
-  <span class="pg-prep-name">${it.target ? itemLink(it.target, it.name) : it.plugin ? pluginName(it.plugin) : esc(it.name)}</span>
+  <span class="pg-prep-name">${elsewhere(it.target) ? itemLink(it.target, it.name) : it.plugin ? pluginName(it.plugin) : esc(it.name)}</span>
   <span class="pg-prep-action">${esc(it.action)}${it.file ? settingsButton(it) : ""}${it.fix ? fixButton(it.fix) : ""}${it.button || ""}</span>
   ${it.sub || it.help ? `<div class="pg-prep-more">
     ${it.reason ? applyBadge(it.reason) : it.sub ? `<div class="sub">${esc(it.sub)}</div>` : ""}
@@ -929,6 +964,8 @@ export const playgroundPage = {
       if (on("[data-star]")) return toggleStar(item);
       const pick = on("[data-steps]");
       if (pick) return choosePage(item, pick);
+      const size = on("#pg-guide [data-text-size]");
+      if (size) return resizeText($("#pg-guide", root), Number(size.dataset.textSize));
       const where = on("[data-place]");
       if (where) return choosePlace(item, where);
       const fix = on("[data-fix]");

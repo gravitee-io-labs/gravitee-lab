@@ -138,7 +138,7 @@ x-gravitee:
 | `images` | `{VERSION_VARIABLE: "minimum"}`, the version in quotes | Warns under *Before you start*, with a link to the Images page, and blocks Start while the saved version is older. Start names every image that is too old in one sentence. A pre-release comes before its release, as in semantic versioning: `4.14.0-alpha.5` is not a `4.14`, so a minimum in release form (`4.14`, `4.14.0`) is met by a release only, or by a version the playground lists in `tested`. Ask for a pre-release (`4.14.0-alpha.3`) to accept it and the later ones. A version that is not a release (`major.minor.patch`: `4.14.0-alpha.5`, `amp-demo-latest`, `latest`) is never taken as safe, see [Tested versions](#tested-versions) |
 | `plugins` | `{apim: [plugin id]}`, or `am` | Checks the plugins, and installs the missing ones from download.gravitee.io at Start |
 | `license` | A list of license feature ids, or `{feature id: "Lesson 4"}` | Warns when the license lacks one: `Needs a license`, `License expired` or `Not in the license`. With the mapping, the row says `License needed for lesson 4` instead, and its tooltip names the packs that give the features |
-| `host` | A list of `name`, `check`, `expect` and `help` | Calls `check` from your machine before Start. `expect` is text that must appear in the answer. `help` says what to do |
+| `host` | A list of `name`, `check`, `expect` and `help` | Calls `check` from your machine before Start. `expect` is text that must appear in the answer. `help` says what to do. `name`, `expect` and `help` may name a setting (`${ACME_SHOP_MODEL:-qwen3:0.6b}`), read as it is now, as an account is. `check` is opened as written: a setting in it is never read, because that address is what the policy of a catalog judges |
 
 - The keys of `images` are version variables of the Images page. `make check` says when one is not.
 - A license feature is an id of the license model, not the name of a pack. `make check` says when it is not.
@@ -276,6 +276,7 @@ gateway mounts what the Hybrid gateway add-on mounts. The Lab gives the first re
 | Changes this machine's Management API | The playground, or an add-on or a setup it brings, changes a service of API Management's control plane (its Management API, its consoles): Gravitee Cloud runs them | Nothing of the control plane can change in Cloud: put the change on the gateway, which is the platform's |
 | Its apps use this machine's Management API | An app, or a service of an add-on it brings, has `depends_on` the Management API or a console of API Management, or an app calls one in a URL of its `environment` or `command` | Make the apps backends, which the gateway of Gravitee Cloud calls |
 | Seeds more than API Management and Access Management | `seed/` holds another entry than `apim/`, `am/` and `openfga/`: `aim/`, `authz/`, `environments/`, `controls.yaml`, `refills.yaml` | The seed of a deploy fills API Management in the platform, and Access Management and OpenFGA here. No management API creates the [environments of its own](#environments-of-its-own) a seed names |
+| Seeds users of this machine's Management API | `seed/apim/` holds `users.yaml` or `groups/` | Nothing, when they are part of the use case: a memory user is set in the configuration of this machine's Management API, and the groups name such users |
 
 - What a playground needs of this machine's platform, other than API Management's gateway and control plane, starts with
   the deploy, with what it depends on (Access Management and its database): the apps and the seed use them as they do for a
@@ -331,6 +332,10 @@ literal, the `password` and `key` of an account included ([the rule](../AGENTS.m
   environment (the shell that ran `make ui`), else from the root `.env`, else from the `.env` of its folder, else the
   default. This is the order Compose uses, which gives the root `.env` precedence over the `.env` of an included
   playground. A `${NAME}` that is set nowhere shows as written.
+- **A setting the person must give is `${NAME}`, with no default**, such as a provider's API key the guide cannot do without.
+  Until its `.env` or the root one gives it a value, the playground's Start waits and reads *Needs settings*, with the names
+  and a button that opens its settings, so a start never ends on a seed that lacks it. An optional one carries an empty
+  default, `${NAME:-}`.
 - **Say in the README** which settings to set before the first start: the seed writes a password, a secret or a key into
   the products when it creates them, and keeps what it finds on later runs.
 
@@ -468,14 +473,15 @@ except API exports, which are `.json` (`seed/apim/apis/*.json`, and the `apis/*.
 |---|---|---|
 | `seed/apim/apis/*.json` | APIM API export (v4 definition) | `_import/definition` |
 | `seed/apim/settings.yaml`, `applications/*.yaml`, `subscriptions/*.yaml` | Environment settings, applications, subscriptions | APIM Management API |
+| `seed/apim/users.yaml`, `groups/*.yaml` | The users and groups of the platform's own environment, written as those of an environment of its own: a memory user gets its row before its first sign-in, so that other seed files can name it, such as an agent's `sponsor` or the `approvers` of an approval rule, a user or a group. An API of `seed/apim/` names its groups by name, as an import reads them; an application of `seed/apim/` names none, and the seed refuses one that does. A memory user needs its username and a bcrypt hash of its password in the Management API's configuration, as [those of an environment](#environments-of-its-own) do, so a playground that has these files runs on *This machine* only | APIM Management API, Automation API |
 | `seed/environments/<id>/environment.yaml` | The id, name and description of an environment of its own | Nothing: the seed [never creates it](#environments-of-its-own) |
 | `seed/environments/<id>/settings.yaml`, `apis/*.json`, `applications/*.yaml`, `subscriptions/*.yaml` | As `seed/apim/`, for that environment | APIM Management API |
 | `seed/environments/<id>/users.yaml`, `groups/*.yaml` | The users that groups name, and groups with their members | APIM Management API, Automation API |
 | `seed/environments/<id>/portal/`, `seed/apim/portal/` | The developer portal of the environment: theme, structure, pages, API listings, and the text of the page of each listed API. Images in `assets/` | Automation API, and the Console's navigation items for the listings and the pages of their APIs |
-| `seed/am/domain.yaml`, `applications/*.yaml`, `protected-resources/*.yaml` | Domain with its scopes, users, applications, MCP servers. An application or agent that signs in with its own key and no secret gives `oauth.tokenEndpointAuthMethod: private_key_jwt` and `oauth.jwksUri` (where AM fetches its public keys) or `oauth.jwks` (the keys), as Gamma's Agent Identity sets an agent in JWKS mode; an agent's `scopes: []` takes away any scope it holds | AM Management API |
+| `seed/am/domain.yaml`, `applications/*.yaml`, `protected-resources/*.yaml` | Domain with its scopes, users, applications, MCP servers. An application or agent that signs in with its own key and no secret gives `oauth.tokenEndpointAuthMethod: private_key_jwt` and `oauth.jwksUri` (where AM fetches its public keys) or `oauth.jwks` (the keys), as Gamma's Agent Identity sets an agent in JWKS mode; an agent's `scopes: []` takes away any scope it holds; an application gets the response types of the flows its `grantTypes` name (`authorization_code`, `implicit`), unless `oauth.responseTypes` names them | AM Management API |
 | `seed/am/gamma-link.yaml` | The link from Gamma to the AM domain | Gamma and AM APIs |
 | `seed/openfga/*.yaml` | OpenFGA store file (`fga store import`) | OpenFGA API |
-| `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, one of each kind), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (an agent file may also carry its `identity` and its `access` to the plan of a studio, or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, on the amp-demo build only), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and, for one built in steps with `access`, `authorization.agentIdentityResolution` for a policy that reads the agent), dashboards, governance (approval rules and settings, compliance); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
+| `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, one of each kind), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (registered from their card, `url`, or from 4.14 (4.14.0-alpha.1 and 4.14.x) entered by hand from their `definition`; from 4.14 an agent file may name its `sponsor`, a user; on the amp-demo build and from 4.14 it may carry its `identity` and its `access` to the plan of a studio, of an MCP proxy (`mcpProxy`), or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, and from 4.14 a file that gives `access` gives an `identity` too, and its `identity` may be the `clientId` of a `provider`), Agent Identity Providers (`agent-identity-providers`, from 4.14: a `name` and its `issuerUrl`, the issuer of the identity provider as people reach it), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and, for one built in steps with `access`, `authorization.agentIdentityResolution` for a policy that reads the agent), dashboards, governance (approval rules and settings, compliance; from 4.14 the rules alone, each with its `approvers`, users or groups, its `timeToDecideSeconds` and its `timeToRunSeconds` (3600 at a create when the file gives none)); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
 | `seed/authz/entities.yaml`, `policies/*.yaml`, `schema.yaml`, `schemas/*.yaml` | Authorization Management: what the policies are about (with `sync: access-management`, the users, groups and agents of Access Management, and with `catalog`, what the AI catalog holds), GAPL policies of each type, the schema of the editor | Gamma API |
 | `seed/k8s/*.yaml` | Kubernetes manifests: a namespace, a Secret, a `ManagementContext` for the Gravitee Kubernetes Operator. One manifest to a file, in name order | Server-side apply on the cluster of `KUBECONFIG` |
 | `seed/controls.yaml` | The protections the lessons switch on | The APIs of the files above, aligned to the mode on every run |
@@ -509,6 +515,9 @@ providers:
     governance: {aliasOnly: false, prefixPolicy: {policy: NO_PREFIX}, modelPattern: ""}
     secondary: false             # true for the endpoint the failover of the API goes to
 ```
+
+Use the model file's `entityId` under `models`. The seed finds it in that provider's source whether Gamma stores the id
+with or without the source prefix.
 
 Gamma writes one endpoint for each provider, named after the id of its source: a policy that names an endpoint cannot name
 it in the API's file. A candidate of `ai-routing` leaves its `provider` empty instead, which resolves the model across every
@@ -750,6 +759,9 @@ replaces or deletes only what that record says it created:
   name as one of its own, that it did not create, is an error. So is an authorization engine configured otherwise,
   which is a warning when the engine is marked `optional`.
 - An AM domain, an AM application or an OpenFGA store that it finds by name or client ID is updated, never deleted.
+- An APIM application it made, whose client ID an agent's identity of `seed/aim/agents` now takes and that
+  `seed/apim/applications` no longer gives, is deleted (archived, which closes its subscriptions) right before the agent
+  takes the client ID: the platform gives a client ID to one application of the environment.
 - An AM scope the domain already has is left as it is, and the seed deletes only the scopes it made.
 - A Gamma credential's secret is sent again when the file gives another, a key fixed or rotated in the settings of the
   playground and then Re-seed: the credential keeps its id, so the providers that name it get the new key. The record keeps a
@@ -814,6 +826,11 @@ outage:                             # lesson 2: an outage of the cloud provider 
 ```
 
 ```yaml
+approval:                           # lesson 4: a large refund runs while its approval rule is disabled
+  approval-rule: Refunds above EUR 1,000
+```
+
+```yaml
 kill-switch:                        # lesson 6: the agent keeps calling the model until its subscription is paused
   subscription: {application: Shop agent, api: Acme Shop LLM, plan: Agents}
 ```
@@ -826,14 +843,15 @@ kill-switch:                        # lesson 6: the agent keeps calling the mode
 ```
 
 A control targets an `api` (the steps of a flow, by phase, `request` or `response`, or with `failover: true` the API's failover,
-switched on or off), an `mcp-proxy` (the steps of a flow), a `workspace` (the steps of its router), a `policy`, or a
+switched on or off), an `mcp-proxy` (the steps of a flow), a `workspace` (the steps of its router), a `policy`, an
+`approval-rule` of `seed/aim/governance/approvals.yaml`, enabled while the control is on and disabled while it is off, or a
 `subscription`, named by its application, API and plan, which is paused while the control is on and resumed while it is
-off: one of `seed/apim/subscriptions/`, or of the `subscriptions` of an MCP proxy or a studio file, whose `api` is the
-name of the proxy or the studio. A list of subscriptions pauses them together. A failover control needs a `failover` block in the API's file, which says how it fails over
+off: one of `seed/apim/subscriptions/`, of the `subscriptions` of an MCP proxy or a studio file, whose `api` is the
+name of the proxy or the studio, or of an agent's `access`, whose application is the agent's name. A list of subscriptions pauses them together. A failover control needs a `failover` block in the API's file, which says how it fails over
 once it is on. A subscription control names one that the platform accepts, never one that stays `pending`.
 
 - **Names are those of the seed files**, not always the console's. A step is named by its `name` in the file, a policy
-  by its `name`, a target by the name of its API, proxy or workspace.
+  or an approval rule by its `name`, a target by the name of its API, proxy or workspace.
 - **The console labels differ.** Policy Studio labels a step by its policy ("PII Filtering"), whatever the step is
   called in the file, and its *Description* field holds the file's `description`. A workspace's router and the
   authorization policies show the names of their files, and a router step has no *Description* (the platform drops it).
@@ -931,6 +949,42 @@ a block as what a person would paste: one command a line, a long one continued w
 container (`$GATEWAY`), not `localhost`. A block meant to be read, such as
 a manifest or an output, is a plain fence.
 
+### Links to a UI
+
+A link whose address is under one of the playground's [`consoles`](#consoles) (same scheme, host and port) opens in that
+tab, at that page, and the guide draws it with an eye, the look of an action that shows something: in a sentence, a link of the
+text with the eye before its first word, in the height of the line; alone on its line, or in a row of such links, a button.
+It is a plain Markdown link, which any other viewer shows as one.
+
+```md
+3. Open the [LLM proxies](http://localhost:8086/environments/default/aim/llm-proxies) and choose **Company LLM proxy**.
+```
+
+A click with a key held, or the middle button, opens it in a browser tab, and so does any click before the playground runs. A
+link to any other address stays a link. Write the address of the exact page the step looks at, with what the UI reads from its
+address, such as a search or a question a chat app sends at once (for LibreChat,
+`/c/new?prompt=<the question, encoded>&submit=true&spec=<a model spec's name>`). *Reload* and *Open in a new tab* load the page
+a UI says it is on, else the address the guide loaded last, so a link that does something by its address does it again then:
+such a UI says its page with `gravitee-lab:location` ([What an app does](#what-an-app-does-when-it-runs-in-the-lab-ui)).
+
+### Text to copy
+
+A link whose address is `copy:` and nothing else is drawn as a field that holds the text of the link, with a copy button,
+as an account's values are. Use it for what a person pastes: a question to ask, an id, an amount. The field takes a line of its
+own, under the sentence that asks for it, so end that sentence with it.
+
+```md
+1. Ask the assistant: [What is our refund policy for a late delivery?](copy:)
+2. Look up the order in the orders: [`ORD-5004`](copy:)
+```
+
+The button copies the text as it reads, on one line; a code span in it shows as code and is copied as text. The text is Markdown,
+so a `<` in it starts a tag, which the page drops: write a placeholder such as `<site>` in a code span, or escape it (`\<site>`).
+`make check` refuses a field with no text and an address with more after `copy:`, which the page would drop; any other viewer
+shows a link, and the [export for Docker Compose](catalogs.md#a-playground-for-docker-compose-alone) its text. Where the UI can
+take the text from a link, such as a question in a chat app's address, give that link first and the field as the way to paste it
+by hand.
+
 ### A note in a guide
 
 A quote that opens with `[!NOTE]`, as GitHub writes an alert, is drawn as a note in the information color of the Lab UI,
@@ -955,6 +1009,10 @@ the text of the link, then the user and its password (or its key), each with a c
 The values are the accounts' as the Lab UI shows them, so a password stays a setting and is never written in the guide. Put one
 where a step says to sign in. `make check` refuses a link to a user that `accounts` lacks; any other viewer shows a link.
 
+When two accounts have the same user name, such as `admin` in two consoles, the title of the link is the `for` of the one to
+show: `[Gamma](account:admin "Gamma console")`. Without it the card shows the user name alone, never another account's password,
+and `make check` says which `for` to write, or that the accounts need a `for` each to be told apart.
+
 ### Actions in a guide
 
 A guide can hold buttons that do in the playground's app what the app's own buttons do, so a lesson says "click this"
@@ -968,8 +1026,9 @@ An action is a Markdown link whose address is `action:` and an id:
 ```
 
 An id is 1 to 64 lowercase letters, digits and hyphens, and starts with a letter or a digit. It is a plain link, so it
-reads as one in any Markdown viewer. The Lab UI draws it as a small button with the text of the link and a play icon, or an
-eye when the id starts with `open-`: the play is for what the app does (a message sent, a policy switched on), the eye for
+reads as one in any Markdown viewer. The Lab UI draws it with the text of the link and a play icon, or an eye when the id
+starts with `open-`, as it draws a link to a UI: a link of the text in a sentence, a button alone on its line or in a row of
+actions; the play is for what the app does (a message sent, a policy switched on), the eye for
 what only takes the person to look at something (a page of a console). A click shows the first console of the playground
 and sends it the action. What follows `action:` and is not an id is no action: the link loses its address and stays text,
 and `make check` says so.
@@ -1143,15 +1202,21 @@ between the two (from 4.13.1 to 4.13.5), which a test holds; a change that does 
 | The Gamma modules the seeder fills: AI Management, Authorization Management | API Management | 4.12.0 | early | The platform ships versions 1 of both, whose routes the seeder does not fill (AI Management has no AI providers): a playground that seeds `aim/` or `authz/` stops before anything is asked of Gamma |
 | The Gamma modules the seeder fills: AI Management, Authorization Management | API Management | 4.13.0 | served | The seed asks the platform which modules it serves |
 | The MCP protocol versions of a studio and of an MCP proxy | API Management | 4.13.0 | list | A studio is made with `supportedProtocolVersions`, a list, from either key of its file, and an MCP proxy takes the `supportedProtocolVersions` and `endpointProtocolVersions` of its file |
+| How an agent of the AI catalog is registered (`seed/aim/agents/`) | API Management | 4.13.0 | fields | The agent's definition is the fields of its card that the catalog keeps, with the `metadata` of its file; an agent file that names a `sponsor` or gives a `definition` stops the seed before any change |
+| How an agent of the AI catalog is registered (`seed/aim/agents/`) | API Management | 4.14.0 | card | The platform reads the card itself (`_parseCard`) and the agent is registered from it, as Add agent > From agent card does, with the `riskClassification` of the file's `metadata` as a field of its own. An agent file may also name its `sponsor`, a user, or give its `definition` in place of a card: an entry made by hand, origin CUSTOM, as Add agent > Custom makes it. The sponsor and the entry by hand were read on 4.14.0-alpha.1 only |
 | The application of an agent of the AI catalog (`identity` and `access` of an agent file) | API Management | 4.13.0 | absent | The seed stops on an agent file that gives them, before any call, with what to write instead |
+| The application of an agent of the AI catalog (`identity` and `access` of an agent file) | API Management | 4.14.0 | identity | The seed links the agent to the AM application of its client id, which makes the agent's application, and subscribes it; Re-seed resumes a subscription that was paused. An agent file that gives `access` gives an `identity` too, or the seed stops before any change. An identity may be the client id of an Agent Identity Provider (`seed/aim/agent-identity-providers/`), which the seed registers and associates with the agent; read on 4.14.0-alpha.1 only |
 | The module of a dashboard | API Management | 4.13.0 | required | A dashboard is created with the module `aim` |
 | Named schema documents of Authorization Management (`seed/authz/schemas/`) | API Management | 4.13.0 | several | Each file of `seed/authz/schemas/` is a document of its own |
 | Approvals and compliance of Agent Management (`seed/aim/governance/`) | API Management | 4.13.0 | absent | A playground that seeds them stops before any change, with where they are served |
+| Approvals and compliance of Agent Management (`seed/aim/governance/`) | API Management | 4.14.0 | rules | The seed writes the approval rules, each with its approvers, the time they have to decide and the time an approved call has to run (`timeToRunSeconds`, 3600 when the file gives none); a playground that gives approval settings or compliance stops before any change, and so does a rule that gives `ttlSeconds`, `onExpiry` or `cost` |
 | Human approval on a studio (`humanApproval` of a studio file) | API Management | 4.13.0 | absent | A studio file that gives it stops the seed before any change, with where it is served |
+| Human approval on a studio (`humanApproval` of a studio file) | API Management | 4.14.0 | switch | The seed switches it, and reads it, through its own route: the step is in a flow of the platform's that the API does not show, so a studio file that gives `holdWindowMs` stops the seed before any change |
 
 | Build | Product | Seeded like | Where it differs | What its seed files write |
 |---|---|---|---|---|
-| `4.13.0-amp-demo-SNAPSHOT`: The amp-demo build of API Management | API Management | 4.13.0 | The MCP protocol versions of a studio and of an MCP proxy: single, a studio is made with `protocolVersion`, the one value its file gives, and the lists of an MCP proxy file are skipped with a warning: this build sets no protocol versions on an MCP proxy; The application of an agent of the AI catalog (`identity` and `access` of an agent file): served, the seed makes the application and subscribes it; The module of a dashboard: none, a dashboard is created with no module; Named schema documents of Authorization Management (`seed/authz/schemas/`): one, the files of `seed/authz/schemas/` are skipped with a warning: `seed/authz/schema.yaml` is the one document; Approvals and compliance of Agent Management (`seed/aim/governance/`): served, the seed writes the approval settings and rules, and the compliance answers; Human approval on a studio (`humanApproval` of a studio file): served, the seed switches it and writes the hold window of its flow | The models of an AI workspace are a component with an endpoint of its own (`target`, a price on each model) |
+| `4.13.0-amp-demo-SNAPSHOT`: The amp-demo build of API Management | API Management | 4.13.0 | The MCP protocol versions of a studio and of an MCP proxy: single, a studio is made with `protocolVersion`, the one value its file gives, and the lists of an MCP proxy file are skipped with a warning: this build sets no protocol versions on an MCP proxy; The application of an agent of the AI catalog (`identity` and `access` of an agent file): served, the seed makes the application and subscribes it; an Agent Identity Provider stops the seed before any change; The module of a dashboard: none, a dashboard is created with no module; Named schema documents of Authorization Management (`seed/authz/schemas/`): one, the files of `seed/authz/schemas/` are skipped with a warning: `seed/authz/schema.yaml` is the one document; Approvals and compliance of Agent Management (`seed/aim/governance/`): served, the seed writes the approval settings and rules, and the compliance answers; Human approval on a studio (`humanApproval` of a studio file): served, the seed switches it and writes the hold window of its flow | The models of an AI workspace are a component with an endpoint of its own (`target`, a price on each model) |
+| `4.14.0-alpha.1`: The first preview of API Management 4.14.0 | API Management | 4.13.6 | Human approval on a studio (`humanApproval` of a studio file): switch, the seed switches it, and reads it, through its own route: the step is in a flow of the platform's that the API does not show, so a studio file that gives `holdWindowMs` stops the seed before any change; How an agent of the AI catalog is registered (`seed/aim/agents/`): card, the platform reads the card itself (`_parseCard`) and the agent is registered from it, as Add agent > From agent card does, with the `riskClassification` of the file's `metadata` as a field of its own. An agent file may also name its `sponsor`, a user, or give its `definition` in place of a card: an entry made by hand, origin CUSTOM, as Add agent > Custom makes it. The sponsor and the entry by hand were read on 4.14.0-alpha.1 only; Approvals and compliance of Agent Management (`seed/aim/governance/`): rules, the seed writes the approval rules, each with its approvers, the time they have to decide and the time an approved call has to run (`timeToRunSeconds`, 3600 when the file gives none); a playground that gives approval settings or compliance stops before any change, and so does a rule that gives `ttlSeconds`, `onExpiry` or `cost`; The application of an agent of the AI catalog (`identity` and `access` of an agent file): identity, the seed links the agent to the AM application of its client id, which makes the agent's application, and subscribes it; Re-seed resumes a subscription that was paused. An agent file that gives `access` gives an `identity` too, or the seed stops before any change. An identity may be the client id of an Agent Identity Provider (`seed/aim/agent-identity-providers/`), which the seed registers and associates with the agent; read on 4.14.0-alpha.1 only | As on a release |
 | `4.14.0-SNAPSHOT`: A master build of Access Management, before 4.14.0 | Access Management | 4.13.6 | Nowhere | As on a release |
 
 The two tables are `RELEASES` and `BUILDS` in `seeder/lab_seeder/versions.py`, which writes them, and a test keeps this page
@@ -1191,6 +1256,9 @@ fills), and of Access Management 4.12.0, 4.12.14, 4.13.0 to 4.13.6 and master:
 | Deleting a protected resource of Access Management: 4.12 answers 500 without its type, 4.13 and master take it either way | Nothing | Always sends `type=MCP_SERVER` (`am.remove`) |
 | Adding a member to a group of Access Management: a body on `/members` is refused (405) on every release | Nothing | Puts the member in the path (`am.py`) |
 | A TLS key store or trust store that is "no store": 4.12 names it `NONE` and refuses `{"type": ""}`, which a 4.11 export holds | Leave the store out | Nothing |
+| A catalog model's id: `model.<entityId>`, or from API Management 4.14.0 `model.<slug of its source>.<entityId>` for a model in a model source | `entityId: <id>` | Finds the model by the last part of its id, in the source its file names (`aim_catalog.model_rows`, `authz.called`) |
+| A model source read back: from 4.14.0 its definition holds a `slug` the seed does not send | Nothing | Leaves the `slug` out when it compares (`aim_catalog.seed_model_sources`) |
+| The credentials of an LLM proxy's provider read back: from 4.14.0 they hold the auth `type` | Nothing | Leaves the `type` out when it compares (`aim_catalog.compared`) |
 
 ### Environments and developer portals
 

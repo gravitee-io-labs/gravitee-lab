@@ -449,7 +449,9 @@ class Job:
         command that names a file the Lab writes for itself (compose.all_files). What an `up` starts is pulled first, if
         missing, where its progress is told layer by layer (pull_view)."""
         if not quiet:
-            self.lines.append(f"$ {' '.join(shown or cmd)}")
+            typed = shown or [*(f"{name}={value}" for name, value in compose.WITHOUT_FILES.items()
+                                if compose.asked_by_name(cmd)), *cmd]   # what it is run with, typed in that folder
+            self.lines.append(f"$ {' '.join(typed)}")
         before = _pull_before(cmd)
         if before:
             self._spawn(before, env, lenient=True)
