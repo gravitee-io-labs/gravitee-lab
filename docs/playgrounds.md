@@ -516,6 +516,9 @@ providers:
     secondary: false             # true for the endpoint the failover of the API goes to
 ```
 
+Use the model file's `entityId` under `models`. The seed finds it in that provider's source whether Gamma stores the id
+with or without the source prefix.
+
 Gamma writes one endpoint for each provider, named after the id of its source: a policy that names an endpoint cannot name
 it in the API's file. A candidate of `ai-routing` leaves its `provider` empty instead, which resolves the model across every
 endpoint. Every endpoint Gamma writes is primary until the seed sets the `secondary` the file gives.

@@ -1612,6 +1612,23 @@ class ModelSources(Catalog):
         [record] = [x for x in self.records("model") if x["name"] == "Claude Haiku"]
         self.assertNotIn("modelSource", record)
 
+    def test_a_prefixed_model_is_kept_when_an_exact_id_belongs_to_another_source(self):
+        self.run_seed()
+        model = self.world.named("model", "gemma")
+        model["entityId"] = "model.on-prem.gemma"
+        unrelated = self.world.add_item("model", "model.gemma", "manual-source", {"name": "Manual Gemma"})
+        self.assertEqual(self.run_seed(), [])
+        self.assertIn("✓ AI model up to date: Gemma", self.output())
+        self.assertEqual((model["sourceId"], unrelated["sourceId"]), (self.source("ollama")["id"], "manual-source"))
+
+    def test_a_prefixed_model_whose_source_changed_is_moved_by_a_put(self):
+        self.run_seed()
+        model = self.world.named("model", "gemma")
+        model["entityId"] = "model.on-prem.gemma"
+        self.seed_files({"aim/models/gemma.yaml": GEMMA.replace("source: On-prem", "source: Anthropic")})
+        self.assertEqual(self.run_seed(), [("PUT", f"/catalog/models/{model['id']}")])
+        self.assertEqual(model["sourceId"], self.source("anthropic")["id"])
+
     def test_a_skipped_source_skips_its_models_rather_than_seeding_them_elsewhere(self):
         self.seed_files({"aim/model-sources/on-prem.yaml": "needs: ONPREM_URL\n" + ONPREM_SOURCE})
         self.run_seed()
@@ -1664,6 +1681,18 @@ class LlmProxies(Catalog):
         self.assertEqual(self.v2_changes(), [("PUT", "/apis/api-llm"), ("POST", "/apis/api-llm/deployments")])
         self.assertEqual(self.api()["deploymentState"], "DEPLOYED")
         self.assertNotIn("sk-ant-test", self.output())
+
+    def test_a_proxy_uses_the_prefixed_model_of_its_source_when_the_exact_id_is_elsewhere(self):
+        self.run_seed()
+        model = self.world.named("model", "gemma")
+        model["entityId"] = "model.on-prem.gemma"
+        self.world.add_item("model", "model.gemma", "manual-source", {"name": "Manual Gemma"})
+        self.world.add_proxy("api-llm", "LLM Gateway")
+        self.assertEqual(self.run_seed(), [("PUT", "/llm-proxies/api-llm/providers")])
+        [call] = self.sent("PUT", "/llm-proxies/*/providers")
+        [wanted] = call.json["providers"][1]["models"]
+        self.assertEqual(wanted["catalogId"], model["id"])
+        self.assertEqual(self.run_seed(), [])
 
     def test_a_second_run_writes_nothing(self):
         self.run_seed()
