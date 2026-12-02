@@ -39,11 +39,11 @@ class Agreements(Case):
     """What the rules of split.js say and the files that draw them must say the same."""
 
     def test_the_stylesheet_draws_the_guide_at_the_width_the_rules_start_it_at(self):
-        """Before a script has set the width, the guide has the one it starts at: its minimum."""
+        """Before a script has set the width, the guide has the one it starts at."""
         rules = (WEB / "js" / "workspace" / "split.js").read_text()
-        minimum = re.search(r"^const GUIDE_MIN = (\d+);", rules, re.M)
-        self.assertIsNotNone(minimum)
-        self.assertIn(f"var(--guide-w, {minimum[1]}px)", (WEB / "css" / "pages.css").read_text())
+        start = re.search(r"^const GUIDE_START = (\d+);", rules, re.M)
+        self.assertIsNotNone(start)
+        self.assertIn(f"var(--guide-w, {start[1]}px)", (WEB / "css" / "pages.css").read_text())
 
     def test_the_page_tells_the_apps_in_its_frames_only_the_actions_of_its_guide(self):
         """The Lab UI knows nothing of the apps it frames: it posts one message, the action of the guide, to the app of the first tab at

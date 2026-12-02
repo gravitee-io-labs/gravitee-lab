@@ -59,7 +59,7 @@ function paint() {
   for (const [id, panel] of panels) panel.el.hidden = id !== shown;
   // What applies to a UI is offered once it shows: a notice carries its own button, and has nothing to go back to
   const panel = panels.get(shown), framed = shown !== DETAILS && panel.status === "framed";
-  for (const tool of $$(".pg-tools > *", card)) tool.hidden = !framed;
+  for (const tool of $$(".pg-tools > :not([data-full-screen])", card)) tool.hidden = !framed;
   if (framed) linkOpen(panel);
   paintGuide();
 }
@@ -333,6 +333,29 @@ function toggleGuide() {
   remember(GUIDE, shown ? null : "hidden");
 }
 
+// --- Full screen ------------------------------------------------------------------------
+
+// The card alone on the whole screen, for a demo: the browser's full screen, and the page without its menu, its banner, its head
+// and the progress of a job. The page is what goes full screen, not the card, so that what it opens over it (a menu, a tooltip, a
+// dialog) still shows. Leaving the browser's full screen (Escape) leaves it, and so does leaving the card; a browser that refuses
+// full screen still has the page without the rest, until the button.
+function fullScreen(on) {
+  document.body.classList.toggle("full-screen", on);
+  const button = card && $("[data-full-screen]", card), words = on ? "Exit full screen" : "Full screen";
+  if (button) {
+    button.dataset.tip = words;
+    button.setAttribute("aria-label", words);
+    setHTML(button, icon(on ? "exit-full-screen" : "full-screen"));
+  }
+  const element = document.fullscreenElement;
+  if (on && !element) document.documentElement.requestFullscreen?.().catch(() => {});
+  if (!on && element) document.exitFullscreen?.().catch(() => {});
+}
+
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && document.body.classList.contains("full-screen")) fullScreen(false);
+});
+
 // --- The page ---------------------------------------------------------------------------
 
 export const Workspace = {
@@ -347,6 +370,7 @@ export const Workspace = {
           <button type="button" class="icon-btn" data-guide aria-controls="pg-guide-pane">${icon("sidebar")}</button>
           <div class="segmented" role="tablist" aria-label="UIs"></div>
           <span class="pg-tools">
+            <button type="button" class="icon-btn" data-full-screen data-tip="Full screen" aria-label="Full screen">${icon("full-screen")}</button>
             <button type="button" class="icon-btn" data-reload data-tip="Reload" aria-label="Reload">${icon("restart")}</button>
             <button type="button" class="icon-btn" data-home data-tip="Back to start" aria-label="Back to start">${icon("home")}</button>
             <a class="icon-btn" data-open target="_blank" rel="noopener" data-tip="Open in a new tab" aria-label="Open in a new tab">${icon("external")}</a>
@@ -382,6 +406,7 @@ export const Workspace = {
         else if (e.target.closest("[data-guide]")) toggleGuide();
         else if (e.target.closest("[data-reload]")) reload(panels.get(shown));
         else if (e.target.closest("[data-home]")) home(panels.get(shown));
+        else if (e.target.closest("[data-full-screen]")) fullScreen(!document.body.classList.contains("full-screen"));
       });
     }
     sync(attention);
@@ -395,6 +420,7 @@ export const Workspace = {
   // The page shows no card: nothing is kept, and the page scrolls
   leave(page) {
     page.classList.remove("fill");
+    if (document.body.classList.contains("full-screen")) fullScreen(false);
     card = null;
     TermPane.leave();
   },

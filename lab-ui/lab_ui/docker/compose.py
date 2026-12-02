@@ -135,10 +135,36 @@ def scratch():
 NO_REMOTE = {"COMPOSE_EXPERIMENTAL_GIT_REMOTE": "false", "COMPOSE_EXPERIMENTAL_OCI_REMOTE": "false"}
 
 
+# Variables of the shell that would make Compose read another .env than the Lab's, or none: the license and the settings
+# would be missing, and a command in a folder without that file would fail. A caller that needs another one passes --env-file
+NOT_CARRIED = ("COMPOSE_ENV_FILES", "COMPOSE_DISABLE_ENV_FILE")
+# What every command gets whatever the shell or .env says: COMPOSE_FILE is a list of files that ":" separates, and nothing is
+# removed as an orphan but by a command that says --remove-orphans (an add-on turned off keeps its containers until the Lab
+# removes them; Compose 5.7.2 and later read COMPOSE_REMOVE_ORPHANS for `run` too, and refuse it with COMPOSE_IGNORE_ORPHANS)
+PINNED = {"COMPOSE_FILE": COMPOSE_FILE, "COMPOSE_PATH_SEPARATOR": ":", "COMPOSE_REMOVE_ORPHANS": "false", **NO_REMOTE}
+
+
 def environment():
-    """The shell's environment, for a command, with the files Compose reads: the core and what is on, whatever the
-    shell or .env says, and no remote include (NO_REMOTE)."""
-    return {**os.environ, "COMPOSE_FILE": COMPOSE_FILE, **NO_REMOTE}
+    """The shell's environment, for a command, without NOT_CARRIED, with PINNED: the files Compose reads (the core and
+    what is on), how their list is separated, no orphan removed unasked and no remote include (NO_REMOTE)."""
+    return {**{name: value for name, value in os.environ.items() if name not in NOT_CARRIED}, **PINNED}
+
+
+# What a command asked by project name (by_name) gets on top of environment(): no file. From Compose 5.8.1, a COMPOSE_FILE
+# that is set names files to read even with -p, and one that is unset is taken from the .env of the folder it runs in;
+# empty, it is neither, and Compose goes by the project's labels, as every release before did with -p alone
+WITHOUT_FILES = {"COMPOSE_FILE": ""}
+
+
+def asked_by_name(cmd):
+    """Whether a command is Compose asked by project name (by_name)."""
+    return list(cmd[:len(COMPOSE) + 1]) == [*COMPOSE, "-p"]
+
+
+def _variables(cmd, env):
+    """The variables run() and spawn() set for a command on top of its environment: WITHOUT_FILES for one asked by
+    project name, then `env`."""
+    return {**(WITHOUT_FILES if asked_by_name(cmd) else {}), **(env or {})}
 
 
 # What a command that reads or builds the files of a stranger (a catalog's pull request) is told of the shell: these
@@ -360,7 +386,8 @@ def run(cmd, timeout=120, cwd=None, env=None, environ=None, given=None):
         return 130, "", f"{cmd[0]} was not run: the Lab UI is ending"
     try:
         process = subprocess.Popen(cmd, cwd=cwd or ROOT,
-                                   env={**(environment() if environ is None else environ), "PWD": str(cwd or ROOT), **(env or {})},
+                                   env={**(environment() if environ is None else environ), "PWD": str(cwd or ROOT),
+                                        **_variables(cmd, env)},
                                    stdin=subprocess.DEVNULL if given is None else subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE,
                                    encoding="utf-8", errors="replace", start_new_session=True)
@@ -395,7 +422,7 @@ def spawn(cmd, env=None):
     reads its lines, waits for it, then calls release()."""
     if _ending:
         return None
-    process = subprocess.Popen(cmd, cwd=ROOT, env={**environment(), "PWD": str(ROOT), **(env or {})},
+    process = subprocess.Popen(cmd, cwd=ROOT, env={**environment(), "PWD": str(ROOT), **_variables(cmd, env)},
                                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, encoding="utf-8",
                                errors="replace", bufsize=1, start_new_session=True)
     _running.add(process)
@@ -1105,8 +1132,8 @@ def project_name():
 
 
 def by_name():
-    """Compose asked by project name, without the files: it then acts on every container of the project, also those
-    of an add-on that was turned off since."""
+    """Compose asked by project name, without the files: it then acts on every container and volume of the project, also
+    those of an add-on that was turned off since. run() and spawn() give such a command WITHOUT_FILES."""
     return [*COMPOSE, "-p", project_name()]
 
 
