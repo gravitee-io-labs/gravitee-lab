@@ -548,7 +548,7 @@ def seed_model_sources(aim):
                 record(SECTION, "model-source", LABELS["model-source"], name, made["id"], file=file)
             say("model-source", "created", name)
             continue
-        if found["definition"] == definition:
+        if {k: v for k, v in found["definition"].items() if k != "slug"} == definition:   # 4.14.x adds a slug of its own
             if ours.get("file") != file:   # recorded before the record named its file
                 record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
             say("model-source", "up to date", name)
@@ -691,7 +691,7 @@ def compared(provider, governance):
     """A provider as Gamma gives it back, with what the seed sends of it: a parametersOverride it has none of is left out,
     and the governance only when the file gives one."""
     return {"kind": provider.get("kind"), "catalogSourceId": provider.get("catalogSourceId"),
-            "credentials": provider.get("credentials") or {},
+            "credentials": {k: v for k, v in (provider.get("credentials") or {}).items() if k != "type"},   # 4.14.x adds the auth type
             "models": [{"catalogId": m.get("catalogId"), "aliases": m.get("aliases") or [],
                         **({"parametersOverride": m["parametersOverride"]} if m.get("parametersOverride") is not None else {})}
                        for m in provider.get("models") or []],
