@@ -1,7 +1,8 @@
 """Lints the seed files of playgrounds, read as the seeder reads them: each ${VAR} they use is one the playground's seed
 service sets (or one the engine gives the files of an environment), each file parses once its variables are replaced, the
 folders of seed/environments agree with themselves, so do the users and groups of seed/apim, and the subscriptions of a studio
-(seed/aim/studios) name a plan of it that takes them, with an apiKey that is text.
+(seed/aim/studios) name a plan of it that takes them, with an apiKey that is text. Agent files (seed/aim/agents) have valid
+identity and access fields.
 
     python seedlint.py FOLDER... [--format text|github]
 
@@ -45,7 +46,7 @@ from collections import namedtuple
 from pathlib import Path
 
 try:
-    from . import aim_proxies, common
+    from . import aim_agents, aim_proxies, common
 except ImportError as e:
     raise ImportError("seedlint reads the seed as the seeder does and needs its requirements: pip install -r "
                       "seeder/requirements.txt (Python 3.10 or later), or run make setup") from e
@@ -73,7 +74,7 @@ COMMANDS = ("::", "##[")
 Problem = namedtuple("Problem", "check path line message")
 Report = namedtuple("Report", "problems playgrounds files")   # the playgrounds that have a seed, the seed files read
 TITLES = {"variable": "Seed variable", "read": "Seed file", "parse": "Seed file",
-          "environment": "Seed environment", "playground": "Seed service", "studio": "Seed studio"}
+          "environment": "Seed environment", "playground": "Seed service", "studio": "Seed studio", "agent": "Seed agent"}
 
 
 class Unreadable(common.SeedError):
@@ -695,6 +696,14 @@ def _lint(folder):
             else:
                 told = studio_problems(spec)
             out.extend(Problem("studio", str(path), 0, _short(text)) for text in told)
+        elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "agents":
+            try:
+                with _with_environment(environment):
+                    spec = _load(path)
+                if isinstance(spec, dict):
+                    aim_agents.agent_fields(spec, path.name)
+            except common.SeedError as e:
+                out.append(Problem("agent", str(path), 0, _short(_flat(e))))
     # The files of an environment agree with one another only once each of them can be read: the platform's own, then the others
     checked, environments = [(folder / "seed" / "apim", _own_findings)], folder / "seed" / "environments"
     if environments.is_dir() and not environments.is_symlink():

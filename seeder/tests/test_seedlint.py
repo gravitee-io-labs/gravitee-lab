@@ -286,6 +286,27 @@ class Studios(Made):
         self.assertEqual(seedlint.problems(folder), [])
 
 
+class Agents(Made):
+    """An agent's identity and access fields are checked the same way offline and by the seed."""
+
+    def test_identity_and_access(self):
+        for text, message in (
+                ("access: [{api: Models, plan: Agents, apiKye: key}]\n", "access: unknown keys apiKye"),
+                ("access: [{api: Models, plan: Agents, apiKey: ${NUMBER}}]\n",
+                 "access: the apiKey is read as int, not as text: quote the variable in the file, '${NAME}'"),
+                ("identity: {clientId: true}\n", "identity: the clientId is read as bool, not as text: quote the variable in the file, '${NAME}'"),
+                ("identity: {provider: Company SSO}\n", "identity needs a clientId"),
+                ("identity: {clientId: desk, provider: 42}\n",
+                 "the provider of the identity is the name of an Agent Identity Provider"),
+                ("identity: {clientId: desk, provider: Company SSO}\n", None),
+                ("access: [{mcpProxy: Helpdesk, plan: Agents}]\n", None)):
+            with self.subTest(text=text):
+                folder = self.playground({**GOOD, "seed/aim/agents/desk.yaml": "entityId: desk\n" + text},
+                                         compose=SERVICE + "      NUMBER: '1234'\n")
+                found = [(p.check, Path(p.path).name, p.message) for p in seedlint.problems(folder)]
+                self.assertEqual(found, [] if message is None else [("agent", "desk.yaml", "desk.yaml: " + message)])
+
+
 class Documents(Made):
 
     def test_a_number_is_not_read_for_its_digits(self):
