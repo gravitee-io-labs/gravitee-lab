@@ -958,7 +958,7 @@ class InTheEngine(unittest.TestCase):
 
 
 class StudioShapes(Made):
-    """The subscriptions of a studio's file, in a file of any shape: a finding or none, never a crash."""
+    """The subscriptions and upstream authentication of a studio's file, in a file of any shape."""
 
     def studio(self, text):
         return seedlint.problems(self.playground({**GOOD, "seed/aim/studios/desk.yaml": text}))
@@ -977,3 +977,17 @@ class StudioShapes(Made):
     def test_an_empty_list_of_subscriptions_is_what_the_seed_takes(self):
         self.assertEqual(aim_proxies.read_subscriptions({"subscriptions": None}, "Desk"), [])
         self.assertEqual(self.studio(STUDIO + "subscriptions:\n"), [])
+
+
+    def test_upstream_auth_that_yaml_reads_as_a_number_a_boolean_or_a_date_asks_for_text(self):
+        for value, read in (("123", "int"), ("1.5", "float"), ("true", "bool"), ("2026-01-01", "date")):
+            with self.subTest(value=value):
+                problems = self.studio(STUDIO + f"upstreamAuth: [{{api: Test, type: api-key, apiKey: {value}}}]\n")
+                [problem] = problems
+                self.assertIn(f"upstreamAuth: a value is read as {read}, not as text: quote the variable", problem.message)
+                self.assertIn("::error", seedlint.render(problems, "github"))
+
+    def test_upstream_auth_accepts_null_and_platform_specific_values(self):
+        for auth in ("null", "[{api: Test, type: bearer, token: tool-token}, {api: Test, type: elicitation-oauth, scopes: [read]}]"):
+            with self.subTest(auth=auth):
+                self.assertEqual(self.studio(STUDIO + f"upstreamAuth: {auth}\n"), [])

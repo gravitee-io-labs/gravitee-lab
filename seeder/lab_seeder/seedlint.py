@@ -578,6 +578,10 @@ def studio_problems(spec):
     found = [] if len(given) == 1 else [f"it gives {' or '.join(aim_proxies.VERSION_KEYS)}, one of the two"]
     if len(given) == 1 and not all(isinstance(v, str) for v in (given[0] if isinstance(given[0], list) else [given[0]])):
         found.append("a protocol version is text: quote it")
+    try:
+        aim_proxies.check_upstream_auth(spec, "MCP studio")
+    except common.SeedError as e:
+        found.append(str(e))
     listed = spec.get("subscriptions")
     if listed is None:   # no `subscriptions`, or `subscriptions:` with nothing under it, which the seed reads as none
         return found

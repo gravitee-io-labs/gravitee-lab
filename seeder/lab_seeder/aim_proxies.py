@@ -92,6 +92,23 @@ PROXY_VERSION_KEYS = ("supportedProtocolVersions", "endpointProtocolVersions")  
 SUBSCRIPTION_KEYS = ("application", "plan", "apiKey")
 
 
+def check_upstream_auth(spec, where):
+    entries = spec.get("upstreamAuth")
+    if entries is None:
+        return
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise SeedError(f"{where}: upstreamAuth is a list of mappings")
+    for entry in entries:
+        for value in entry.values():
+            if value is not None and not isinstance(value, (str, list, dict)):   # a number, a boolean or a date, as YAML reads it
+                raise SeedError(f"{where}: upstreamAuth: a value is read as {type(value).__name__}, not as text: "
+                                "quote the variable in the file, '${NAME}'")
+            if not value or isinstance(value, str) and not value.strip():
+                raise SeedError(f"{where}: upstreamAuth: each value is nonempty")
+        if not all(isinstance(entry.get(key), str) for key in ("api", "type")):
+            raise SeedError(f"{where}: upstreamAuth: each entry names its api and type")
+
+
 def fill(value, slug):
     """A file's `<slug>` replaced by the slug of the MCP server in the catalog, wherever it stands."""
     if isinstance(value, str):
@@ -845,11 +862,12 @@ class McpProxies:
 
 
 def check():
-    """The studio files, against what this version serves: the protocol versions they give, and human approval."""
+    """Check upstream authentication and what this version serves before changing anything."""
     if not has_seed(*FOLDERS):
         return
     for path in files("aim", "studios"):
         spec = load(path)
+        check_upstream_auth(spec, str(path))
         protocol_versions(spec)
         if spec.get("humanApproval") is not None and versions.variant("studio-human-approval") == "absent":
             raise SeedError(f"MCP studio {spec.get('name')}: this platform has no human approval on a studio, "

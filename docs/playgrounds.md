@@ -538,8 +538,8 @@ links to the list that shows them, never to one of them.
 
 A studio file (`seed/aim/studios/`) says its tools, its plan or its `access`, and its authorization check. A tool is
 `{server, tool}` for an MCP server's, `{api, tool}` for one made from an API and `{workflow}` for a workflow tool, each with
-an optional `alias`. These keys
-serve the lessons:
+an optional `alias`. The seed checks each `upstreamAuth` entry before any change. Quote its text values.
+These keys serve the lessons:
 
 - `humanApproval: {enabled: true}` switches approval on for either shape of studio when the platform serves it. Use a plan
   that identifies the calling application for tools governed by approval rules. Give `holdWindowMs` only on a platform that
