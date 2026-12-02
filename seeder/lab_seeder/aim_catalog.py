@@ -344,7 +344,7 @@ def seed_item(aim, kind, spec, name, body, source, **extra):
             rows = [row for row in matches if row["entityId"] == wanted or common.recorded(SECTION, kind, row["id"])]
     else:
         rows = [row for row in live if row["entityId"] == wanted]
-    found, ours = own(kind, rows, f"The {noun(kind)} '{wanted}'", name)
+    found, ours = own(kind, rows, f"The {noun(kind)} '{rows[0]['entityId'] if len(rows) == 1 else wanted}'", name)
     digest = digest_of(body)
     if found is None:
         with common.making(SECTION, kind, LABELS[kind], name, missing=True, source=spec["source"], **extra):

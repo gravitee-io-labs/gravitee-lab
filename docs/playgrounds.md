@@ -1256,6 +1256,9 @@ fills), and of Access Management 4.12.0, 4.12.14, 4.13.0 to 4.13.6 and master:
 | Deleting a protected resource of Access Management: 4.12 answers 500 without its type, 4.13 and master take it either way | Nothing | Always sends `type=MCP_SERVER` (`am.remove`) |
 | Adding a member to a group of Access Management: a body on `/members` is refused (405) on every release | Nothing | Puts the member in the path (`am.py`) |
 | A TLS key store or trust store that is "no store": 4.12 names it `NONE` and refuses `{"type": ""}`, which a 4.11 export holds | Leave the store out | Nothing |
+| A catalog model's id: `model.<entityId>`, or from API Management 4.14.0 `model.<slug of its source>.<entityId>` for a model in a model source | `entityId: <id>` | Finds the model by the last part of its id, in the source its file names (`aim_catalog.model_rows`, `authz.called`) |
+| A model source read back: from 4.14.0 its definition holds a `slug` the seed does not send | Nothing | Leaves the `slug` out when it compares (`aim_catalog.seed_model_sources`) |
+| The credentials of an LLM proxy's provider read back: from 4.14.0 they hold the auth `type` | Nothing | Leaves the `type` out when it compares (`aim_catalog.compared`) |
 
 ### Environments and developer portals
 
