@@ -628,7 +628,11 @@ class WhatItNeeds(Agents):
                               (AGENT.replace("clientId: desk-copilot", "clientIds: x"),
                                "desk-copilot.yaml: identity needs a clientId"),
                               (AGENT.replace("clientId: desk-copilot", "clientId: true"),
-                               "desk-copilot.yaml: identity needs a clientId"),
+                               "desk-copilot.yaml: identity: the clientId is read as bool, not as text: "
+                               "quote the variable in the file, '${NAME}'"),
+                              (AGENT.replace("clientId: desk-copilot", "clientId: 1234"),
+                               "desk-copilot.yaml: identity: the clientId is read as int, not as text: "
+                               "quote the variable in the file, '${NAME}'"),
                               (AGENT.replace("- {studio: Customer desk, plan: Agents}", "- Customer desk"), access),
                               (AGENT.replace(", plan: Agents", ""), access),
                               (AGENT.replace("plan: Agents}", "plan: 42}"), access),

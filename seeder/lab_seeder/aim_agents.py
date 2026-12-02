@@ -112,8 +112,11 @@ def agent_fields(spec, where):
     if "identity" in spec:
         identity = spec["identity"]
         client_id = identity.get("clientId") if isinstance(identity, dict) else None
-        if not isinstance(client_id, str) or not client_id:
+        if client_id in (None, ""):
             raise SeedError(f"{where}: identity needs a clientId")
+        if not isinstance(client_id, str):
+            raise SeedError(f"{where}: identity: the clientId is read as {type(client_id).__name__}, not as text: quote the "
+                            "variable in the file, '${NAME}'")
         if not isinstance(identity.get("provider", ""), str):
             raise SeedError(f"{where}: the provider of the identity is the name of an Agent Identity Provider")
     access = spec.get("access") or []
