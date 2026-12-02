@@ -99,7 +99,7 @@ def check_upstream_auth(spec, where):
         raise SeedError(f"{where}: upstreamAuth is a list of mappings")
     for entry in entries:
         for value in entry.values():
-            if isinstance(value, (int, float)):   # YAML booleans also come through here
+            if value is not None and not isinstance(value, (str, list, dict)):   # a number, a boolean or a date, as YAML reads it
                 raise SeedError(f"{where}: upstreamAuth: a value is read as {type(value).__name__}, not as text: "
                                 "quote the variable in the file, '${NAME}'")
             if not value or isinstance(value, str) and not value.strip():
