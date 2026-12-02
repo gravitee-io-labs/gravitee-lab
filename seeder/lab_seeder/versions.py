@@ -106,7 +106,8 @@ RELEASES = {
         {"4.13.0": "absent", "4.14.0": "rules"},
         {"absent": "A playground that seeds them stops before any change, with where they are served",
          "served": "The seed writes the approval settings and rules, and the compliance answers",
-         "rules": "The seed writes the approval rules, each with its approvers and the time they have to decide; a "
+         "rules": "The seed writes the approval rules, each with its approvers, the time they have to decide and the "
+                  "time an approved call has to run (`timeToRunSeconds`, 3600 when the file gives none); a "
                   "playground that gives approval settings or compliance stops before any change, and so does a rule "
                   "that gives `ttlSeconds`, `onExpiry` or `cost`"}),
     "studio-human-approval": Behavior(

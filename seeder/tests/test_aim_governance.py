@@ -762,7 +762,8 @@ class RulesAlone(Governance):
         self.assertEqual(sent, {"name": "Refunds above EUR 100", "toolPattern": "create_refund", "enabled": False,
                                 "argumentConditions": [{"path": "amount", "operator": "GT", "value": "100"}],
                                 "description": "A refund above EUR 100 waits for a person", "timeToDecideSeconds": 60,
-                                "approvers": [{"type": "USER", "id": "user-admin"}], "priority": 0})
+                                "approvers": [{"type": "USER", "id": "user-admin"}], "priority": 0,
+                                "timeToRunSeconds": 3600})   # 4.14.x refuses a create without it
         self.assertEqual(self.platform.sent("GET", SETTINGS_PATH), [])
 
     def test_a_second_run_writes_nothing(self):
