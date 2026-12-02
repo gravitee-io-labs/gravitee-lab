@@ -1000,6 +1000,8 @@ class ExternalProvider(Agents):
         return 201, self.identities[agent]
 
     def register(self, call):
+        if any(aim_agents.same_issuer(p["issuerUrl"], call.json["issuerUrl"]) for p in self.providers):
+            return 409, {"code": "agent_identity_provider.issuer.duplicate", "message": "A provider has this issuer"}
         made = {"id": f"idp-{len(self.providers) + 1}", "agentCount": 0, **call.json}
         self.providers.append(made)
         return 201, made
@@ -1042,6 +1044,24 @@ class ExternalProvider(Agents):
         aim_agents.seed()
         self.assertEqual(self.changed(), [("PUT", PROVIDERS + "/idp-1")])
         self.assertEqual(self.providers[0]["issuerUrl"], "https://login.orchid.test/oidc")
+
+    def test_a_provider_whose_name_changed_in_its_file_is_renamed_and_keeps_its_agents(self):
+        self.made()
+        self.seed_files({"aim/agent-identity-providers/company-sso.yaml": PROVIDER.replace("Company SSO", "Orchid SSO"),
+                         "aim/agents/desk-copilot.yaml": FROM_A_PROVIDER.replace("Company SSO", "Orchid SSO")})
+        aim_agents.seed()
+        self.assertEqual(self.changed(), [("PUT", PROVIDERS + "/idp-1")])
+        self.assertEqual([p["name"] for p in self.providers], ["Orchid SSO"])
+        self.assertEqual([(x["name"], x["id"]) for x in common.created() if x["kind"] == "identity-provider"],
+                         [("Orchid SSO", "idp-1")])
+        self.assertIn("[aim-agents] ✓ Agent Identity Provider renamed: Company SSO → Orchid SSO", self.output())
+        self.platform.calls.clear()
+        aim_agents.seed()
+        self.assertEqual(self.changed(), [], "a second run writes nothing")
+
+    def test_the_platform_holds_an_issuer_as_one_whatever_its_trailing_slash_or_the_case_of_its_host(self):
+        self.assertTrue(aim_agents.same_issuer("https://SSO.orchid.test/oidc/", "HTTPS://sso.orchid.test/oidc"))
+        self.assertFalse(aim_agents.same_issuer("https://sso.orchid.test/OIDC", "https://sso.orchid.test/oidc"))
 
     def test_a_provider_the_seed_did_not_register_stops_it(self):
         self.providers.append({"id": "idp-by-hand", "name": "Company SSO", "issuerUrl": "https://sso.orchid.test/oidc"})
