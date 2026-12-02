@@ -91,24 +91,21 @@ PROXY_VERSION_KEYS = ("supportedProtocolVersions", "endpointProtocolVersions")  
 SUBSCRIPTION_KEYS = ("application", "plan", "apiKey")
 
 
-def read_upstream_auth(spec, where):
-    """Tool API keys are validated before any studio or proxy is changed; values never appear in a refusal."""
-    entries = spec.get("upstreamAuth", [])
-    keys = ("api", "type", "apiKeyHeader", "apiKey")
-    if not isinstance(entries, list):
-        raise SeedError(f"{where}: upstreamAuth is a list of API keys")
-    seen = set()
+def check_upstream_auth(spec, where):
+    entries = spec.get("upstreamAuth")
+    if entries is None:
+        return
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise SeedError(f"{where}: upstreamAuth is a list of mappings")
     for entry in entries:
-        if not isinstance(entry, dict) or set(entry) != set(keys):
-            raise SeedError(f"{where}: upstreamAuth entries give only {', '.join(keys)}, all required")
-        if any(not isinstance(entry[key], str) or not entry[key].strip() for key in keys):
-            raise SeedError(f"{where}: upstreamAuth api, type, apiKeyHeader and apiKey are nonempty text")
-        if entry["type"] != "api-key":
-            raise SeedError(f"{where}: upstreamAuth type is api-key")
-        if entry["api"] in seen:
-            raise SeedError(f"{where}: upstreamAuth gives one key per API")
-        seen.add(entry["api"])
-    return entries
+        for value in entry.values():
+            if isinstance(value, (int, float)):   # YAML booleans also come through here
+                raise SeedError(f"{where}: upstreamAuth: a value is read as {type(value).__name__}, not as text: "
+                                "quote the variable in the file, '${NAME}'")
+            if not value or isinstance(value, str) and not value.strip():
+                raise SeedError(f"{where}: upstreamAuth: each value is nonempty")
+        if not all(isinstance(entry.get(key), str) for key in ("api", "type")):
+            raise SeedError(f"{where}: upstreamAuth: each entry names its api and type")
 
 
 def fill(value, slug):
@@ -550,7 +547,6 @@ class McpProxies:
 
     def studio(self, spec):
         """A studio made in one go, or in steps (`access` present): its keys tell apart."""
-        read_upstream_auth(spec, f"MCP studio {spec['name']}")
         (self.agents_studio if "access" in spec else self.plain_studio)(spec)
 
     def plain_studio(self, spec):
@@ -836,12 +832,12 @@ class McpProxies:
 
 
 def check():
-    """The studio files, against what this version serves: the protocol versions they give, and human approval."""
+    """Check upstream authentication and what this version serves before changing anything."""
     if not has_seed(*FOLDERS):
         return
     for path in files("aim", "studios"):
         spec = load(path)
-        read_upstream_auth(spec, str(path))
+        check_upstream_auth(spec, str(path))
         protocol_versions(spec)
         if spec.get("humanApproval") is not None and versions.variant("studio-human-approval") == "absent":
             raise SeedError(f"MCP studio {spec.get('name')}: this platform has no human approval on a studio, "
@@ -851,17 +847,12 @@ def check():
 def seed():
     if not has_seed(*FOLDERS):
         return   # before any setting is read or any connection made: a playground that does not seed this is untouched
-    studios = [(path, load(path)) for path in files("aim", "studios")]
-    for path, spec in studios:
-        read_upstream_auth(spec, str(path))
     proxies = McpProxies()
     proxies.connect()
-    for _, spec in studios:
-        proxies.upstream_auth(spec)   # an unknown API stops the seed before even a proxy is changed
     for path in files("aim", "mcp-proxies"):
         proxies.proxy(load(path))
-    for _, spec in studios:
-        proxies.studio(spec)
+    for path in files("aim", "studios"):
+        proxies.studio(load(path))
 
 
 def remove(records):

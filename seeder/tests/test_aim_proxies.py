@@ -50,6 +50,7 @@ class World:
 
     def routes(self):
         return {
+            ("GET", "/gamma/organizations/DEFAULT/modules"): (200, [{"id": "aim"}]),
             ("GET", AIM + "/mcp-proxies"): self.list_proxies,
             ("GET", re.compile(AIM + "/mcp-proxies/[^/]+")): self.detail,
             ("PUT", re.compile(AIM + "/mcp-proxies/[^/]+/protocol-versions")): self.set_versions,
@@ -584,6 +585,31 @@ class Studios(WithStudio):
         self.assertEqual(self.the_studio()["upstreamAuth"], [{"catalogSourceId": "source-open", "upstreamAuth": {
             "type": "api-key", "apiKeyHeader": "X-Gravitee-Api-Key", "apiKey": "tool-key"}}])
 
+    def test_upstream_auth_leaves_types_and_repeated_apis_to_the_platform(self):
+        self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": STUDIO_UNCHECKED + (
+            "\nupstreamAuth:\n"
+            "  - {api: Acme Bakery Open API, type: bearer, token: tool-token}\n"
+            "  - {api: Acme Bakery Open API, type: elicitation-oauth, scopes: [read]}\n")})
+        self.assertEqual(self.main(), 0, self.output())
+        self.assertEqual(self.the_studio()["upstreamAuth"], [
+            {"catalogSourceId": "source-open", "upstreamAuth": {"type": "bearer", "token": "tool-token"}},
+            {"catalogSourceId": "source-open", "upstreamAuth": {"type": "elicitation-oauth", "scopes": ["read"]}},
+        ])
+
+    def test_malformed_upstream_auth_stops_before_a_studio_can_be_replaced(self):
+        self.seed()
+        before = list(self.world.studios)
+        self.platform.calls.clear()
+        auth = {"api": "Acme Bakery Open API", "type": "api-key", "apiKeyHeader": "X-Api-Key", "apiKey": "private-demo-key"}
+        for value in ({}, [None], [{"api": auth["api"], "apiKey": auth["apiKey"]}], [{**auth, "apiKey": " "}],
+                      [{**auth, "apiKey": 123}], [{**auth, "apiKey": False}]):
+            with self.subTest(value=value):
+                self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": STUDIO + "\nupstreamAuth: " + json.dumps(value) + "\n"})
+                self.assertEqual(self.main(), 1, self.output())
+                self.assertIn("upstreamAuth", self.output().splitlines()[-1])
+                self.assertNotIn("private-demo-key", self.output())
+        self.assertEqual((list(self.world.studios), self.platform.changes()), (before, []))
+
     def test_a_tool_is_found_by_the_id_the_catalog_gives_it_accents_dropped(self):
         self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": STUDIO_UNCHECKED.replace(
             "{api: Acme Bakery Open API, tool: getRate", "{api: Acmé Bakery Open API, tool: getRate")})
@@ -764,25 +790,3 @@ class ProxySubscriptions(Proxies):
         api_id = f"api-{HRID}"
         self.assertEqual(self.platform.changes(), [("POST", V2 + f"/apis/{api_id}/subscriptions/sub-1/_close"),
                                                    ("DELETE", f"{AUTOMATION}/{HRID}")])
-
-
-class UpstreamAuthValidation(WithStudio):
-    def file(self, value):
-        self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": STUDIO + "\nupstreamAuth: " + json.dumps(value) + "\n"})
-
-    def test_bad_tool_keys_stop_before_any_proxy_or_studio_changes(self):
-        good = {"api": "Acme Bakery Open API", "type": "api-key", "apiKeyHeader": "X-Api-Key", "apiKey": "private-demo-key"}
-        for value in (None, {}, [None], [{**good, "apiKey": 123}], [{**good, "apiKey": ""}],
-                      [{**good, "extra": True}], [{k: v for k, v in good.items() if k != "apiKeyHeader"}], [good, good]):
-            with self.subTest(value=value):
-                self.file(value)
-                with self.assertRaisesRegex(common.SeedError, "upstreamAuth"):
-                    self.seed()
-                self.assertEqual(self.platform.changes(), [])
-                self.assertNotIn("private-demo-key", self.output())
-
-    def test_an_unknown_api_is_refused_before_another_proxy_is_created(self):
-        self.file([{"api": "Not imported", "type": "api-key", "apiKeyHeader": "X-Key", "apiKey": "demo"}])
-        with self.assertRaisesRegex(common.SeedError, "Not imported.*no tools"):
-            self.seed()
-        self.assertEqual(self.platform.changes(), [])

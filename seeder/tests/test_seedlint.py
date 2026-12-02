@@ -947,7 +947,7 @@ class InTheEngine(unittest.TestCase):
 
 
 class StudioShapes(Made):
-    """The subscriptions of a studio's file, in a file of any shape: a finding or none, never a crash."""
+    """The subscriptions and upstream authentication of a studio's file, in a file of any shape."""
 
     def studio(self, text):
         return seedlint.problems(self.playground({**GOOD, "seed/aim/studios/desk.yaml": text}))
@@ -968,11 +968,13 @@ class StudioShapes(Made):
         self.assertEqual(self.studio(STUDIO + "subscriptions:\n"), [])
 
 
-class UpstreamAuthValidation(Made):
-    def test_bad_keys_are_reported_in_both_output_formats(self):
-        spec = {"name": "Test", "protocolVersion": "2025-11-25", "tools": [],
-                "plan": {"name": "Open", "security": {"type": "KEYLESS"}}, "upstreamAuth": [{"api": "Test"}]}
-        problems = seedlint.problems(self.playground({"seed/aim/studios/test.yaml": json.dumps(spec)}))
-        self.assertEqual(len(problems), 1)
-        self.assertIn("upstreamAuth", problems[0].message)
+    def test_upstream_auth_that_yaml_reads_as_a_number_asks_for_text(self):
+        problems = self.studio(STUDIO + "upstreamAuth: [{api: Test, type: api-key, apiKey: 123}]\n")
+        [problem] = problems
+        self.assertIn("upstreamAuth: a value is read as int, not as text: quote the variable", problem.message)
         self.assertIn("::error", seedlint.render(problems, "github"))
+
+    def test_upstream_auth_accepts_null_and_platform_specific_values(self):
+        for auth in ("null", "[{api: Test, type: bearer, token: tool-token}, {api: Test, type: elicitation-oauth, scopes: [read]}]"):
+            with self.subTest(auth=auth):
+                self.assertEqual(self.studio(STUDIO + f"upstreamAuth: {auth}\n"), [])

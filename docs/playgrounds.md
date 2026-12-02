@@ -529,8 +529,8 @@ links to the list that shows them, never to one of them.
 
 A studio file (`seed/aim/studios/`) says its tools, its plan or its `access`, and its authorization check. A tool is
 `{server, tool}` for an MCP server's, `{api, tool}` for one made from an API and `{workflow}` for a workflow tool, each with
-an optional `alias`. These keys
-serve the lessons:
+an optional `alias`. The seed checks each `upstreamAuth` entry before any change. Quote its text values.
+These keys serve the lessons:
 
 - `subscriptions` subscribes applications of `seed/apim/applications` to a published plan of the studio, with the
   custom key a client of the playground holds. A key needs a plan of API keys and `customApiKey` allowed in
@@ -613,8 +613,6 @@ resource, the gateway and AM addresses shown to clients. Acme Shop's seed files 
 they use, to tell which license features the playground needs and where it can be deployed, in `seed/apim/` and in each
 environment of its own: the entrypoints, endpoints and resources, the policy of every flow step and the security of every
 plan.
-
-Validate every `upstreamAuth` entry before a proxy or studio is changed: it gives exactly `api`, `type: api-key`, `apiKeyHeader` and a quoted `apiKey`, all nonempty text. Each API appears once and must already have its tools in the catalog. Malformed keys are reported without their values.
 
 ### Environments of its own
 
