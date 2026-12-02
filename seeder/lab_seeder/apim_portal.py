@@ -34,8 +34,8 @@ and the engine's `${ENV_ID}` and `${ENV_NAME}`; the platform's own expressions a
 refuses a text whose expression it cannot evaluate. The Overview pages are recorded with the listing and go with its items.
 
 An API that has a file in api-docs/ gets, next to its Overview page, an AsyncAPI page, or an OpenAPI page for an OpenAPI document
-(published, after the Overview): the portal's
-viewer shows the document as it is, with its channels, the direction of each (receive or send) and its messages with their schema
+(published, after the Overview). An OpenAPI page is shown with Swagger and Try it out, its servers rewritten to the API's
+gateway entrypoints and context path; for an AsyncAPI document, the portal's viewer shows it as it is, with its channels, the direction of each (receive or send) and its messages with their schema
 and example. The platform renders no template and checks nothing in an AsyncAPI text, and the viewer shows an error in place of a
 document that is wrong or that is of a version it does not know, so the seed reads the document first (ASYNCAPI_VERSIONS).
 

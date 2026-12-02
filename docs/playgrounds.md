@@ -703,7 +703,8 @@ seed/environments/<id>/
   viewer labels an operation `RECEIVE` or `SEND`, where a 2.x `subscribe` shows as `SUB`. The page is made, written, then
   published, so that the platform's sample document is never shown. A document that is gone from the folder takes its page.
   An OpenAPI document gets an OpenAPI page in the same place, with Swagger **Try it out** for signed-in users using the API's
-  gateway entrypoints and context path.
+  gateway entrypoints and context path. The call goes from the portal's browser page to the gateway, another origin: the
+  API's listener needs `cors` enabled with the portal's origin in `allowOrigin`, or the browser blocks it.
 - **The page of an API itself is the other way to it.** `/catalog/api/<id>` is not the menu: its Details tab shows the page of
   the API that is its homepage, and its Documentation tab the others, which the Console keeps in the API's Documentation. The
   seed makes there a Markdown homepage from `api-details.md` and an AsyncAPI page (a `SWAGGER` page with the same Try it out
