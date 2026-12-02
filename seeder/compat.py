@@ -383,7 +383,9 @@ BEHAVIOR_ROUTES = {
 }
 # Where an agent gets its application with its identity: the variant identity of agent-application
 AGENT_IDENTITY = """GET aim /catalog/agents/X/identity, POST aim /catalog/agents/X/identity/access-management/_link,
-    DELETE aim /catalog/agents/X/identity"""
+    DELETE aim /catalog/agents/X/identity, POST aim /catalog/agents/X/identity, GET aim /catalog/agent-identity-providers,
+    POST aim /catalog/agent-identity-providers, PUT aim /catalog/agent-identity-providers/X,
+    DELETE aim /catalog/agent-identity-providers/X"""
 ROUTES = """GET aim /mcp-proxies, GET aim /mcp-proxies/X, DELETE aim /mcp-proxies/X, GET aim /mcp-proxies/X/plans,
     GET aim /mcp-proxies/X/subscriptions, POST aim /mcp-proxies/X/subscriptions, POST aim /mcp-proxies/X/subscriptions/X/_accept,
     POST aim /mcp-proxies/X/subscriptions/X/_close, POST aim /mcp-studios, PUT aim /mcp-studios/X/specification,

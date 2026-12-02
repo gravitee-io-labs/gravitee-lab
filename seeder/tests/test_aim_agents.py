@@ -945,3 +945,181 @@ class LinkedIdentity(Agents):
         self.assertEqual(self.identities, {})
         self.assertIn(AM_APPLICATION_ID, self.world.am_applications)
         self.assertEqual([x for x in common.created() if x["product"] == aim_agents.SECTION], [])
+
+
+PROVIDERS = AGENTS.replace("/catalog/agents", "/catalog/agent-identity-providers")
+FROM_A_PROVIDER = AGENT.replace("identity:\n  clientId: desk-copilot\n",
+                                "identity:\n  provider: Company SSO\n  clientId: desk-copilot\n")
+PROVIDER = "name: Company SSO\nissuerUrl: https://sso.orchid.test/oidc\n"
+
+
+class ExternalProvider(Agents):
+    """The identity variant, with an identity that is the client id of an Agent Identity Provider: the seed registers the
+    provider, then associates the client id with the agent, which makes its application, and asks Access Management
+    nothing. The platform refuses a client id that an active application holds, so an application an earlier seed made with
+    it is deleted first; a removal deletes the identity, then the provider."""
+
+    PATH = AGENTS + "/agent-1/identity"
+
+    def setUp(self):
+        super().setUp()
+        self.version("4.14.0-alpha.1", versions.APIM)
+        self.seed_files({"aim/agents/desk-copilot.yaml": FROM_A_PROVIDER,
+                         "aim/agent-identity-providers/company-sso.yaml": PROVIDER})
+        self.identities, self.providers = {}, []
+        self.apim_applications = {}   # id -> an application of API Management that seed/apim made
+        self.platform.add({
+            ("GET", re.compile(AGENTS + "/[^/]+/identity")): self.read_identity,
+            ("POST", re.compile(AGENTS + "/[^/]+/identity")): self.associate,
+            ("DELETE", re.compile(AGENTS + "/[^/]+/identity")): self.unlink,
+            ("GET", PROVIDERS): lambda call: (200, {"data": self.providers, "pagination": {"totalCount": len(self.providers)}}),
+            ("POST", PROVIDERS): self.register,
+            ("PUT", re.compile(PROVIDERS + "/[^/]+")): self.update_provider,
+            ("DELETE", re.compile(PROVIDERS + "/[^/]+")): self.unregister,
+            ("GET", re.compile(ENV + "/applications/[^/]+")):
+                lambda call: (200, self.apim_applications[call.path.rsplit("/", 1)[1]]),
+            ("GET", re.compile(ENV + "/applications/[^/]+/subscriptions")):
+                lambda call: (200, {"data": [{"id": "old-sub"}], "page": {"total_elements": 1}}),
+            ("DELETE", re.compile(ENV + "/applications/[^/]+")): self.archive,
+        })
+
+    read_identity = LinkedIdentity.read_identity
+    unlink = LinkedIdentity.unlink
+
+    def associate(self, call):
+        agent = agent_of(call)
+        if agent in self.identities:
+            return 409, {"code": "agent.identity.exists", "message": "This agent already has an identity"}
+        if any(a["status"] == "ACTIVE" and a["settings"]["app"]["client_id"] == call.json["clientId"]
+               for a in self.apim_applications.values()):
+            return 409, {"code": "agent.identity.client_id.duplicate", "message": "This client id is already used"}
+        provider = next(p for p in self.providers if p["id"] == call.json["providerId"])
+        self.identities[agent] = {"source": "EXTERNAL_PROVIDER", "clientId": call.json["clientId"],
+                                  "provider": {k: provider[k] for k in ("id", "name", "issuerUrl")},
+                                  "application": {"id": APPLICATIONS[agent], "name": "Desk copilot"}}
+        return 201, self.identities[agent]
+
+    def register(self, call):
+        if any(aim_agents.same_issuer(p["issuerUrl"], call.json["issuerUrl"]) for p in self.providers):
+            return 409, {"code": "agent_identity_provider.issuer.duplicate", "message": "A provider has this issuer"}
+        made = {"id": f"idp-{len(self.providers) + 1}", "agentCount": 0, **call.json}
+        self.providers.append(made)
+        return 201, made
+
+    def update_provider(self, call):
+        found = next(p for p in self.providers if p["id"] == call.path.rsplit("/", 1)[1])
+        found.update(call.json)
+        return 200, found
+
+    def unregister(self, call):
+        id = call.path.rsplit("/", 1)[1]
+        if any(i["provider"]["id"] == id for i in self.identities.values()):
+            return 409, {"code": "agent_identity_provider.in_use", "message": "Agents have an identity from it"}
+        self.providers = [p for p in self.providers if p["id"] != id]
+        return 204
+
+    def archive(self, call):
+        self.apim_applications[call.path.rsplit("/", 1)[1]]["status"] = "ARCHIVED"
+        return 204
+
+    def test_it_registers_the_provider_then_associates_its_client_id_and_subscribes_the_application(self):
+        aim_agents.check()
+        aim_agents.seed()
+        self.assertEqual(self.changed(), [("POST", PROVIDERS), ("POST", self.PATH), ("POST", SUBSCRIPTIONS)])
+        self.assertEqual(self.platform.sent("POST", PROVIDERS)[0].json,
+                         {"name": "Company SSO", "issuerUrl": "https://sso.orchid.test/oidc"})
+        self.assertEqual(self.platform.sent("POST", self.PATH)[0].json, {"providerId": "idp-1", "clientId": "desk-copilot"})
+        self.assertEqual(self.world.subscriptions[0]["applicationId"], APPLICATION_ID)
+        self.assertEqual([c for c in self.platform.calls if c.path.startswith("http://am")], [], "no Access Management")
+        self.assertIn("[aim-agents] ✓ Identity linked: Desk copilot is the client desk-copilot of Company SSO", self.output())
+
+    def test_a_second_run_writes_nothing(self):
+        self.made()
+        aim_agents.seed()
+        self.assertEqual(self.changed(), [])
+
+    def test_a_provider_whose_issuer_changed_in_its_file_is_updated(self):
+        self.made()
+        self.seed_files({"aim/agent-identity-providers/company-sso.yaml": PROVIDER.replace("sso.orchid", "login.orchid")})
+        aim_agents.seed()
+        self.assertEqual(self.changed(), [("PUT", PROVIDERS + "/idp-1")])
+        self.assertEqual(self.providers[0]["issuerUrl"], "https://login.orchid.test/oidc")
+
+    def test_a_provider_whose_name_changed_in_its_file_is_renamed_and_keeps_its_agents(self):
+        self.made()
+        self.seed_files({"aim/agent-identity-providers/company-sso.yaml": PROVIDER.replace("Company SSO", "Orchid SSO"),
+                         "aim/agents/desk-copilot.yaml": FROM_A_PROVIDER.replace("Company SSO", "Orchid SSO")})
+        aim_agents.seed()
+        self.assertEqual(self.changed(), [("PUT", PROVIDERS + "/idp-1")])
+        self.assertEqual([p["name"] for p in self.providers], ["Orchid SSO"])
+        self.assertEqual([(x["name"], x["id"]) for x in common.created() if x["kind"] == "identity-provider"],
+                         [("Orchid SSO", "idp-1")])
+        self.assertIn("[aim-agents] ✓ Agent Identity Provider renamed: Company SSO → Orchid SSO", self.output())
+        self.platform.calls.clear()
+        aim_agents.seed()
+        self.assertEqual(self.changed(), [], "a second run writes nothing")
+
+    def test_the_platform_holds_an_issuer_as_one_whatever_its_trailing_slash_or_the_case_of_its_host(self):
+        self.assertTrue(aim_agents.same_issuer("https://SSO.orchid.test/oidc/", "HTTPS://sso.orchid.test/oidc"))
+        self.assertFalse(aim_agents.same_issuer("https://sso.orchid.test/OIDC", "https://sso.orchid.test/oidc"))
+
+    def test_a_provider_the_seed_did_not_register_stops_it(self):
+        self.providers.append({"id": "idp-by-hand", "name": "Company SSO", "issuerUrl": "https://sso.orchid.test/oidc"})
+        self.fails("An Agent Identity Provider named 'Company SSO' was not registered by this playground: delete it, the "
+                   "seed leaves it alone")
+
+    def test_a_provider_no_file_registers_and_the_environment_lacks_stops_it(self):
+        self.seed_files({"aim/agents/desk-copilot.yaml": FROM_A_PROVIDER.replace("Company SSO", "Okta")})
+        self.fails("The agent 'Desk copilot': no Agent Identity Provider is named 'Okta': seed/aim/agent-identity-providers "
+                   "registers it")
+
+    def test_an_identity_from_another_provider_stops_it(self):
+        self.identities["agent-1"] = {"source": "EXTERNAL_PROVIDER", "clientId": "desk-copilot",
+                                      "provider": {"id": "idp-other", "name": "Okta", "issuerUrl": "https://okta.test"},
+                                      "application": {"id": APPLICATION_ID, "name": "Desk copilot"}}
+        self.fails("The agent 'Desk copilot' has another identity than the client id 'desk-copilot' of Company SSO: "
+                   "delete it in Agent Identity, the seed leaves it alone")
+
+    def test_the_application_an_earlier_seed_made_with_the_client_id_is_deleted_with_its_subscriptions_first(self):
+        self.apim_applications = {
+            "apim-old": {"id": "apim-old", "status": "ACTIVE", "settings": {"app": {"type": "SIMPLE", "client_id": "desk-copilot"}}},
+            "apim-other": {"id": "apim-other", "status": "ACTIVE", "settings": {"app": {"type": "SIMPLE", "client_id": "other"}}}}
+        common.record("apim", "application", "applications", "Desk copilot app", "apim-old")
+        common.record("apim", "application", "applications", "Other app", "apim-other")
+        common.record("aim-proxies", "subscription", "subscriptions", "Desk copilot app → Customer desk (Agents)", "old-sub")
+        aim_agents.seed()
+        self.assertEqual(self.changed(), [("POST", PROVIDERS), ("DELETE", ENV + "/applications/apim-old"), ("POST", self.PATH),
+                                          ("POST", SUBSCRIPTIONS)])
+        self.assertEqual([x["id"] for x in common.created() if x["product"] in ("apim", "aim-proxies")], ["apim-other"])
+        self.assertIn("[aim-agents] ✓ Application deleted: Desk copilot app, whose client id desk-copilot the agent "
+                      "'Desk copilot' takes", self.output())
+
+    def test_an_application_of_seed_apim_that_gives_the_client_id_stops_the_seed_before_any_call(self):
+        self.seed_files({"apim/applications/desk.yaml": "name: Desk app\nsettings:\n  app:\n    client_id: desk-copilot\n"})
+        with self.assertRaises(common.SeedError) as stopped:
+            aim_agents.check()
+        self.assertEqual(str(stopped.exception), "The agent 'desk-copilot' takes the client id desk-copilot, which the "
+                         "application Desk app of seed/apim/applications gives: a client id is the identity of one "
+                         "application, so remove it from that file")
+        self.assertEqual(self.platform.calls, [])
+
+    def test_a_provider_on_a_platform_that_does_not_associate_one_stops_the_seed_before_any_call(self):
+        self.version(AMP_DEMO, versions.APIM)
+        with self.assertRaisesRegex(common.SeedError, r"^An Agent Identity Provider .* is served on .*4\.14\.0-alpha\.1"):
+            aim_agents.check()
+        self.assertEqual(self.platform.calls, [])
+
+    def test_a_removal_closes_the_subscription_deletes_the_identity_then_the_provider(self):
+        self.made()
+        aim_agents.remove(common.created())
+        self.assertEqual(self.changed(), [("POST", SUBSCRIPTIONS + "/sub-1/_close"), ("DELETE", self.PATH),
+                                          ("DELETE", PROVIDERS + "/idp-1")])
+        self.assertEqual((self.identities, self.providers), ({}, []))
+        self.assertEqual(self.records(), [])
+
+    def test_a_provider_an_agent_still_takes_its_identity_from_is_kept_with_its_record(self):
+        self.made()
+        aim_agents.remove([x for x in common.created() if x["kind"] == "identity-provider"])
+        self.assertEqual({x["kind"] for x in self.records()}, {"subscription", "agent-application", "identity-provider"})
+        self.assertIn("[aim-agents] ! Agent Identity Provider 'Company SSO' kept: an agent's identity comes from it",
+                      self.output())

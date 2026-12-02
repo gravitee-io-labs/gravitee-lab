@@ -70,6 +70,8 @@ class World:
         self.apis = {}   # id -> {"name": ..., "operations": [...], "errors": [...]}
         self.workflows = {}
         self.proxies, self.entities = {}, {}   # LLM proxies as Gamma holds them, and the APIs of API Management, by id
+        self.slugged = False   # as 4.14.x: an LLM provider source gets a slug, and the credentials of an LLM proxy's
+        # provider are kept with the auth type
         self.mcp = {"name": "Acme Bakery MCP", "protocol": "2025-11-25", "pages": 1, "sse": False, "session": None,
                     "tools": [{"name": "get_balance", "description": "Balance", "title": "Get balance",
                                "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}},
@@ -169,11 +171,14 @@ class World:
         if same and (kind == "manual" or kind.startswith("llm.provider.")):   # one of each: a create gives it back, unchanged
             return 200, same
         source = {"id": self.new(), **call.json}
+        if self.slugged and kind.startswith("llm.provider."):
+            source["definition"] = {**source["definition"], "slug": slug(source["definition"]["name"])}
         self.sources[source["id"]] = source
         return 201, source
 
     def replace_source(self, call):
-        self.sources[last(call)]["definition"] = call.json["definition"]
+        stored = self.sources[last(call)]["definition"]
+        self.sources[last(call)]["definition"] = {**call.json["definition"], **({"slug": stored["slug"]} if "slug" in stored else {})}
         return 200, self.sources[last(call)]
 
     def delete_source(self, call):
@@ -246,7 +251,8 @@ class World:
             governance = self.governance_as_stored(provider.get("modelGovernance"))
             if governance is None:
                 return 500, {"message": "An unexpected error occurred"}
-            stored.append({"kind": "catalog", "catalogSourceId": source["id"], "credentials": credentials, "routingName": source["id"],
+            kept = {**credentials, "type": definition["authMethod"]["type"]} if self.slugged else credentials
+            stored.append({"kind": "catalog", "catalogSourceId": source["id"], "credentials": kept, "routingName": source["id"],
                            "models": models, "modelGovernance": governance})
             endpoints.append({"name": source["id"], "secondary": held.get(source["id"], {}).get("secondary", False), "configuration": {
                 "provider": definition["format"], "target": definition["baseUrl"],
@@ -598,8 +604,8 @@ class AgentFromCard(Catalog):
     def test_a_sponsor_on_a_platform_that_keeps_none_stops_the_seed_before_any_call(self):
         self.version("4.13.6", versions.APIM)
         self.seed_files({"aim/agents/acme-bakery-ace.yaml": AGENT_FILE + "sponsor: {user: camille}\n"})
-        with self.assertRaisesRegex(common.SeedError, "The agent 'ace' names a sponsor or is entered by hand: the build "
-                                                      "4.14.0-alpha.1 keeps them"):
+        with self.assertRaisesRegex(common.SeedError, "The agent 'ace' names a sponsor or is entered by hand: API "
+                                                      "Management 4.14.0 and later, the build 4.14.0-alpha.1"):
             aim_catalog.check()
         self.assertEqual(self.platform.calls, [])
 
@@ -645,8 +651,8 @@ class AgentByHand(Catalog):
 
     def test_a_platform_that_registers_from_a_card_only_stops_the_seed_before_any_call(self):
         self.version("4.13.6", versions.APIM)
-        with self.assertRaisesRegex(common.SeedError, "The agent 'triage' names a sponsor or is entered by hand: the build "
-                                                      "4.14.0-alpha.1"):
+        with self.assertRaisesRegex(common.SeedError, "The agent 'triage' names a sponsor or is entered by hand: API "
+                                                      "Management 4.14.0 and later, the build 4.14.0-alpha.1"):
             aim_catalog.check()
         self.assertEqual(self.platform.calls, [])
 
@@ -1671,6 +1677,14 @@ class LlmProxies(Catalog):
         aim_catalog.seed()
         self.assertEqual(self.platform.changes(), [])
         self.assertIn("✓ Providers of the LLM proxy LLM Gateway up to date", self.output())
+
+    def test_a_source_slug_and_an_auth_type_that_4_14_x_adds_are_no_change_for_a_second_run(self):
+        self.world.slugged = True
+        self.run_seed()
+        [call] = self.sent("PUT", "/llm-proxies/*/providers")
+        self.assertEqual([m["catalogId"] for p in call.json["providers"] for m in p["models"]],
+                         [self.world.named("model", "claude-haiku")["id"], self.world.named("model", "gemma")["id"]])
+        self.assertEqual(self.run_seed(), [])
 
     def test_a_change_of_the_file_or_of_a_key_is_a_save_and_a_deployment(self):
         for files, env in (({"aim/llm-proxies/llm-gateway.yaml": PROXY.replace("aliases: [fast]}", "aliases: [quick]}")}, {}),
