@@ -48,6 +48,7 @@ class Apim:
     def __init__(self):
         self.ids = itertools.count(1)
         self.apis, self.applications, self.subscriptions, self.settings = {}, {}, {}, {}
+        self.categories = {}
         self.deployed = []
 
     def new(self, kind):
@@ -173,11 +174,24 @@ class Apim:
             return 200, subscription
         return change
 
+    def create_category(self, call):
+        name = call.json["name"]
+        category = {**call.json, "id": self.new("category"), "key": name.lower()}
+        self.categories[category["id"]] = category
+        return 200, category
+
+    def delete_category(self, call):
+        self.categories.pop(call.path.rsplit("/", 1)[1], None)
+        return 204
+
     def routes(self):
         api = V2 + "/apis/[^/]+"
         return {
             ("GET", V1 + "/settings"): lambda call: (200, self.settings),
             ("POST", V1 + "/settings"): lambda call: self.settings.update(call.json) or 200,
+            ("GET", V1 + "/configuration/categories"): lambda call: (200, list(self.categories.values())),
+            ("POST", V1 + "/configuration/categories"): self.create_category,
+            ("DELETE", re.compile(V1 + "/configuration/categories/[^/]+")): self.delete_category,
             ("GET", V2 + "/apis"): self.list_apis,
             ("POST", V2 + "/apis/_import/definition"): self.import_api,
             ("GET", re.compile(api)): self.get_api,
@@ -267,6 +281,40 @@ class Playground(Seed):
 
 
 class FirstRun(Playground):
+
+    def test_a_category_is_created_before_imported_apis_then_removed_after_them(self):
+        self.seed_files({"apim/categories/orchid.yaml": "name: Orchid\ndescription: The Orchid APIs\n",
+                         "apim/apis/rest.json": definition("PROXY", "rest-id", "Open API", "/open/", categories=["orchid"])})
+        self.apim.categories["other"] = {"id": "other", "key": "other", "name": "Other"}
+        changes = self.run_seed()
+        categories = V1 + "/configuration/categories"
+        self.assertLess(changes.index(("POST", categories)), changes.index(("POST", V2 + "/apis/_import/definition")))
+        self.assertEqual(self.apim.apis["rest-id"]["definition"]["api"]["categories"], ["orchid"])
+        category = self.record("Orchid")
+        self.assertEqual(self.apim.categories[category["id"]]["description"], "The Orchid APIs")
+        self.assertEqual(self.run_seed(), [])
+        self.assertEqual(self.record("Orchid"), category)
+
+        before = len(self.platform.calls)
+        apim.remove(common.created())
+        removed = [(call.method, call.path) for call in self.platform.calls[before:] if call.method == "DELETE"]
+        self.assertLess(removed.index(("DELETE", V2 + "/apis/rest-id")), removed.index(("DELETE", categories + "/" + category["id"])))
+        self.assertEqual(set(self.apim.categories), {"other"})
+        self.assertEqual(common.created(), [])
+
+    def test_a_category_owned_by_someone_else_is_left_alone(self):
+        self.apim.categories["other"] = {"id": "other", "key": "orchid", "name": "Orchid"}
+        self.seed_files({"apim/categories/orchid.yaml": "name: Orchid\n"})
+        with self.assertRaisesRegex(common.SeedError, "category the seed did not create"):
+            self.run_seed()
+        self.assertEqual(self.platform.changes(), [])
+        self.assertEqual(common.created(), [])
+
+    def test_duplicate_category_names_are_refused_before_any_write(self):
+        self.seed_files({"apim/categories/a.yaml": "name: Orchid\n", "apim/categories/b.yaml": "name: ORCHID\n"})
+        with self.assertRaisesRegex(common.SeedError, "two categories are named ORCHID"):
+            self.run_seed()
+        self.assertEqual(self.platform.changes(), [])
 
     def test_every_api_is_imported_published_deployed_and_started(self):
         self.run_seed()
@@ -389,6 +437,22 @@ class SecondRun(Converged):
 
 class LostAnswers(Playground):
     """The platform made what the seed asked for, and the seed never got the answer: a timeout, or a seed stopped mid-request."""
+
+    def test_the_next_seed_records_a_category_whose_create_answer_was_lost(self):
+        self.seed_files({"apim/categories/orchid.yaml": "name: Orchid\n"})
+        categories = V1 + "/configuration/categories"
+
+        def made(call):
+            self.apim.create_category(call)
+            raise requests.ReadTimeout("slow")
+
+        self.platform.add({("POST", categories): made})
+        with self.assertRaises(common.SeedError):
+            self.run_seed()
+        self.platform.add({("POST", categories): self.apim.create_category})
+        self.assertNotIn(("POST", categories), self.run_seed())
+        [category] = self.apim.categories
+        self.assertEqual(self.record("Orchid")["id"], category)
 
     def test_an_api_whose_import_answer_was_lost_is_the_seeds_at_the_next_run(self):
         imports = V2 + "/apis/_import/definition"

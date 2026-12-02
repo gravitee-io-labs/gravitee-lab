@@ -348,6 +348,14 @@ def with_analytics(api, analytics):
     api["analytics"] = merge(api.get("analytics") or {}, copy.deepcopy(analytics))
     return True
 
+
+def check_category_keys(spec):
+    """Check the shape of a studio's APIM category keys before it is seeded."""
+    keys = spec.get("categories")
+    if keys is not None and (not isinstance(keys, list) or not all(isinstance(key, str) and key.strip() for key in keys)):
+        raise SeedError(f"MCP studio {spec.get('name')}: categories is a list of APIM category keys")
+
+
 class McpProxies:
     def __init__(self):
         self.g = gamma.Gamma()
@@ -545,6 +553,7 @@ class McpProxies:
                             "its check with fga")
         subscriptions = read_subscriptions(spec, name)
         analytics = read_analytics(spec, f"MCP studio {name}")
+        categories = spec.get("categories")
         body = {"name": name, "description": spec.get("description"), "contextPath": path, **protocol_versions(spec),
                 "plans": [spec["plan"]],
                 "specification": {"tools": self.tools(spec["tools"]), "promptIds": [], "resourceIds": []}}
@@ -561,22 +570,34 @@ class McpProxies:
         toggled = self.g.aim.get(f"/mcp-proxies/{found['id']}").json().get("fgaEnabled", False) != enabled
         if toggled:
             self.g.aim.put(f"/mcp-studios/{found['id']}/fga", json={"enabled": enabled})
-        recording = self.studio_analytics(found["id"], analytics)   # after the switch, which may rewrite the API
-        if toggled or recomposed or recording:
+        configured = self.studio_settings(found["id"], analytics, categories)   # after the switch, which may rewrite the API
+        if toggled or recomposed or configured:
             self.g.v2.post(f"/apis/{found['id']}/deployments", json=DEPLOYMENT)
         if toggled:
             log(SECTION, f"  ✓ Authorization check {'on' if enabled else 'off'}")
         self.subscribe(found["id"], name, subscriptions)
 
-    def studio_analytics(self, api_id, analytics):
-        """The file's `analytics` on the API of a studio made in one go, written over it as it was read. Whether it wrote."""
-        if not analytics:
+    def with_categories(self, api, categories):
+        """Set the file's categories using APIM's keys, the form returned by the API."""
+        if categories is None or set(categories) == set(api.get("categories") or []):
+            return False
+        rows = self.g.v1.get("/configuration/categories").json() if categories else []
+        unknown = set(categories) - {row["key"] for row in rows}
+        if unknown:
+            raise SeedError(f"MCP studio {api['name']}: unknown APIM category keys: {', '.join(sorted(unknown))}")
+        api["categories"] = list(dict.fromkeys(categories))
+        return True
+
+    def studio_settings(self, api_id, analytics, categories):
+        """Write the file's analytics and categories in one update of the studio API. Whether it wrote."""
+        if not analytics and categories is None:
             return False
         api = self.g.v2.get(f"/apis/{api_id}").json()
-        if not with_analytics(api, analytics):
-            return False
+        written = [with_analytics(api, analytics), self.with_categories(api, categories)]
+        if not any(written):
+            return categories is not None and api.get("deploymentState") == "NEED_REDEPLOY"
         self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
-        log(SECTION, "  ✓ What the gateway records written")
+        log(SECTION, "  ✓ Studio settings written")
         return True
 
     def kept(self, name, path, wanted, body):
@@ -776,10 +797,11 @@ class McpProxies:
             changed = True
         templates = response_templates(spec, f"MCP studio {spec.get('name')}")
         analytics = read_analytics(spec, f"MCP studio {spec.get('name')}")
-        if not (check or hold or templates or analytics):
+        categories = spec.get("categories")
+        if not (check or hold or templates or analytics or categories is not None):
             return changed
         api = self.g.v2.get(f"/apis/{api_id}").json()
-        written = [with_analytics(api, analytics)]
+        written = [with_analytics(api, analytics), self.with_categories(api, categories)]
         if not contains(api.get("responseTemplates") or {}, templates):
             api["responseTemplates"] = with_templates(api.get("responseTemplates"), templates)
             written.append(True)
@@ -793,7 +815,7 @@ class McpProxies:
             self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
             log(SECTION, "  ✓ Flows written")
             changed = True
-        return changed
+        return changed or (categories is not None and api.get("deploymentState") == "NEED_REDEPLOY")
 
     def approval_of(self, api_id, state):
         """Whether human approval is on: the studio says it, or its own route where the step is in a flow of the platform's
@@ -828,6 +850,7 @@ def check():
     for path in files("aim", "studios"):
         spec = load(path)
         protocol_versions(spec)
+        check_category_keys(spec)
         if spec.get("humanApproval") is not None and versions.variant("studio-human-approval") == "absent":
             raise SeedError(f"MCP studio {spec.get('name')}: this platform has no human approval on a studio, "
                             f"{versions.where('studio-human-approval', 'served')} has: leave humanApproval out")

@@ -1272,6 +1272,36 @@ class Analytics(Studios):
         self.again()
         self.assertEqual(self.changes(), [])
 
+    def categories_round_trip(self, shape):
+        self.platform.add({("GET", V1 + "/configuration/categories"):
+                           (200, [{"id": "category-id", "key": "orchid"}, {"id": "other-id", "key": "other"}])})
+        self.file(shape + ANALYTICS + "categories: [orchid, other]\n")
+        self.seed()
+        self.assertEqual(self.the_api()["categories"], ["orchid", "other"])
+        [written] = self.platform.sent("PUT", V2 + "/apis/studio-1")
+        self.assertEqual(written.json["analytics"]["tracing"], {"enabled": True, "verbose": True})
+        self.the_api()["categories"].reverse()
+        self.again()
+        self.assertEqual(self.changes(), [])
+        self.file(shape + ANALYTICS + "categories: []\n")
+        self.again()
+        self.assertEqual(self.the_api()["categories"], [])
+        self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
+
+    def test_categories_of_a_studio_made_in_one_go_are_written_as_keys(self):
+        self.categories_round_trip(OLD_STUDIO)
+
+    def test_categories_of_a_studio_built_in_steps_are_written_as_keys(self):
+        self.categories_round_trip(STUDIO)
+
+    def test_an_unknown_category_key_fails_instead_of_writing_a_key_apim_drops(self):
+        self.file(OLD_STUDIO + "categories: [category-id]\n")
+        self.platform.add({("GET", V1 + "/configuration/categories"):
+                           (200, [{"id": "category-id", "key": "orchid"}])})
+        with self.assertRaisesRegex(common.SeedError, "unknown APIM category keys: category-id"):
+            self.seed()
+        self.assertEqual(self.platform.sent("PUT", V2 + "/apis/studio-1"), [])
+
     def test_analytics_that_are_no_mapping_stop_the_seed_before_anything_is_made(self):
         self.file(STUDIO + "analytics: [logging]\n")
         with self.assertRaisesRegex(common.SeedError, "^MCP studio Customer desk: analytics is a mapping"):

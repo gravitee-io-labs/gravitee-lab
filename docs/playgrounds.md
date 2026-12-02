@@ -472,6 +472,7 @@ except API exports, which are `.json` (`seed/apim/apis/*.json`, and the `apis/*.
 | Folder | Format | Created through |
 |---|---|---|
 | `seed/apim/apis/*.json` | APIM API export (v4 definition) | `_import/definition` |
+| `seed/apim/categories/*.yaml` | APIM categories in the platform's own environment, one `name` and optional `description` per file. APIM derives the key from the name. Create them before API imports and remove the recorded categories after their APIs | APIM Management API |
 | `seed/apim/settings.yaml`, `applications/*.yaml`, `subscriptions/*.yaml` | Environment settings, applications, subscriptions | APIM Management API |
 | `seed/apim/users.yaml`, `groups/*.yaml` | The users and groups of the platform's own environment, written as those of an environment of its own: a memory user gets its row before its first sign-in, so that other seed files can name it, such as an agent's `sponsor` or the `approvers` of an approval rule, a user or a group. An API of `seed/apim/` names its groups by name, as an import reads them; an application of `seed/apim/` names none, and the seed refuses one that does. A memory user needs its username and a bcrypt hash of its password in the Management API's configuration, as [those of an environment](#environments-of-its-own) do, so a playground that has these files runs on *This machine* only | APIM Management API, Automation API |
 | `seed/environments/<id>/environment.yaml` | The id, name and description of an environment of its own | Nothing: the seed [never creates it](#environments-of-its-own) |
@@ -554,6 +555,9 @@ serve the lessons:
 - `analytics` says what the gateway records of the calls: `logging` (`mode`, `phase`, `content`), `tracing` and
   `otelLogs`, as the API keeps them. It is written over what the platform made, on every run. An MCP proxy file takes the
   same key.
+- `categories` lists the APIM category keys of a studio. Use the same keys as in the API export's `api.categories`.
+  For example, use `categories: [litellm]` with a category named `LiteLLM`. Omit the field to keep the studio's categories,
+  or give `[]` to clear them. Leave categories that already exist outside the seed out of `seed/apim/categories/`.
 
 - In a file with `access`, `authorization.agentIdentityResolution: true` makes the authorization check put the agent the
   token names in the context (`context.agent`), which authz-pep 3.0.2 leaves out by default. A file with `plan` switches

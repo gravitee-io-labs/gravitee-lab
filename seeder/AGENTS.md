@@ -56,7 +56,8 @@ deleted, because no API does either: the playground's one-shot service writes it
   record has `env`: the same API name in two environments is two records. The platform's own environment keeps plain names,
   so that an existing `.state/created.json` stays valid. A removal builds each record's URLs from its `env`.
 - **Each target runs in one order**: the seed's login must have a role in the environment (`membership`), then its users, its
-  settings, its groups, its APIs, its applications, its subscriptions. The platform's own environment goes first, then each
+  settings, its groups, its categories in the platform's own environment, its APIs, its applications, its subscriptions.
+  The platform's own environment goes first, then each
   folder of `seed/environments/` in name order. Every environment is read and looked up before the first change, and the
   wait for the gateway comes once, at the end, over the APIs of every environment.
 - **The engine provides `ENV_ID` and `ENV_NAME`** while it renders the files of an environment (`PROVIDED` in `common.py`):

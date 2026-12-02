@@ -45,7 +45,7 @@ from collections import namedtuple
 from pathlib import Path
 
 try:
-    from . import aim_proxies, common
+    from . import aim_proxies, apim, common
 except ImportError as e:
     raise ImportError("seedlint reads the seed as the seeder does and needs its requirements: pip install -r "
                       "seeder/requirements.txt (Python 3.10 or later), or run make setup") from e
@@ -458,7 +458,19 @@ def _own_findings(folder, variables, found=None):
     checked as those of a folder of seed/environments are. Its APIs name groups by name, as an import reads them, which may be
     groups the platform holds already, so they are not checked against the folder. `found` is as for _environment_findings."""
     found = [] if found is None else found
-    _people(folder, None, *_reader(folder, variables, found))
+    rendered, says, specs = _reader(folder, variables, found)
+    _people(folder, None, rendered, says, specs)
+    names = set()
+    for path in specs("categories"):
+        category = rendered(path, None)
+        problem = apim.category_problem(category)
+        if problem:
+            says(path, problem)
+            continue
+        name = category["name"].casefold()
+        if name in names:
+            says(path, f"two categories are named {_brief(category['name'])}")
+        names.add(name)
     return found
 
 
@@ -690,6 +702,11 @@ def _lint(folder):
                 spec, told = None, ["cannot be checked: " + f"{type(e).__name__}: {_flat(e)}"]
             else:
                 told = studio_problems(spec)
+                if isinstance(spec, dict):
+                    try:
+                        aim_proxies.check_category_keys(spec)
+                    except common.SeedError as error:
+                        told.append(str(error))
             out.extend(Problem("studio", str(path), 0, _short(text)) for text in told)
     # The files of an environment agree with one another only once each of them can be read: the platform's own, then the others
     checked, environments = [(folder / "seed" / "apim", _own_findings)], folder / "seed" / "environments"
