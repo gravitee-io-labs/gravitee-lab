@@ -210,8 +210,31 @@ def _resolved(raw, problems, only):
     catalog are resolved one by one."""
     on_top = [paths.unit_file(kind, uid) for kind in ("addon", "playground") for uid in _ids(raw, kind)]
     on_top = [file for file in on_top if file in only]
+    if CORE_FILE not in raw:
+        return {}
     try:
-        return compose.resolved(compose.all_files(on_top)) if CORE_FILE in raw else {}
+        return compose.resolved(compose.all_files(on_top))
+    except compose.ComposeError as error:
+        together = error
+    # A file can load as written and not with the values of this machine (Compose 5.8.1 and later refuse a bind mount
+    # whose source is a setting left empty): it is said on that file (`with_core`: in Compose's words, which a share
+    # judges itself), and the others are resolved without it
+    try:
+        compose.resolved(compose.all_files([]))
+    except compose.ComposeError as error:
+        problems.append({"file": CORE_FILE, "message": str(error)})
+        return {}
+    loads = []
+    for file in on_top:
+        try:
+            compose.resolved(compose.all_files([file]))
+            loads.append(file)
+        except compose.ComposeError as error:
+            problems.append({"file": file, "message": str(error), "with_core": True})
+    try:
+        if len(loads) == len(on_top):   # each loads on the core: it is how they go together
+            raise together
+        return compose.resolved(compose.all_files(loads))
     except compose.ComposeError as error:
         problems.append({"file": CORE_FILE, "message": str(error)})
         return {}

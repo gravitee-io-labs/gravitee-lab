@@ -983,10 +983,14 @@ class Environment(Case):
 
     def test_the_core_and_what_is_on_whatever_the_shell_says_and_no_remote_include(self):
         shell = {"COMPOSE_FILE": "other.yml", "COMPOSE_EXPERIMENTAL_GIT_REMOTE": "true",
-                 "COMPOSE_EXPERIMENTAL_OCI_REMOTE": "true", "SHELL_KEEPS": "this"}
+                 "COMPOSE_EXPERIMENTAL_OCI_REMOTE": "true", "SHELL_KEEPS": "this", "COMPOSE_PATH_SEPARATOR": ";",
+                 "COMPOSE_REMOVE_ORPHANS": "true", "COMPOSE_ENV_FILES": ".env.other", "COMPOSE_DISABLE_ENV_FILE": "true"}
         with mock.patch.dict(os.environ, shell):
             found = compose.environment()
         self.assertEqual(found["COMPOSE_FILE"], "docker-compose.yml:.lab/on.yml")
+        self.assertEqual((found["COMPOSE_PATH_SEPARATOR"], found["COMPOSE_REMOVE_ORPHANS"]), (":", "false"))
+        self.assertNotIn("COMPOSE_ENV_FILES", found)   # the lab's .env is read, not another
+        self.assertNotIn("COMPOSE_DISABLE_ENV_FILE", found)
         self.assertEqual(found["COMPOSE_EXPERIMENTAL_GIT_REMOTE"], "false")
         self.assertEqual(found["COMPOSE_EXPERIMENTAL_OCI_REMOTE"], "false")
         self.assertEqual(found["SHELL_KEEPS"], "this")
@@ -1441,6 +1445,48 @@ class ByName(ProjectFolder):
         compose.release(process)
         self.assertNotIn("COMPOSE_FILE", said)
         self.assertTrue(compose.unreachable(said), said)
+
+
+@unittest.skipUnless(COMPOSE_5, "Docker Compose 5 or later is not installed: what the shell can make it do is not tried")
+class ShellVariables(ProjectFolder):
+    """What Compose itself does with the Lab's commands when the shell sets variables that change what it reads or
+    does: a separator of file lists other than ":", another .env or none, orphans removed by default. The Docker it is
+    given does not answer, so no lab is touched: a command that goes as far as asking it read the files as the Lab's."""
+
+    def setUp(self):
+        super().setUp()
+        self.write("docker-compose.yml", "name: lab\nservices:\n  core:\n    image: busybox\n  seed:\n    image: busybox\n")
+        self.write(".lab/on.yml")   # nothing is on
+        self.start(mock.patch.dict(os.environ, {"DOCKER_HOST": f"unix:///tmp/gravitee-lab-test-{os.getpid()}.sock"}))
+
+    def shell(self, **variables):
+        """The shell of the test also sets these."""
+        self.start(mock.patch.dict(os.environ, variables))
+
+    def test_the_files_are_read_whatever_separator_the_shell_names(self):
+        self.shell(COMPOSE_PATH_SEPARATOR=";")
+        code, out, err = compose.run([*compose.COMPOSE, "config", "--services"], timeout=60)
+        self.assertEqual((code, sorted(out.split())), (0, ["core", "seed"]), err)
+
+    def test_the_lab_s_env_is_read_whatever_the_shell_names(self):
+        self.write(".env", "COMPOSE_PROJECT_NAME=named-by-env\n")
+        for shell in ({"COMPOSE_ENV_FILES": ".env.other"}, {"COMPOSE_DISABLE_ENV_FILE": "true"}):
+            with self.subTest(shell=shell), mock.patch.dict(os.environ, shell):
+                code, out, err = compose.run([*compose.COMPOSE, "config", "--format", "json"], timeout=60)
+                self.assertEqual((code, json.loads(out or "{}").get("name")), (0, "named-by-env"), err)
+                # And by project name in a folder without that file (ps(), in scratch())
+                code, _, err = compose.run([*compose.COMPOSE, "-p", "lab", "ps"], timeout=60, cwd=self.root / ".lab")
+                self.assertTrue(compose.unreachable(err), err)
+
+    def test_a_seed_that_keeps_the_orphans_runs_whatever_the_shell_says(self):
+        # What deletes a playground's data (playgrounds.py): Compose 5.7.2 and later read COMPOSE_REMOVE_ORPHANS for
+        # `run` too, and refuse it with COMPOSE_IGNORE_ORPHANS. An older Compose passes either way: the step of CI that
+        # runs these tests with the newest Compose is what proves it
+        self.shell(COMPOSE_REMOVE_ORPHANS="true")
+        code, _, err = compose.run([*compose.COMPOSE, "run", "--rm", "--no-deps", "seed", "true"], timeout=60,
+                                   env={"COMPOSE_IGNORE_ORPHANS": "true"})
+        self.assertNotEqual(code, 0)
+        self.assertTrue(compose.unreachable(err), err)
 
 
 @unittest.skipUnless(COMPOSE_5, "Docker Compose 5 or later is not installed: what a file can make it do is not tried")

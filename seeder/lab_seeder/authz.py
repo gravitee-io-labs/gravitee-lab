@@ -592,10 +592,13 @@ def catalog_entities(gamma, wanted):
 
 
 def called(item, kind):
-    """The names a file may give a catalog entry: its slug, the id the console gives it, and the names the catalog shows."""
+    """The names a file may give a catalog entry: its slug, the id the console gives it, and the names the catalog shows. A
+    model's slug may start with its source's (`on-prem.on-prem-model`, as 4.14.x gives it): the part after it names
+    it too."""
     definition = item.get("definition") or {}
     info = definition.get("serverInfo") or {}
-    return {name for name in (item.get("slug"), entry_id(item, kind), entry_name(item, kind), info.get("name"),
+    unprefixed = (item.get("slug") or "").split(".", 1)[-1] if kind == "model" else None
+    return {name for name in (item.get("slug"), unprefixed, entry_id(item, kind), entry_name(item, kind), info.get("name"),
                               definition.get("name"), definition.get("queryName")) if name}
 
 
