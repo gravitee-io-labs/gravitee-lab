@@ -223,7 +223,9 @@ class World:
         return 200, member
 
     def search_users(self, call):
-        return 200, {"data": [u for u in self.users.values() if call.params["q"] in u["sourceId"]]}
+        rows = [u for u in self.users.values() if call.params["q"] in u["sourceId"]]
+        size, page = int(call.params["size"]), int(call.params.get("page", 1))
+        return 200, {"data": rows[(page - 1) * size:page * size], "page": {"total_pages": (len(rows) + size - 1) // size}}
 
     def create_user(self, call):
         user = {"id": self.new("user"), **call.json}
@@ -321,6 +323,18 @@ class FirstRun(Workspaces):
         self.assertEqual(len(self.platform.sent("POST", USERS)), 3)
         self.assertEqual(len(self.the_workspace()["members"]), 4)
         self.assertIn("user-admin", [m["userId"] for m in self.the_workspace()["members"]])
+
+    def test_a_workspace_member_found_on_the_second_search_page_is_reused(self):
+        source_id = TEAMS[0]
+        for index in range(100):
+            user_id = f"match-{index}"
+            self.world.users[user_id] = {"id": user_id, "source": "gravitee", "sourceId": f"{source_id}-{index}"}
+        self.world.users["existing"] = {"id": "existing", "source": "gravitee", "sourceId": source_id}
+
+        self.seed()
+
+        self.assertIn("existing", [m["userId"] for m in self.the_workspace()["members"]])
+        self.assertNotIn(source_id, [c.json["sourceId"] for c in self.platform.sent("POST", USERS)])
 
     def test_each_team_is_in_the_budget_that_carries_its_name(self):
         self.seed()
