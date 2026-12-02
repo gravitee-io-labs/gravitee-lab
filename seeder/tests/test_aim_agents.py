@@ -627,11 +627,19 @@ class WhatItNeeds(Agents):
         for text, problem in ((AGENT.replace("entityId: desk-copilot\n", ""), "desk-copilot.yaml: entityId missing"),
                               (AGENT.replace("clientId: desk-copilot", "clientIds: x"),
                                "desk-copilot.yaml: identity needs a clientId"),
+                              (AGENT.replace("clientId: desk-copilot", "clientId: true"),
+                               "desk-copilot.yaml: identity needs a clientId"),
                               (AGENT.replace("- {studio: Customer desk, plan: Agents}", "- Customer desk"), access),
                               (AGENT.replace(", plan: Agents", ""), access),
+                              (AGENT.replace("plan: Agents}", "plan: 42}"), access),
                               (AGENT.replace("{studio: Customer desk,", "{studio: Customer desk, api: Orchid models,"), access),
                               (AGENT.replace("{studio: Customer desk,", "{studio: Customer desk, mcpProxy: Helpdesk,"), access),
                               (AGENT.replace("{studio: Customer desk,", "{mcpProxy: Customer desk, apiKey: k,"), access),
+                              (AGENT.replace("{studio: Customer desk,", "{api: Orchid models, apiKye: k,"),
+                               "desk-copilot.yaml: access: unknown keys apiKye"),
+                              (AGENT.replace("{studio: Customer desk,", "{api: Orchid models, apiKey: 123,"),
+                               "desk-copilot.yaml: access: the apiKey is read as int, not as text: "
+                               "quote the variable in the file, '${NAME}'"),
                               (AGENT.replace("plan: Agents}", "plan: Agents, apiKey: k}"), access)):
             with self.subTest(problem=problem):
                 self.seed_files({"aim/agents/desk-copilot.yaml": text})
