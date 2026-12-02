@@ -45,7 +45,7 @@ from collections import namedtuple
 from pathlib import Path
 
 try:
-    from . import aim_proxies, common
+    from . import aim_proxies, apim, common
 except ImportError as e:
     raise ImportError("seedlint reads the seed as the seeder does and needs its requirements: pip install -r "
                       "seeder/requirements.txt (Python 3.10 or later), or run make setup") from e
@@ -458,8 +458,18 @@ def _own_findings(folder, variables, found=None):
     checked as those of a folder of seed/environments are. Its APIs name groups by name, as an import reads them, which may be
     groups the platform holds already, so they are not checked against the folder. `found` is as for _environment_findings."""
     found = [] if found is None else found
-    _people(folder, None, *_reader(folder, variables, found))
+    rendered, says, specs = _reader(folder, variables, found)
+    _people(folder, None, rendered, says, specs)
+    _policy_groups(None, rendered, says, specs)
     return found
+
+
+def _policy_groups(given, rendered, says, specs, definitions=None):
+    groups = [(rendered(path, given), path) for path in specs("shared-policy-groups", suffixes=(".json",))]
+    if definitions is None:
+        definitions = [(rendered(path, given), path) for path in specs("apis", suffixes=(".json",))]
+    for path, text in apim.policy_group_problems(groups, definitions):
+        says(path, text)
 
 
 def _environment_findings(folder, variables, found=None):
@@ -483,9 +493,10 @@ def _environment_findings(folder, variables, found=None):
         says(path, "an environment is named with lowercase letters, digits and dashes, and is not `local` or the platform's own")
     given = {"ENV_ID": id, "ENV_NAME": identity.get("name") or ""}
     hrids = _people(folder, given, rendered, says, specs)
-    apis, cross_ids = {}, set()
+    apis, cross_ids, definitions = {}, set(), []
     for path in specs("apis", suffixes=(".json",)):
         definition = rendered(path, given)
+        definitions.append((definition, path))
         api = definition.get("api") or {}
         apis[api.get("name")] = {plan.get("name"): plan for plan in definition.get("plans") or []}
         if api.get("crossId"):
@@ -495,6 +506,7 @@ def _environment_findings(folder, variables, found=None):
         for hrid in api.get("groups") or []:
             if hrid not in hrids:
                 says(path, f"api.groups names {_brief(hrid)}, which is no group of the folder")
+    _policy_groups(given, rendered, says, specs, definitions)
     applications = {}
     for path in specs("applications"):
         application = rendered(path, given)

@@ -467,11 +467,12 @@ is safe. [`seeder/README.md`](../seeder/README.md) describes the engine.
 ### Files
 
 Seed files use each product's own format, so they come from an export and go back the same way. They are `.yaml`,
-except API exports, which are `.json` (`seed/apim/apis/*.json`, and the `apis/*.json` of an environment).
+except API exports and shared policy groups, which are `.json`.
 
 | Folder | Format | Created through |
 |---|---|---|
 | `seed/apim/apis/*.json` | APIM API export (v4 definition) | `_import/definition` |
+| `seed/apim/shared-policy-groups/*.json`, `seed/environments/<id>/shared-policy-groups/*.json` | Shared policy groups | APIM v2 Management API |
 | `seed/apim/settings.yaml`, `applications/*.yaml`, `subscriptions/*.yaml` | Environment settings, applications, subscriptions | APIM Management API |
 | `seed/apim/users.yaml`, `groups/*.yaml` | The users and groups of the platform's own environment, written as those of an environment of its own: a memory user gets its row before its first sign-in, so that other seed files can name it, such as an agent's `sponsor` or the `approvers` of an approval rule, a user or a group. An API of `seed/apim/` names its groups by name, as an import reads them; an application of `seed/apim/` names none, and the seed refuses one that does. A memory user needs its username and a bcrypt hash of its password in the Management API's configuration, as [those of an environment](#environments-of-its-own) do, so a playground that has these files runs on *This machine* only | APIM Management API, Automation API |
 | `seed/environments/<id>/environment.yaml` | The id, name and description of an environment of its own | Nothing: the seed [never creates it](#environments-of-its-own) |
@@ -486,6 +487,10 @@ except API exports, which are `.json` (`seed/apim/apis/*.json`, and the `apis/*.
 | `seed/k8s/*.yaml` | Kubernetes manifests: a namespace, a Secret, a `ManagementContext` for the Gravitee Kubernetes Operator. One manifest to a file, in name order | Server-side apply on the cluster of `KUBECONFIG` |
 | `seed/controls.yaml` | The protections the lessons switch on | The APIs of the files above, aligned to the mode on every run |
 | `seed/refills.yaml` | What the lessons spend, given back on every run | The counters the gateway keeps in the core's Redis |
+
+Put one JSON file per shared policy group in the `shared-policy-groups/` folder of the environment that uses it.
+In an API export, set the policy step's `sharedPolicyGroupId` to the group's `crossId` and use the same phase as the group.
+The seed deploys the groups before their APIs. Removal deletes the recorded groups after their APIs.
 
 A model source file (`seed/aim/model-sources/`) is what the console's AI Models > Add models makes: where a provider serves
 its models. A models file whose `source` is the name of a model source goes into it, and any other into the manual source.
@@ -632,6 +637,7 @@ seed/environments/<id>/
   settings.yaml         merged into the environment's settings, as seed/apim/settings.yaml is
   users.yaml            the users that groups name
   groups/<hrid>.yaml    one group each
+  shared-policy-groups/*.json    one shared policy group each
   apis/*.json           API exports
   applications/*.yaml
   subscriptions/*.yaml

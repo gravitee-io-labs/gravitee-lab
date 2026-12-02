@@ -4,6 +4,7 @@ extra environment, from seed/environments/<id>/.
     seed/apim/settings.yaml          merged into the environment settings (Portal Next, custom API keys...)
     seed/apim/apis/*.json            API exports (v4 definition, as the Console exports them); the ids of the API and of
                                      its plans are fixed in the file when something else refers to them
+    seed/apim/shared-policy-groups/  one JSON file per shared policy group, deployed before its APIs
     seed/apim/applications/*.yaml    name, description, settings
     seed/apim/subscriptions/*.yaml   subscriptions: [{application, api, plan, apiKey}] by name
     seed/apim/users.yaml, groups/    written as those of an environment, below, with plain names in the records: a memory
@@ -15,7 +16,7 @@ extra environment, from seed/environments/<id>/.
 
     seed/environments/<id>/          one folder for each extra environment, which is its id (lowercase letters, digits, dashes)
         environment.yaml             id (the folder's), name, description
-        settings.yaml, apis/, applications/, subscriptions/    as in seed/apim/, for that environment
+        settings.yaml, apis/, shared-policy-groups/, applications/, subscriptions/    as in seed/apim/, for that environment
         users.yaml                   users: [{source, sourceId, email, firstname, lastname}]
         groups/<hrid>.yaml           a group of the Automation API (hrid, name, notifyMembers, members) and `defaults`
 
@@ -76,7 +77,12 @@ from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, contains, 
                      owned, parallel, pause, together, record, recorded, seed_file, setting, unmade, wait_until)
 
 SECTION = "apim"
-ORDER = ["subscription", "application", "api", "group", "user", "membership"]   # what depends on what: removed first
+POLICY_GROUP = "shared-policy-group"
+POLICY_GROUPS = "shared-policy-groups"
+POLICY_GROUP_UPDATE = ("crossId", "name", "description", "prerequisiteMessage", "steps")
+FLOW_PHASES = {"request": "REQUEST", "response": "RESPONSE", "publish": "PUBLISH", "subscribe": "SUBSCRIBE",
+               "entrypointConnect": "ENTRYPOINT_CONNECT", "interact": "INTERACT"}
+ORDER = ["subscription", "application", "api", POLICY_GROUP, "group", "user", "membership"]   # what depends on what: removed first
 ENVIRONMENTS = "environments"   # the folder of seed/ that holds one folder for each extra environment
 ENVIRONMENT = re.compile(r"[a-z0-9-]+")
 # What the platform answers when it is asked to register a user of a source it holds no provider for: a memory user is no such
@@ -89,7 +95,7 @@ DEFAULTS = {"roles": "roles", "lockApiRole": "lock_api_role", "lockApplicationRo
 GROUP_UPDATE = ("name", "roles", "max_invitation", "lock_api_role", "lock_application_role", "system_invitation",
                 "email_invitation", "disable_membership_notifications", "event_rules")   # what the update of a group takes
 ENDED = (200, 202, 204, 400, 404)   # _stop and _close: done, or stopped or closed already (400), or gone (404)
-IN_ENVIRONMENT = ("subscription", "application", "api", "group", "membership")   # the records of what an environment holds: users are the organization's
+IN_ENVIRONMENT = ("subscription", "application", "api", POLICY_GROUP, "group", "membership")   # users are the organization's
 
 NO_API = "No context-path matches"   # what the gateway answers for a path no API serves
 LOOK_AGAIN = 1   # seconds between two looks at the gateway
@@ -153,6 +159,44 @@ def merge(base, extra):
 def digest_of(definition):
     """What identifies what the seed sends once its variables are replaced: of an API, the plans, flows and resources too."""
     return hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest()
+
+
+def policy_group_problems(groups, definitions):
+    """File names and problems with shared policy group identities or references in one environment."""
+    phases = {}
+    for spec, path in groups:
+        cross = spec.get("crossId") if isinstance(spec, dict) else None
+        if not isinstance(cross, str) or not cross.strip():
+            yield path, "a shared policy group needs a crossId"
+        elif cross in phases:
+            yield path, f"two shared policy groups have crossId {cross}"
+        else:
+            phases[cross] = spec.get("phase")
+    for definition, path in definitions:
+        for owner in [definition.get("api") or {}, *(definition.get("plans") or [])]:
+            for flow in owner.get("flows") or []:
+                for key, phase in FLOW_PHASES.items():
+                    for step in flow.get(key) or []:
+                        if step.get("policy") != "shared-policy-group-policy":
+                            continue
+                        config = step.get("configuration")
+                        if isinstance(config, str):
+                            try:
+                                config = json.loads(config)
+                            except ValueError:
+                                config = None
+                        cross = config.get("sharedPolicyGroupId") if isinstance(config, dict) else None
+                        if not isinstance(cross, str) or cross not in phases:
+                            yield path, f"sharedPolicyGroupId {cross!r} names no shared policy group of this environment"
+                        elif phases[cross] and phases[cross] != phase:
+                            yield path, f"shared policy group {cross} must have phase {phase}"
+
+
+def read_policy_groups(paths, definitions, provided=None):
+    groups = [(load(path, provided), path) for path in paths]
+    for path, problem in policy_group_problems(groups, definitions):
+        raise SeedError(f"{path}: {problem}")
+    return [spec for spec, _ in groups]
 
 
 def made_by_seed(api_id):
@@ -463,6 +507,47 @@ class ApiManagement:
             return
         self.api.post(f"{self.v1}/settings", json=wanted, idempotent=True)   # the whole settings, as they are to be
         log(SECTION, f"✓ Environment settings: {', '.join(extra)}")
+
+    def shared_policy_groups(self, groups):
+        """Create or deploy the seed's groups in this environment before importing APIs that use them."""
+        if not groups:
+            return
+        path, by_cross, page = f"{self.v2}/{POLICY_GROUPS}", {}, 1
+        while True:
+            body = self.api.get(path, params={"page": page, "perPage": 100}).json()
+            by_cross.update((row["crossId"], row) for row in body.get("data", []))
+            if page >= body.get("pagination", {}).get("pageCount", 1):
+                break
+            page += 1
+        for spec in groups:
+            cross = spec["crossId"]
+            update = {key: spec[key] for key in POLICY_GROUP_UPDATE if key in spec}
+            wanted = {**update, **{key: spec[key] for key in ("apiType", "phase") if key in spec}}
+            name, digest = self.scoped(cross), digest_of(wanted)
+            what = f"Shared policy group {self.scoped(spec.get('name') or cross)}"
+            state = by_cross.get(cross)
+            if state:
+                group_id = state["id"]
+                previous = next((x for x in created() if (x["product"], x["kind"], x["id"]) == (SECTION, POLICY_GROUP, group_id)), None)
+                if previous is None and not adopted(SECTION, POLICY_GROUP, name, group_id, **self.scope()):
+                    raise SeedError(f"{what}: the crossId is taken by a group the seed did not create")
+                if previous:
+                    name = previous["name"]
+                changed = previous is None or previous.get("digest") != digest
+                if changed:
+                    self.api.put(f"{path}/{group_id}", json=update, what=what)
+            else:
+                with making(SECTION, POLICY_GROUP, "shared policy groups", name, missing=True, **self.scope()):
+                    group_id = self.api.post(path, json=wanted, what=what).json()["id"]
+                    record(SECTION, POLICY_GROUP, "shared policy groups", name, group_id, **self.scope())
+                changed = True
+            if changed or state.get("lifecycleState") != "DEPLOYED":
+                self.api.post(f"{path}/{group_id}/_deploy", what=what, idempotent=True)
+                if changed:
+                    record(SECTION, POLICY_GROUP, "shared policy groups", name, group_id, digest=digest, **self.scope())
+                log(SECTION, f"✓ {what} deployed")
+            else:
+                log(SECTION, f"{what} exists")
 
     # --- APIs -----------------------------------------------------------------------------
 
@@ -932,6 +1017,8 @@ def read_environment(folder):
               "apis": [(load(f, provided), f.name) for f in files(*parts, "apis", suffixes=(".json",))],
               "applications": [load(f, provided) for f in files(*parts, "applications")],
               "subscriptions": [spec for f in files(*parts, "subscriptions") for spec in load(f, provided).get("subscriptions") or []]}
+    wanted[POLICY_GROUPS] = read_policy_groups(files(*parts, "shared-policy-groups", suffixes=(".json",)),
+                                               [(spec, f"{where}/apis/{name}") for spec, name in wanted["apis"]], provided)
     check_environment(where, wanted)
     return wanted
 
@@ -1001,15 +1088,15 @@ def own_people():
     return wanted
 
 
-def seed_own(apim, settings, people, loaded, applications, subscriptions):
+def seed_own(apim, settings, people, policy_groups, loaded, applications, subscriptions):
     """The platform's own environment, from seed/apim/ (`loaded`: its API files, read; `people`: its users and groups, and
-    `applications`: its applications, read), in the order of an extra environment: its users, settings and groups, then the
-    APIs and the applications, which do not depend on one another, so they are made at the same time (SEED_WORKERS), then
-    the subscriptions, which name both."""
+    `applications`: its applications, read), in the order of an extra environment: its users, settings, groups and shared
+    policy groups, then the APIs and applications in parallel (SEED_WORKERS), then the subscriptions, which name both."""
     apim.users(people["users"])
     if settings:
         apim.settings(load(settings))
     parallel(apim.group, people["groups"])
+    apim.shared_policy_groups(policy_groups)
     together([lambda each=each: apim.import_api(*each) for each in loaded]
              + [lambda spec=spec: apim.application(spec) for spec in applications])
     parallel(apim.subscription, [spec for path in subscriptions for spec in load(path).get("subscriptions", [])])
@@ -1017,7 +1104,7 @@ def seed_own(apim, settings, people, loaded, applications, subscriptions):
 
 def seed_environment(apim, wanted):
     """One extra environment, from seed/environments/<id>/, which exists: the seed's login must act in it, then its users,
-    settings and groups, which the APIs and the applications name, then the APIs and the applications, then the subscriptions."""
+    settings, groups, shared policy groups, APIs and applications, then the subscriptions."""
     log(SECTION, f"Environment {wanted['name']} ({apim.env})")
     with apim.organization:   # the seed's login is one for the whole organization
         apim.membership()
@@ -1025,6 +1112,7 @@ def seed_environment(apim, wanted):
     if wanted["settings"]:
         apim.settings(wanted["settings"])
     parallel(apim.group, wanted["groups"])
+    apim.shared_policy_groups(wanted[POLICY_GROUPS])
     imports = [lambda each=each: apim.import_api(*each) for each in wanted["apis"]]
     together(imports + [lambda spec=spec: apim.application(spec) for spec in wanted["applications"]])
     parallel(apim.subscription, wanted["subscriptions"])
@@ -1035,12 +1123,15 @@ def seed():
     apis = files("apim", "apis", suffixes=(".json",))
     applications, subscriptions = [load(path) for path in files("apim", "applications")], files("apim", "subscriptions")
     people = own_people()
+    loaded = [(load(path), path.name) for path in apis]
+    policy_groups = read_policy_groups(files("apim", "shared-policy-groups", suffixes=(".json",)),
+                                      [(spec, f"seed/apim/apis/{name}") for spec, name in loaded])
     # The groups an application of seed/apim/ would name are refused, not left out: only an environment of its own reads them
     named = [str(spec.get("name")) for spec in applications if spec.get("groups")]
     if named:
         raise SeedError(f"seed/apim/applications: {', '.join(named)} names groups, which an application of the platform's own environment does not take")
     environments = [read_environment(folder) for folder in folders(ENVIRONMENTS)]   # nothing is changed before they are all read
-    if not (settings or apis or applications or subscriptions or people["users"] or people["groups"] or environments):
+    if not (settings or apis or applications or subscriptions or people["users"] or people["groups"] or policy_groups or environments):
         return
     apim = ApiManagement()
     apim.connect()
@@ -1048,13 +1139,12 @@ def seed():
     scopes = [apim.at(wanted["id"]) for wanted in environments]
     for scope in scopes:
         scope.require_environment()   # all of them, before anything is changed in any
-    loaded = [(load(path), path.name) for path in apis]
     # What the gateway is waited for, in this order: the platform's own APIs, then those of each environment, whose names say it
     definitions = [definition for definition, _ in loaded] + [
         {**definition, "api": {**definition.get("api", {}), "name": scope.scoped(definition.get("api", {}).get("name", file_name))}}
         for scope, wanted in zip(scopes, environments) for definition, file_name in wanted["apis"]]
     # The environments do not depend on one another either: each is one step, and the platform's own is another
-    together([lambda: seed_own(apim, settings, people, loaded, applications, subscriptions)]
+    together([lambda: seed_own(apim, settings, people, policy_groups, loaded, applications, subscriptions)]
              + [lambda each=each: seed_environment(*each) for each in zip(scopes, environments)])
     if common.waits_for_gateway():
         wait_for_gateway(apim, definitions)
@@ -1087,6 +1177,8 @@ def remove(records):
             apim.api.delete(f"{apim.v1}/applications/{x['id']}")
         elif x["kind"] == "group":
             apim.api.delete(f"{apim.v1}/configuration/groups/{x['id']}")
+        elif x["kind"] == POLICY_GROUP:
+            apim.api.delete(f"{apim.v2}/{POLICY_GROUPS}/{x['id']}")
         elif x["kind"] == "user":
             try:
                 apim.api.delete(f"{apim.org_v1}/users/{x['id']}")

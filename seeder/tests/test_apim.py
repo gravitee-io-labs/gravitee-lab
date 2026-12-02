@@ -2369,3 +2369,110 @@ class UsersOfTheOrganization(Together, Estates):
                 mock.patch.object(apim.ApiManagement, "enroll", watched(make)):
             self.run_seed()
         self.assertEqual(overlapped, [])
+
+
+POLICY_GROUP_FILE = "apim/shared-policy-groups/subscribers.json"
+POLICY_GROUP = {"crossId": "subscriber-controls", "name": "Subscriber controls", "phase": "REQUEST", "apiType": "PROXY",
+                "steps": [{"name": "Reads only", "policy": "resource-filtering", "enabled": True, "configuration": {}}]}
+POLICY_STEP = {"policy": "shared-policy-group-policy", "configuration": {"sharedPolicyGroupId": "subscriber-controls"}}
+POLICY_PATH = V2 + "/shared-policy-groups"
+
+
+class SharedPolicyGroups(Playground):
+    """The group is deployed before its API and removed by its recorded management id."""
+
+    def setUp(self):
+        super().setUp()
+        shutil.rmtree(common.SEED_DIR)
+        common.SEED_DIR.mkdir()
+        self.groups = {}
+        self.seed_files({POLICY_GROUP_FILE: json.dumps(POLICY_GROUP), "apim/apis/rest.json": self.export()})
+        self.answer({("GET", POLICY_PATH): lambda call: (200, {"data": list(self.groups.values())}),
+                     ("POST", POLICY_PATH): self.create_group,
+                     ("PUT", POLICY_PATH + "/group-id"): self.update_group,
+                     ("POST", POLICY_PATH + "/group-id/_deploy"): self.deploy_group,
+                     ("DELETE", POLICY_PATH + "/group-id"): self.delete_group})
+
+    def export(self, step=POLICY_STEP):
+        api = json.loads(REST)
+        api["plans"][0]["flows"] = [{"request": [step]}]
+        return json.dumps(api)
+
+    def create_group(self, call):
+        group = {**call.json, "id": "group-id", "lifecycleState": "UNDEPLOYED"}
+        self.groups["group-id"] = group
+        return 201, group
+
+    def update_group(self, call):
+        self.groups["group-id"].update(call.json, lifecycleState="PENDING")
+        return 200, self.groups["group-id"]
+
+    def deploy_group(self, call):
+        self.groups["group-id"]["lifecycleState"] = "DEPLOYED"
+        return 202
+
+    def delete_group(self, call):
+        self.groups.pop("group-id")
+        return 204
+
+    def test_deploy_before_importing_the_native_reference_and_reseed_without_writes(self):
+        changes = self.run_seed()
+        self.assertLess(changes.index(("POST", POLICY_PATH + "/group-id/_deploy")), changes.index(("POST", V2 + "/apis/_import/definition")))
+        self.assertEqual(self.apim.apis["rest-id"]["definition"]["plans"][0]["flows"][0]["request"], [POLICY_STEP])
+        self.assertEqual(self.run_seed(), [])
+
+    def test_update_and_deploy_when_the_digest_changes_then_deploy_only_when_pending(self):
+        self.run_seed()
+        self.seed_files({POLICY_GROUP_FILE: json.dumps({**POLICY_GROUP, "description": "New"})})
+        deploy = ("POST", POLICY_PATH + "/group-id/_deploy")
+        self.assertEqual(self.run_seed(), [("PUT", POLICY_PATH + "/group-id"), deploy])
+        self.assertEqual(self.platform.sent("PUT", POLICY_PATH + "/group-id")[0].json,
+                         {key: value for key, value in {**POLICY_GROUP, "description": "New"}.items() if key not in ("phase", "apiType")})
+        self.groups["group-id"]["lifecycleState"] = "PENDING"
+        self.assertEqual(self.run_seed(), [deploy])
+        self.assertEqual(self.run_seed(), [])
+
+    def test_foreign_group_is_left_alone(self):
+        self.groups["foreign"] = {**POLICY_GROUP, "id": "foreign", "lifecycleState": "DEPLOYED"}
+        with self.assertRaisesRegex(common.SeedError, "crossId is taken"):
+            self.run_seed()
+        self.assertEqual(self.platform.changes(), [])
+
+    def test_lost_create_is_adopted_on_reseed(self):
+        def lost(call):
+            self.create_group(call)
+            raise requests.exceptions.ReadTimeout()
+
+        self.answer({("POST", POLICY_PATH): lost})
+        with self.assertRaises(common.SeedError):
+            self.run_seed()
+        changes = self.run_seed()
+        self.assertNotIn(("POST", POLICY_PATH), changes)
+        self.assertEqual(self.record("subscriber-controls")["id"], "group-id")
+        self.assertEqual(self.run_seed(), [])
+
+    def test_removal_deletes_groups_after_apis_without_scanning_other_apis(self):
+        self.run_seed()
+        before = len(self.platform.calls)
+        apim.remove(common.created())
+        changes = [(c.method, c.path) for c in self.platform.calls[before:]]
+        self.assertEqual(changes[-3:], [("POST", V2 + "/apis/rest-id/_stop"), ("DELETE", V2 + "/apis/rest-id"),
+                                       ("DELETE", POLICY_PATH + "/group-id")])
+        self.assertEqual(changes[:-3], [("GET", V2 + "/apis")])  # the connection probe
+        self.assertEqual(common.created(), [])
+
+    def test_unknown_reference_or_wrong_phase_stops_before_requests(self):
+        for group, problem in (({**POLICY_GROUP, "crossId": "other"}, "names no shared policy group"),
+                               ({**POLICY_GROUP, "phase": "RESPONSE"}, "must have phase REQUEST")):
+            with self.subTest(problem=problem):
+                self.seed_files({POLICY_GROUP_FILE: json.dumps(group)})
+                with self.assertRaisesRegex(common.SeedError, problem):
+                    self.run_seed()
+                self.assertEqual(self.platform.calls, [])
+
+    def test_group_list_is_paginated(self):
+        self.run_seed()
+        self.platform.add({("GET", POLICY_PATH + "?page=1"): (200, {"data": [], "pagination": {"pageCount": 2}}),
+                           ("GET", POLICY_PATH + "?page=2"): (200, {"data": list(self.groups.values()), "pagination": {"pageCount": 2}})})
+        self.assertEqual(self.run_seed(), [])
+        self.assertTrue(self.platform.sent("GET", POLICY_PATH + "?page=2"))

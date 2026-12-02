@@ -35,6 +35,7 @@ from lab_seeder.seedlint import Problem, Report
 from lab_seeder.testkit import PLAYGROUNDS
 
 from . import chained, doubling, fanned, flowing
+from .test_apim import POLICY_GROUP, POLICY_STEP
 
 SEEDER = Path(seedlint.__file__).resolve().parents[1]
 SERVICE = ("services:\n  seed:\n    labels: {io.gravitee.role: seed}\n    environment:\n      APIM_URL: http://apim\n"
@@ -977,3 +978,26 @@ class StudioShapes(Made):
     def test_an_empty_list_of_subscriptions_is_what_the_seed_takes(self):
         self.assertEqual(aim_proxies.read_subscriptions({"subscriptions": None}, "Desk"), [])
         self.assertEqual(self.studio(STUDIO + "subscriptions:\n"), [])
+
+
+class SharedPolicyGroupFiles(Made):
+    """The ordinary environment diagnostics report the group reference with the API file's path."""
+
+    def test_native_policy_group_references_are_checked_in_each_environment(self):
+        api = {"api": {"name": "Notices"}, "plans": [{"flows": [{"request": [POLICY_STEP]}]}]}
+        for scope in ("apim", "environments/newt"):
+            for phase in ("REQUEST", "RESPONSE"):
+                with self.subTest(scope=scope, phase=phase):
+                    path = f"seed/{scope}/apis/notices.json"
+                    files = {path: json.dumps(api),
+                             f"seed/{scope}/shared-policy-groups/controls.json": json.dumps({**POLICY_GROUP, "phase": phase})}
+                    if scope.startswith("environments/"):
+                        files[f"seed/{scope}/environment.yaml"] = "id: newt\nname: Newt\n"
+                    problems = seedlint.problems(self.playground(files, name=f"group-{scope.replace('/', '-')}-{phase.lower()}"))
+                    if phase == "REQUEST":
+                        self.assertEqual(problems, [])
+                    else:
+                        self.assertEqual(len(problems), 1, problems)
+                        self.assertTrue(problems[0].path.endswith(path))
+                        self.assertIn("must have phase REQUEST", problems[0].message)
+                        self.assertIn("::error", seedlint.render(problems, "github"))
