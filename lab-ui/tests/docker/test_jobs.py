@@ -653,6 +653,13 @@ class Progress(Case):
         self.assertEqual((job.error(), job.lines), ("Failed with exit code 1", ["$ docker compose up -d",
                                                                                 "Failed with exit code 1"]))
 
+    def test_a_command_by_project_name_is_shown_as_it_runs(self):
+        # With the empty COMPOSE_FILE it gets (compose.WITHOUT_FILES): typed without it in the lab's folder, Compose 5.8.1
+        # would read the files that .env names
+        job = Job("Test", [[*compose.COMPOSE, "-p", "lab", "stop"]])
+        replay(job, [], code=0)
+        self.assertEqual(job.lines[0], "$ COMPOSE_FILE= docker compose --progress plain -p lab stop")
+
 
 class Failures(Case):
 

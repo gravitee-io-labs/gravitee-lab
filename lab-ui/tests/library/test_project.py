@@ -561,6 +561,38 @@ class Degraded(AsOwn):
             self.assertEqual(project._raw(INSPECTOR),
                              (None, {"file": INSPECTOR, "message": "services.x additional properties 'imgae'"}))
 
+    def test_a_unit_that_does_not_load_with_this_machine_s_values_is_said_on_its_file(self):
+        # Compose 5.8.1 refuses a bind mount whose source is a setting left empty: the others are still resolved
+        good, bad = paths.unit_file("addon", "good"), paths.unit_file("addon", "bad")
+        raw = {CORE: {}, good: {}, bad: {}}
+
+        def resolved(files):   # the files on the core, as all_files is given them
+            if bad in files:
+                raise compose.ComposeError("services.x.volumes.[]: field Source must not be empty")
+            return {"core": {}}
+        with mock.patch.object(compose, "all_files", side_effect=list), \
+                mock.patch.object(compose, "resolved", side_effect=resolved):
+            problems = []
+            self.assertEqual(project._resolved(raw, problems, {good, bad}), {"core": {}})
+        self.assertEqual(problems, [{"file": bad, "message": "services.x.volumes.[]: field Source must not be empty",
+                                     "with_core": True}])
+
+    def test_a_core_that_does_not_load_is_said_once_on_the_core(self):
+        unit = paths.unit_file("addon", "good")
+        with mock.patch.object(compose, "resolved", side_effect=compose.ComposeError("yaml: line 3")) as resolved:
+            problems = []
+            self.assertEqual(project._resolved({CORE: {}, unit: {}}, problems, {unit}), {})
+        self.assertEqual(problems, [{"file": CORE, "message": "yaml: line 3"}])
+        self.assertEqual(resolved.call_count, 2)   # together, then the core alone: no unit is blamed for it
+
+    def test_units_that_load_alone_and_not_together_are_said_on_the_core(self):
+        units = [paths.unit_file("addon", "one"), paths.unit_file("addon", "two")]
+        conflict = compose.ComposeError("services.x conflicts with an imported resource")
+        with mock.patch.object(compose, "resolved", side_effect=[conflict, {}, {}, {}]):
+            problems = []
+            self.assertEqual(project._resolved({CORE: {}, **dict.fromkeys(units, {})}, problems, set(units)), {})
+        self.assertEqual(problems, [{"file": CORE, "message": str(conflict)}])
+
     def test_a_service_outside_the_declared_groups(self):
         given = inputs()
         del given["raw"][CORE]["services"]["mongodb"]["labels"]["io.gravitee.group"]
