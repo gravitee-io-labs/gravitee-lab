@@ -71,7 +71,7 @@ RELEASES = {
                    "skipped with a warning: this build sets no protocol versions on an MCP proxy"}),
     "agent-registration": Behavior(
         APIM, "How an agent of the AI catalog is registered (`seed/aim/agents/`)",
-        {"4.13.0": "fields"},
+        {"4.13.0": "fields", "4.14.0": "card"},
         {"fields": "The agent's definition is the fields of its card that the catalog keeps, with the `metadata` of "
                    "its file; an agent file that names a `sponsor` or gives a `definition` stops the seed before any "
                    "change",
@@ -82,12 +82,15 @@ RELEASES = {
                  "entry by hand were read on 4.14.0-alpha.1 only"}),
     "agent-application": Behavior(
         APIM, "The application of an agent of the AI catalog (`identity` and `access` of an agent file)",
-        {"4.13.0": "absent"},
+        {"4.13.0": "absent", "4.14.0": "identity"},
         {"absent": "The seed stops on an agent file that gives them, before any call, with what to write instead",
-         "served": "The seed makes the application and subscribes it",
+         "served": "The seed makes the application and subscribes it; an Agent Identity Provider stops the seed before "
+                   "any change",
          "identity": "The seed links the agent to the AM application of its client id, which makes the agent's "
                      "application, and subscribes it; Re-seed resumes a subscription that was paused. An agent file "
-                     "that gives `access` gives an `identity` too, or the seed stops before any change"}),
+                     "that gives `access` gives an `identity` too, or the seed stops before any change. An identity "
+                     "may be the client id of an Agent Identity Provider (`seed/aim/agent-identity-providers/`), which "
+                     "the seed registers and associates with the agent; read on 4.14.0-alpha.1 only"}),
     "dashboard-module": Behavior(
         APIM, "The module of a dashboard",
         {"4.13.0": "required"},
@@ -100,15 +103,16 @@ RELEASES = {
          "one": "The files of `seed/authz/schemas/` are skipped with a warning: `seed/authz/schema.yaml` is the one document"}),
     "governance": Behavior(
         APIM, "Approvals and compliance of Agent Management (`seed/aim/governance/`)",
-        {"4.13.0": "absent"},
+        {"4.13.0": "absent", "4.14.0": "rules"},
         {"absent": "A playground that seeds them stops before any change, with where they are served",
          "served": "The seed writes the approval settings and rules, and the compliance answers",
-         "rules": "The seed writes the approval rules, each with its approvers and the time they have to decide; a "
+         "rules": "The seed writes the approval rules, each with its approvers, the time they have to decide and the "
+                  "time an approved call has to run (`timeToRunSeconds`, 3600 when the file gives none); a "
                   "playground that gives approval settings or compliance stops before any change, and so does a rule "
                   "that gives `ttlSeconds`, `onExpiry` or `cost`"}),
     "studio-human-approval": Behavior(
         APIM, "Human approval on a studio (`humanApproval` of a studio file)",
-        {"4.13.0": "absent"},
+        {"4.13.0": "absent", "4.14.0": "switch"},
         {"absent": "A studio file that gives it stops the seed before any change, with where it is served",
          "served": "The seed switches it and writes the hold window of its flow",
          "switch": "The seed switches it, and reads it, through its own route: the step is in a flow of the platform's that the "

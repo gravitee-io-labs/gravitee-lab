@@ -274,6 +274,41 @@ test("a window has one layout: the container's width decides, the same two panel
   draw();   // the usual card again, for what follows
 });
 
+test("Full screen gives the card the whole screen, the browser's and the page's: Escape, the button again or leaving the card ends it", async () => {
+  draw([BANK, GAMMA], true, "full-screen");
+  await flush();
+  const doc = page.doc, asked = [];
+  doc.documentElement.requestFullscreen = async () => { asked.push("enter"); doc.fullscreenElement = doc.documentElement; };
+  doc.exitFullscreen = async () => { asked.push("exit"); doc.fullscreenElement = null; };
+  const button = () => section.querySelector("[data-full-screen]");
+  const said = () => [page.body.classList.contains("full-screen"), button().getAttribute("aria-label"), button().dataset.tip];
+  assert.deepEqual(said(), [false, "Full screen", "Full screen"]);
+  button().click();
+  await flush();
+  assert.deepEqual(said(), [true, "Exit full screen", "Exit full screen"]);
+  button().click();
+  await flush();
+  assert.deepEqual(said(), [false, "Full screen", "Full screen"]);
+  assert.deepEqual(asked, ["enter", "exit"]);
+  button().click();
+  await flush();
+  doc.fullscreenElement = null;   // Escape: the browser left its full screen
+  page.fire("document", "fullscreenchange");
+  assert.deepEqual(said(), [false, "Full screen", "Full screen"], "the page follows the browser");
+  assert.deepEqual(asked, ["enter", "exit", "enter"], "and asks it nothing more");
+  doc.documentElement.requestFullscreen = async () => { throw new Error("refused"); };
+  button().click();
+  await flush();
+  assert.equal(page.body.classList.contains("full-screen"), true, "a browser that refuses still has the card alone");
+  tab("@details").click();
+  assert.deepEqual([button().hidden, section.querySelector("[data-reload]").hidden], [false, true], "it is no tool of a UI: the details have it too");
+  Workspace.leave(section);
+  assert.equal(page.body.classList.contains("full-screen"), false, "leaving the card leaves it");
+  delete doc.documentElement.requestFullscreen;
+  delete doc.exitFullscreen;
+  draw();   // the usual card again, for what follows
+});
+
 test("a window that goes narrow and wide again changes nothing but the place of the panels: the tab, the frames and what they were sent stay", async () => {
   draw([BANK, GAMMA], true, "resize");
   await flush();

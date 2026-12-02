@@ -121,6 +121,32 @@ test("the guide of a running playground can be hidden, to give its consoles the 
   assert.equal(page.stored["guide:pane"], undefined, "shown is the default: nothing is kept");
 });
 
+test("the guide's text is made smaller or larger by the steps of a browser's zoom, from 80 to 200 %, and the browser keeps the size for every playground", async () => {
+  await draw("acme-bakery");
+  const guide = () => section.querySelector("#pg-guide"), size = (by) => guide().querySelector(`.guide-nav [data-text-size="${by}"]`);
+  const said = () => [guide().styleValues["--text-scale"], size(-1).getAttribute("aria-disabled"), size(1).getAttribute("aria-disabled")];
+  const press = (by, times) => Array.from({ length: times }, () => (size(by).click(), guide().styleValues["--text-scale"]));
+  assert.deepEqual(said(), ["1", "false", "false"]);
+  assert.deepEqual([size(-1).getAttribute("aria-label"), size(1).getAttribute("aria-label")], ["Smaller text", "Larger text"]);
+  assert.deepEqual(press(1, 6), ["1.1", "1.25", "1.5", "1.75", "2", "2"], "no further than 200 %");
+  assert.deepEqual(said(), ["2", "false", "true"]);
+  assert.equal(size(1).dataset.tip, "Largest text", "the end says why it goes no further");
+  assert.equal(page.stored["text:guide"], "200");
+  await draw("zz-down");   // another playground: the same size
+  assert.equal(guide().styleValues["--text-scale"], "2");
+  assert.deepEqual(press(-1, 9), ["1.75", "1.5", "1.25", "1.1", "1", "0.9", "0.8", "0.8", "0.8"], "no smaller than 80 %");
+  assert.deepEqual(said(), ["0.8", "true", "false"]);
+  assert.equal(size(-1).dataset.tip, "Smallest text");
+  press(1, 2);
+  assert.equal(page.stored["text:guide"], undefined, "its own size is the default: nothing is kept");
+  for (const kept of ["130", "wide", "0"]) {
+    page.stored["text:guide"] = kept;
+    await draw("acme-bakery");
+    assert.deepEqual(said(), ["1", "false", "false"], `${kept}: not a step, so its own size`);
+  }
+  delete page.stored["text:guide"];
+});
+
 test("a first console that does not run is a disabled Open that says why, not another button", async () => {
   await draw("zz-down");
   const [open] = head().filter(([, text]) => text.startsWith("Open"));

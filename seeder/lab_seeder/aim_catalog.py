@@ -317,6 +317,13 @@ def manual_source(aim, name):
     return found or aim.post("/catalog/sources", json={"sourceKind": "manual", "definition": {"type": "manual", "name": name}}).json()
 
 
+def model_rows(rows, slug):
+    """A model is stored as model.<slug> or model.<source-slug>.<slug>. Keep the exact id first within each source."""
+    exact = f"model.{slug}"
+    matches = [row for row in rows if row["entityId"].startswith("model.") and row["entityId"].rpartition(".")[2] == slug]
+    return sorted(matches, key=lambda row: row["entityId"] != exact)
+
+
 def seed_item(aim, kind, spec, name, body, source, **extra):
     """Creates the item when it is missing, and replaces it when what the seed sends changed. A PUT is a full replace, so it
     sends the file's `metadata` over what the platform holds, which Compliance also writes. The fingerprint is of the body
@@ -328,8 +335,16 @@ def seed_item(aim, kind, spec, name, body, source, **extra):
         raise SeedError(f"{slug}: an entity id is made of lower case letters, digits, - and _")
     body = {"sourceId": source["id"], **body}
     wanted = f"{kind}.{slug}"
-    rows = [i for i in aim.rows(PATHS[kind], CATALOG) if i["entityId"] == wanted]
-    found, ours = own(kind, rows, f"The {noun(kind)} '{wanted}'", name)
+    live = aim.rows(PATHS[kind], CATALOG)
+    if kind == "model":
+        matches = model_rows(live, slug)
+        rows = [row for row in matches if row["sourceId"] == source["id"]]
+        # An owned model can move to a different source. Keep the existing conflict for an unowned exact id.
+        if not rows:
+            rows = [row for row in matches if row["entityId"] == wanted or common.recorded(SECTION, kind, row["id"])]
+    else:
+        rows = [row for row in live if row["entityId"] == wanted]
+    found, ours = own(kind, rows, f"The {noun(kind)} '{rows[0]['entityId'] if len(rows) == 1 else wanted}'", name)
     digest = digest_of(body)
     if found is None:
         with common.making(SECTION, kind, LABELS[kind], name, missing=True, source=spec["source"], **extra):
@@ -533,7 +548,7 @@ def seed_model_sources(aim):
                 record(SECTION, "model-source", LABELS["model-source"], name, made["id"], file=file)
             say("model-source", "created", name)
             continue
-        if found["definition"] == definition:
+        if {k: v for k, v in found["definition"].items() if k != "slug"} == definition:   # 4.14.x adds a slug of its own
             if ours.get("file") != file:   # recorded before the record named its file
                 record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
             say("model-source", "up to date", name)
@@ -635,27 +650,29 @@ def llm_proxy(aim, name):
                     "LLM proxy of seed/apim/apis")
 
 
-def model_fits(api, source, model, put):
-    """Stops the seed on a model of a provider that aim/models does not put into the provider's source: `put` is the source
-    it is in, None when the seed makes no such model."""
-    if put is None:
+def model_fits(api, source, model, *, exists, in_source):
+    """Stops the seed on a model the seed does not put into the provider's source."""
+    if not exists:
         raise SeedError(f"The LLM proxy '{api}' uses the model {model}, which aim/models does not make")
-    if put != source:
+    if not in_source:
         raise SeedError(f"The LLM proxy '{api}' takes the model {model} from {source}, and its file in aim/models puts it in "
                         "another source")
 
 
 def catalog_models(aim, sources, entries, api):
     """The catalog model of each model an entry names, by entity id: one of the seed's, in the source of the entry."""
-    rows = {m["entityId"]: m for m in aim.rows(PATHS["model"], CATALOG)}
+    owned = {row["id"] for row in common.owned(common.created(), SECTION, ("model",))}
+    rows = [row for row in aim.rows(PATHS["model"], CATALOG) if row["id"] in owned]
     found = {}
     for entry in entries:
+        name = entry["source"]
+        source_id = sources[name]["id"]
         for model in entry["models"]:
-            row = rows.get(f"model.{model['model']}")
-            mine = row is not None and common.recorded(SECTION, "model", row["id"])
-            put = next((n for n, s in sources.items() if s["id"] == row["sourceId"]), "another source") if mine else None
-            model_fits(api, entry["source"], model["model"], put)
-            found[model["model"]] = row
+            slug = model["model"]
+            matches = model_rows(rows, slug)
+            row = next((row for row in matches if row["sourceId"] == source_id), None)
+            model_fits(api, name, slug, exists=bool(matches), in_source=row is not None)
+            found[slug] = row
     return found
 
 
@@ -674,7 +691,7 @@ def compared(provider, governance):
     """A provider as Gamma gives it back, with what the seed sends of it: a parametersOverride it has none of is left out,
     and the governance only when the file gives one."""
     return {"kind": provider.get("kind"), "catalogSourceId": provider.get("catalogSourceId"),
-            "credentials": provider.get("credentials") or {},
+            "credentials": {k: v for k, v in (provider.get("credentials") or {}).items() if k != "type"},   # 4.14.x adds the auth type
             "models": [{"catalogId": m.get("catalogId"), "aliases": m.get("aliases") or [],
                         **({"parametersOverride": m["parametersOverride"]} if m.get("parametersOverride") is not None else {})}
                        for m in provider.get("models") or []],
@@ -1173,7 +1190,9 @@ def check():
     for spec in specs("llm-proxies", "api", "providers", quiet=True):
         for entry in provider_entries(spec, sources, skipped):
             for model in entry["models"]:
-                model_fits(spec["api"], entry["source"], model["model"], models.get(model["model"]))
+                declared = models.get(model["model"])
+                model_fits(spec["api"], entry["source"], model["model"],
+                           exists=declared is not None, in_source=declared == entry["source"])
 
 
 def seed():
