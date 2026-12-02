@@ -17,7 +17,8 @@ An MCP proxy is set up in three steps, each writing only what differs from its f
 
 A studio is only seeded when a file of seed/aim/studios says so: it needs the tools of the catalog (MCP servers and APIs
 imported before it) and a gateway whose MCP libraries can serve a studio. Its file has one of two shapes, told apart by
-its keys. A file with `plan` and `fga` is created with its plan and has its authorization check switched. Either shape sends
+its keys. A file with `plan` and `fga` is created with its plan and has its authorization check and its `humanApproval`
+switched, the authorization flow first when both are on. Either shape sends
 each API of its tools the key its `upstreamAuth` lists, and gives its protocol versions as the platform takes them
 (versions.RELEASES, mcp-protocol-versions): the list `supportedProtocolVersions`, from either key, or the one value of
 `protocolVersion`. Either shape writes the file's `analytics` (what the gateway records: logs, their payloads, traces) on
@@ -571,27 +572,29 @@ class McpProxies:
         hold = approval_enabled(approval)
         approval_toggled = self.switch_approval(api_id, state, hold)
         window = approval.get("holdWindowMs") if hold else None
-        settings_changed = self.plain_studio_settings(api_id, name, analytics, window)
+        settings_changed = self.plain_studio_settings(api_id, name, analytics, window, enabled and bool(hold))
         if toggled or approval_toggled or recomposed or settings_changed:
             self.g.v2.post(f"/apis/{api_id}/deployments", json=DEPLOYMENT)
         if toggled:
             log(SECTION, f"  ✓ Authorization check {'on' if enabled else 'off'}")
         self.subscribe(api_id, name, subscriptions)
 
-    def plain_studio_settings(self, api_id, studio, analytics, window):
-        """Read after the switches, which can rewrite the API, and save analytics and the approval window together."""
-        if not analytics and window is None:
+    def plain_studio_settings(self, api_id, studio, analytics, window, both):
+        """Read after the switches, which can rewrite the API, and save analytics, the approval window and, when `both`
+        checks are on, the authorization flow before the approval flow, in one update."""
+        if not analytics and window is None and not both:
             return False
         api = self.g.v2.get(f"/apis/{api_id}").json()
         recording = with_analytics(api, analytics)
         approval = window is not None and approval_flow(api, window, studio)
-        if not (recording or approval):
+        ordered = both and authorize_before_approving(api)
+        if not (recording or approval or ordered):
             return False
         self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
         if recording:
             log(SECTION, "  ✓ What the gateway records written")
-        if approval:
-            log(SECTION, "  ✓ Human approval hold window written")
+        if approval or ordered:
+            log(SECTION, "  ✓ Flows written")
         return True
 
     def kept(self, name, path, wanted, body):
