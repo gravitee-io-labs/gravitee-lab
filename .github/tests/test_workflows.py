@@ -476,12 +476,19 @@ class ComposeTest(unittest.TestCase):
         self.assertEqual(pinned.groups(), minimum.groups(), "the release CI installs is the Lab's minimum")
 
     def test_every_job_that_runs_the_lab_ui_tests_installs_that_release(self):
-        testing = {name: body for name, body in jobs(CI.read_text()).items() if "lab-ui/tests/run.py" in body}
+        testing = {name: body for name, body in jobs(CI.read_text()).items()
+                   if "lab-ui/tests/run.py" in body and name != "compose"}
         self.assertEqual(len(testing), 2, "the whole suite and the lane of Python 3.9")
         for name, body in testing.items():
             with self.subTest(job=name):
                 self.assertIn("uses: ./.github/actions/compose", body)
                 self.assertNotRegex(body, r"\n\s+version:", "no other release than the one the action pins")
+
+    def test_the_newest_compose_is_run_as_the_lab_ui_runs_it(self):
+        # make check reads files; a newer release can change what a command of the Lab UI does (Compose 5.8.1 read the
+        # files of a command by project name): the job of the Compose files also runs the Compose tests with the newest
+        body = jobs(CI.read_text())["compose"]
+        self.assertLess(body.index("version: latest"), body.index("lab-ui/tests/run.py tests.docker.test_compose"))
 
 
 if __name__ == "__main__":

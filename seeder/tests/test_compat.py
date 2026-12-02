@@ -76,7 +76,7 @@ class Probes(unittest.TestCase):
 
     def test_an_agent_s_application_is_identity_where_it_comes_with_the_agent_s_identity(self):
         for served, wanted in ((lambda path: True, "served"), (lambda path: False, "absent"),
-                               (lambda path: "/identity" in path and "/application" not in path, "identity")):
+                               (lambda path: "identity" in path and "/application" not in path, "identity")):
             with self.subTest(wanted=wanted):
                 self.assertEqual(compat.agent_application(Platform(served)).measured, wanted)
 

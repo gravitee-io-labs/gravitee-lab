@@ -247,6 +247,8 @@ class World:
         page, content = ident(env, "page", str(self.made)), ident(env, "page-content", str(self.made))
         sample = SAMPLE_ASYNCAPI if body["contentType"] == "ASYNCAPI" else DEFAULT_OVERVIEW
         self.contents[env][content] = {"id": content, "type": body["contentType"], "content": sample}
+        if body["contentType"] == "OPENAPI":
+            self.contents[env][content]["configuration"] = {"viewer": "REDOC"}
         order = body.get("order", len(self.below(env, body["parentId"])))
         item = {"id": page, "type": "PAGE", "title": body["title"], "order": order, "published": False, "visibility": body["visibility"],
                 "parentId": body["parentId"], "portalPageContentId": content}
@@ -294,7 +296,7 @@ class World:
             return 404, {"message": "Portal page content not found"}
         text = call.json["content"]
         if call.json["type"] in ("ASYNCAPI", "OPENAPI"):   # the platform renders no template in an AsyncAPI or OpenAPI text, and checks nothing in it
-            self.contents[env][content] = {"id": content, "type": call.json["type"], "content": text}
+            self.contents[env][content].update(call.json)
             return 200, self.contents[env][content]
         if text.count("${") != text.count("}"):
             return 400, {"httpStatus": 400, "message": 'Invalid template: Syntax error in template "" in line 1:\nUnexpected end of file'}
@@ -341,6 +343,8 @@ class World:
         page = {"id": ident("page", str(self.made)), "name": body["name"], "type": body["type"], "content": body.get("content", ""),
                 "order": 1 + max([p["order"] for p in pages.values()], default=0), "published": False, "visibility": body["visibility"],
                 "homepage": body.get("homepage", False)}
+        if "configuration" in body:
+            page["configuration"] = body["configuration"]
         pages[page["id"]] = page
         return 201, copy.deepcopy(page)
 
@@ -354,6 +358,8 @@ class World:
             return self.refused(body)
         page.update({"type": body["type"], "name": body["name"], "visibility": body["visibility"], "content": body.get("content", ""),
                      "order": body.get("order", 0), "homepage": body.get("homepage", False)})
+        if "configuration" in body:
+            page["configuration"] = body["configuration"]
         return 200, copy.deepcopy(page)
 
     def publish_own(self, call):
@@ -833,6 +839,7 @@ components:
       payload: {type: object, properties: {note: {type: string, description: 'Write $${api.name} as it is'}}}
 """
 DOC_RENDERED = DOC.replace("${ENV_NAME}", "Mallard").replace("${ENV_ID}", "mallard").replace("$${", "${")
+OPENAPI_DOC = "openapi: 3.0.3\ninfo: {title: Batch status, version: '1.0'}\npaths:\n  /batches: {get: {responses: {'200': {description: OK}}}}\n"
 DETAILS = "# $${api.name}\n\n$${api.description}\n\nVersion $${api.version} of an event feed of ${ENV_NAME}.\n"
 DETAILS_RENDERED = "# ${api.name}\n\n${api.description}\n\nVersion ${api.version} of an event feed of Mallard.\n"
 MORE = "hrid: mallard-more\napis:\n  - {apiHrid: mallard-batch-status, location: Guides}\n"
@@ -886,13 +893,47 @@ class Documents(Portals):
                                    "contentType": "ASYNCAPI", "order": 1})
 
     def test_an_openapi_document_gets_an_openapi_page_and_a_swagger_page_of_the_api(self):
-        self.document(text="openapi: 3.0.3\ninfo: {title: Batch status, version: '1.0'}\npaths:\n  /batches: {get: {responses: {'200': {description: OK}}}}\n")
+        self.document(text=OPENAPI_DOC)
         self.run_seed()
         page = self.child(0, "OpenAPI")
         self.assertEqual((page["published"], page["order"]), (True, 1))
         self.assertEqual(self.stored(page)["type"], "OPENAPI")
         self.assertEqual(self.titles(0), ["Overview", "OpenAPI"])
         self.assertEqual(self.own(0)["OpenAPI"]["type"], "SWAGGER")
+        self.assertEqual(self.stored(page)["configuration"], {
+            "viewer": "SWAGGER", "tryIt": True, "tryItAnonymous": False,
+            "entrypointsAsServers": True, "contextPathAsServerPath": True, "tryItURL": "",
+        })
+        self.assertEqual(self.own(0)["OpenAPI"]["configuration"], {
+            "viewer": "Swagger", "tryIt": "true", "tryItAnonymous": "false",
+            "entrypointsAsServers": "true", "entrypointAsBasePath": "true", "tryItURL": "",
+        })
+        self.assertEqual(self.run_seed(), [])
+
+    def test_openapi_viewer_repairs_changed_switches_and_keeps_unrelated_options(self):
+        self.document(text=OPENAPI_DOC)
+        self.seeded()
+        page = self.child(0, "OpenAPI")
+        own = self.own(0)["OpenAPI"]
+        self.stored(page)["configuration"].update({"tryIt": False, "usePkce": True})
+        own["configuration"].update({"tryIt": "false", "usePkce": "true"})
+
+        self.assertEqual(self.run_seed(), [
+            ("PUT", f"{V2}/mallard/portal-page-contents/{page['portalPageContentId']}"),
+            ("PUT", self.address(0, "OpenAPI")),
+        ])
+        menu_config = self.stored(page)["configuration"]
+        api_config = own["configuration"]
+        self.assertEqual((menu_config["tryIt"], menu_config["usePkce"]), (True, True))
+        self.assertEqual((api_config["tryIt"], api_config["usePkce"]), ("true", "true"))
+        self.assertEqual(self.run_seed(), [])
+
+    def test_asyncapi_and_markdown_pages_get_no_openapi_configuration(self):
+        self.document()
+        self.file("portal/api-details.md", DETAILS)
+        self.run_seed()
+        self.assertNotIn("configuration", self.stored(self.child(0, "AsyncAPI")))
+        self.assertTrue(all("configuration" not in p for p in self.own(0).values()))
 
     def test_the_calls_go_overview_then_the_asyncapi_page_made_written_and_published_in_that_order(self):
         self.document()

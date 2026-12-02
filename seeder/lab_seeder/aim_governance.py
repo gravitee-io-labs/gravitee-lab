@@ -11,8 +11,9 @@
 On a platform that serves the rules alone (versions.RELEASES, governance: rules), a rule also names who decides
 (`approvers`: `{user: NAME}`, a user of API Management, with its `source` where two sources have that name, or
 `{group: NAME}`, a group of its environment, whose members decide; seed/apim/users.yaml and seed/apim/groups make
-them) and how long they have (`timeToDecideSeconds`, 30 or more). Its `priority` is 0 when the file gives none (the
-lowest is evaluated first). The file has no `settings` and no compliance.yaml, and a rule no `ttlSeconds`, `onExpiry` or
+them) and how long they have (`timeToDecideSeconds`, 30 or more), and may say how long an approved call has to run
+(`timeToRunSeconds`, which API Management 4.14.x requires at a create: 3600 when the file gives none). Its `priority` is
+0 when the file gives none (the lowest is evaluated first). The file has no `settings` and no compliance.yaml, and a rule no `ttlSeconds`, `onExpiry` or
 `cost`: a seed that gives them stops before any change.
 
 A rule that a control of seed/controls.yaml names (`approval-rule: <name>`) is enabled or disabled as the mode says, on
@@ -59,7 +60,10 @@ LABELS = {"approval-rule": "approval rules", "approval-settings": "approval sett
 EXPIRIES = ("DENY", "ALLOW")
 SETTINGS = ("defaultTtlSeconds", "defaultOnExpiry", "approvalCost")
 # The keys of a rule on each variant of governance, besides name, tool, when, enabled, description and priority
-RULE_KEYS = {"served": ("ttlSeconds", "onExpiry", "cost"), "rules": ("timeToDecideSeconds", "approvers")}
+RULE_KEYS = {"served": ("ttlSeconds", "onExpiry", "cost"),
+             "rules": ("timeToDecideSeconds", "approvers", "timeToRunSeconds")}
+# How long an approved call has to run when a rule of the file does not say: 4.14.x refuses a rule without it
+TIME_TO_RUN_S = 3600
 # The statuses of a control that an attestation has nothing to add to
 MET = {"ATTESTED", "SATISFIED"}
 
@@ -119,6 +123,8 @@ def rule_body(spec, chosen):
         if not (whole(spec.get("timeToDecideSeconds")) and spec["timeToDecideSeconds"] >= 30):
             raise invalid("approvals.yaml", f"the rule '{name}': timeToDecideSeconds is a number of seconds, 30 or "
                                             "more")
+        if "timeToRunSeconds" in spec and not (whole(spec["timeToRunSeconds"]) and spec["timeToRunSeconds"] > 0):
+            raise invalid("approvals.yaml", f"the rule '{name}': timeToRunSeconds is a number of seconds, 1 or more")
     if not isinstance(conditions, list) or not all(
             isinstance(c, dict) and {"path", "operator", "value"} <= set(c) for c in conditions):
         raise invalid("approvals.yaml", f"the rule '{name}': when is a list of {{path, operator, value}}")
@@ -266,13 +272,16 @@ class Governance:
                                 "delete it, the seed leaves it alone")
             if found is None:
                 with making(SECTION, "approval-rule", LABELS["approval-rule"], name, missing=True):
-                    made = self.aim.post("/approval-rules", json=body).json()
+                    sent = {"timeToRunSeconds": TIME_TO_RUN_S, **body} if chosen == "rules" else body
+                    made = self.aim.post("/approval-rules", json=sent).json()
                     record(SECTION, "approval-rule", LABELS["approval-rule"], name, made["id"])
                 log(SECTION, f"✓ Approval rule created: {name}")
                 controls.touched()
             elif differs(found, body):
-                # What a replace of the rules variant needs: the version it is based on, and who manages the rule
-                kept = {key: found[key] for key in ("version", "ruleAccess") if key in found} if chosen == "rules" else {}
+                # What a replace of the rules variant needs: the version it is based on, who manages the rule, and the
+                # time an approved call has to run, which 4.14.0 refuses to be without and the file does not give
+                kept = {key: found[key] for key in ("version", "ruleAccess", "timeToRunSeconds")
+                        if key in found and key not in body} if chosen == "rules" else {}
                 self.aim.put(f"/approval-rules/{found['id']}", json={**body, **kept})
                 log(SECTION, f"✓ Approval rule updated: {name}")
                 controls.touched()
