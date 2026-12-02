@@ -541,6 +541,9 @@ A studio file (`seed/aim/studios/`) says its tools, its plan or its `access`, an
 an optional `alias`. These keys
 serve the lessons:
 
+- `humanApproval: {enabled: true}` switches approval on for either shape of studio when the platform serves it. Use a plan
+  that identifies the calling application for tools governed by approval rules. Give `holdWindowMs` only on a platform that
+  exposes the approval flow (see [Versions of Gravitee](#versions-of-gravitee)).
 - `subscriptions` subscribes applications of `seed/apim/applications` to a published plan of the studio, with the
   custom key a client of the playground holds. A key needs a plan of API keys and `customApiKey` allowed in
   `seed/apim/settings.yaml`. Quote the variable, or a numeric value is read as a number. `plan` may be left out when the
