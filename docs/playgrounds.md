@@ -574,6 +574,16 @@ These keys serve the lessons:
 - `categories` lists the APIM category keys of a studio. Use the same keys as in the API export's `api.categories`.
   For example, use `categories: [litellm]` with a category named `LiteLLM`. Omit the field to keep the studio's categories,
   or give `[]` to clear them. Leave categories that already exist outside the seed out of `seed/apim/categories/`.
+- `flows` lists custom flows of the studio's API, each with a unique `name`, in the APIM flow format (`enabled`,
+  `selectors`, `request`, `response`, `subscribe`, `publish`), without an `id`. Each is written whole, on every run that
+  finds it different: a phase or the selectors it leaves out are empty, so a step removed from the file is removed from
+  the API. A flow keeps its id and its place, and a new one goes last. The record of the studio keeps the digest of each
+  flow the seed wrote, by its name: a flow the file changed since is written again, so that a key it drops (of a step's
+  configuration, a description, the tags) is dropped from the API too, and a flow the file renames or no longer lists (an
+  empty or omitted list included) is removed from the API. A flow the seed did not write is never changed nor removed: the
+  authorization and approval flows, which the studio's `authorization`, `fga` and `humanApproval` settings write and the
+  file may not name, or one a person added in the console; a flow of the file whose name such a flow holds stops the seed.
+  A studio made again starts with no flows of the seed.
 
 - In a file with `access`, `authorization.agentIdentityResolution: true` makes the authorization check put the agent the
   token names in the context (`context.agent`), which authz-pep 3.0.2 leaves out by default. A file with `plan` switches
