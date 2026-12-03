@@ -180,6 +180,12 @@ class Apim:
         self.categories[category["id"]] = category
         return 200, category
 
+    def update_category(self, call):
+        """An update replaces the category with the body, its key derived from the name again."""
+        category_id = call.path.rsplit("/", 1)[1]
+        self.categories[category_id] = {**call.json, "id": category_id, "key": call.json["name"].lower()}
+        return 200, self.categories[category_id]
+
     def delete_category(self, call):
         self.categories.pop(call.path.rsplit("/", 1)[1], None)
         return 204
@@ -191,6 +197,7 @@ class Apim:
             ("POST", V1 + "/settings"): lambda call: self.settings.update(call.json) or 200,
             ("GET", V1 + "/configuration/categories"): lambda call: (200, list(self.categories.values())),
             ("POST", V1 + "/configuration/categories"): self.create_category,
+            ("PUT", re.compile(V1 + "/configuration/categories/[^/]+")): self.update_category,
             ("DELETE", re.compile(V1 + "/configuration/categories/[^/]+")): self.delete_category,
             ("GET", V2 + "/apis"): self.list_apis,
             ("POST", V2 + "/apis/_import/definition"): self.import_api,
@@ -301,6 +308,18 @@ class FirstRun(Playground):
         self.assertLess(removed.index(("DELETE", V2 + "/apis/rest-id")), removed.index(("DELETE", categories + "/" + category["id"])))
         self.assertEqual(set(self.apim.categories), {"other"})
         self.assertEqual(common.created(), [])
+
+    def test_a_description_changed_in_its_file_is_written_over_the_seeds_category(self):
+        self.seed_files({"apim/categories/orchid.yaml": "name: Orchid\ndescription: The Orchid APIs\n"})
+        self.run_seed()
+        category = self.record("Orchid")["id"]
+        self.apim.categories[category].update(hidden=True, order=3)
+        self.seed_files({"apim/categories/orchid.yaml": "name: Orchid\ndescription: Every Orchid API\n"})
+        path = V1 + "/configuration/categories/" + category
+        self.assertEqual(self.run_seed(), [("PUT", path)])
+        self.assertEqual(self.apim.categories[category]["description"], "Every Orchid API")
+        self.assertEqual((self.apim.categories[category]["hidden"], self.apim.categories[category]["order"]), (True, 3))
+        self.assertEqual(self.run_seed(), [])
 
     def test_a_category_owned_by_someone_else_is_left_alone(self):
         self.apim.categories["other"] = {"id": "other", "key": "orchid", "name": "Orchid"}

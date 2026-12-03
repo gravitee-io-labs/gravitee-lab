@@ -299,18 +299,25 @@ class ApiManagement:
             self.gateway, self.deadline = Api(url), time.time() + int(setting("GATEWAY_READY_TIMEOUT", "300"))
 
     def categories(self, specs):
-        """Make the categories of this seed before imports refer to their APIM keys."""
+        """Make the categories of this seed before imports refer to their APIM keys, and write over one of the seed's what
+        its file says when it differs. An update replaces the whole category (CategoryServiceImpl.update), so it sends the
+        row as it was read with the file's keys over it: its `picture_url` keeps its picture; a background, which the list
+        gives as a URL only, is not kept."""
         if not specs:
             return
         path = f"{self.v1}/configuration/categories"
-        existing = {row["name"].casefold(): row["id"] for row in self.api.get(path).json()}
+        existing = {row["name"].casefold(): row for row in self.api.get(path).json()}
         for spec in specs:
             name = spec["name"]
-            category_id = existing.get(name.casefold())
-            if category_id is not None:
-                if not recorded(SECTION, "category", category_id) and not adopted(SECTION, "category", name, category_id):
+            row = existing.get(name.casefold())
+            if row is not None:
+                if not recorded(SECTION, "category", row["id"]) and not adopted(SECTION, "category", name, row["id"]):
                     raise SeedError(f"Category {name}: the name is taken by a category the seed did not create")
-                log(SECTION, f"Category exists: {name}")
+                if contains(row, spec):
+                    log(SECTION, f"Category exists: {name}")
+                else:
+                    self.api.put(f"{path}/{row['id']}", json={**row, **spec}, what=f"Category {name}")
+                    log(SECTION, f"✓ Category updated: {name}")
                 continue
             with making(SECTION, "category", "categories", name, missing=True):
                 added = self.api.post(path, json=spec, what=f"Category {name}").json()

@@ -599,8 +599,7 @@ class McpProxies:
         approval_toggled = self.switch_approval(api_id, state, hold)
         window = approval.get("holdWindowMs") if hold else None
         settings_changed = self.plain_studio_settings(api_id, name, analytics, categories, window, enabled and bool(hold))
-        if toggled or approval_toggled or recomposed or settings_changed:
-            self.g.v2.post(f"/apis/{api_id}/deployments", json=DEPLOYMENT)
+        self.deploy(api_id, toggled or approval_toggled or recomposed or settings_changed)
         if toggled:
             log(SECTION, f"  ✓ Authorization check {'on' if enabled else 'off'}")
         self.subscribe(api_id, name, subscriptions)
@@ -628,7 +627,7 @@ class McpProxies:
         approval = window is not None and approval_flow(api, window, studio)
         ordered = both and authorize_before_approving(api)
         if not (recording or categorized or approval or ordered):
-            return categories is not None and api.get("deploymentState") == "NEED_REDEPLOY"
+            return False
         self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
         if recording:
             log(SECTION, "  ✓ What the gateway records written")
@@ -851,7 +850,7 @@ class McpProxies:
             self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
             log(SECTION, "  ✓ Flows written")
             changed = True
-        return changed or (categories is not None and api.get("deploymentState") == "NEED_REDEPLOY")
+        return changed
 
     def switch_approval(self, api_id, state, enabled):
         if enabled is None or self.approval_of(api_id, state) == enabled:

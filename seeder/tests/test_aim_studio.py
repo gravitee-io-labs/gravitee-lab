@@ -883,6 +883,14 @@ class OldShape(Studios):
         self.assertEqual(call.json["protocolVersion"], "2025-11-25")
         self.assertNotIn("supportedProtocolVersions", call.json)
 
+    def test_one_deployment_when_the_api_says_it_waits_for_one(self):
+        self.seed()
+        self.the_api()["deploymentState"] = "NEED_REDEPLOY"
+        self.again()
+        self.assertEqual(self.changes(), [("POST", "/apis/studio-1/deployments")])
+        self.again()
+        self.assertEqual(self.changes(), [])
+
     def test_one_replaced_whose_answer_was_lost_is_the_seeds_at_the_next_run(self):
         self.seed()
         self.file(OLD_STUDIO.replace("tool: getCustomer", "tool: searchCustomers"))
