@@ -92,6 +92,7 @@ ENVIRONMENT = re.compile(r"[a-z0-9-]+")
 # What the platform answers when it is asked to register a user of a source it holds no provider for: a memory user is no such
 # user, the platform knows it from its configuration
 NO_PROVIDER = "identityProvider.notFound"
+GRAVITEE = "gravitee"   # the source of the platform's own users, which it registers without an identity provider
 # What a group file may say under `defaults`, and the field of the group entity of the Console API each is written to
 DEFAULTS = {"roles": "roles", "lockApiRole": "lock_api_role", "lockApplicationRole": "lock_application_role",
             "maxInvitation": "max_invitation", "systemInvitation": "system_invitation", "emailInvitation": "email_invitation",
@@ -136,18 +137,69 @@ def user_of(value):
     return None
 
 
-def user_id(api, name, source=None):
+def user_id(api, name, source=None, path="/users", folder="the seed", made=()):
     """The id of the user of API Management a seed file names (`{user: NAME}`, with its `source` where two have that
-    name). `api` is the organization's Management API."""
-    found = [user for user in users_named(api, name) if source in (None, user.get("source"))]
-    if not found:
-        raise SeedError(f"The user '{name}' is not known to API Management: it signs in once first, or "
-                        "seed/apim/users.yaml makes it")
-    if len(found) > 1:
-        sources = ", ".join(sorted(user["source"] for user in found))
-        raise SeedError(f"The user '{name}' is in more than one source ({sources}): write it "
+    name). `api` is the organization's Management API, or the Management API with the `path` of the organization's users.
+    `folder` is where a group would make a user the platform does not have, as the message says it. `made` holds the sources
+    in which the seed makes a user of that name later in this run: one the platform does not have yet is None, and these
+    sources count with those the platform has, so that a name the run would make ambiguous stops it now."""
+    found = [user for user in users_named(api, name, path) if source in (None, user.get("source"))]
+    sources = sorted({user["source"] for user in found} | set(made))
+    if len(sources) > 1:
+        raise SeedError(f"The user '{name}' is in more than one source ({', '.join(sources)}): write it "
                         f"{{user: {name}, source: ...}}")
+    if not found and made:
+        return None
+    if not found:
+        raise SeedError(f"The user '{name}' is not known to API Management: it signs in once first, or a group of {folder} "
+                        "makes it")
     return found[0]["id"]
+
+
+def owner_named(value, where):
+    """(name, source) of the primary owner a seed file names, `{user: NAME}` with its `source` where two have that name, as
+    an agent's sponsor is named."""
+    found = user_of(value)
+    if found is None:
+        raise SeedError(f"{where}: its primaryOwner is {{user: NAME}} or {{user: NAME, source: SOURCE}}")
+    return found
+
+
+def export_owner(definition, where):
+    """(name, source) of the primary owner an API export names for the seed, `api.primaryOwner: {user: NAME}`, as
+    `api.groups` holds the hrids of an environment's groups; None for none. The primaryOwner that an export of the platform
+    carries, an `id` of a user of the platform it came from and no `user`, is left to the import, which makes that user the
+    owner, or the seed's login where no user has that id (ImportDefinitionCreateDomainService.create)."""
+    api = definition.get("api") if isinstance(definition, dict) else None
+    owner = api.get("primaryOwner") if isinstance(api, dict) else None
+    if owner is None or isinstance(owner, dict) and "id" in owner and "user" not in owner:
+        return None
+    return owner_named(owner, where)
+
+
+def require_organization_admin(api, path, what):
+    """Stops the seed, before its first write, when a file names a primary owner and the seed's login is no administrator of
+    the organization (`path`: the current user of the organization's Management API, whose roles say it). A transfer gives
+    the previous owner, the login, the API's default role, which reads the API only (MembershipServiceImpl.transferOwnership),
+    and only an administrator of the organization keeps every permission on every API (PermissionServiceImpl.hasPermission):
+    another login could no longer update or delete what it gave away."""
+    roles = api.get(path).json().get("roles") or []
+    if not any(role.get("scope") == "ORGANIZATION" and role.get("name") == "ADMIN" for role in roles):
+        raise SeedError(f"{what} names a primary owner, and the seed's login is no administrator of the organization: after the "
+                        "transfer it could no longer update or delete the API. Fix: seed as an administrator of the organization, "
+                        "or leave primaryOwner out")
+
+
+def transfer_ownership(api, path, owner, what, section):
+    """Makes `owner` (a user id; None for none) the primary owner of the API at `path` (a v2 path), when it is not. The
+    import that updates an API leaves its owner as it is (UpdateApiDefinitionFromImportUseCase), and a studio's API is
+    made by Gamma, so the owner is looked at after every write, and on a run that writes nothing. The platform ends a
+    transfer to the owner it has (MembershipServiceImpl.transferOwnership), so one sent again after a lost answer changes
+    nothing."""
+    if owner is None or (api.get(path, what=what).json().get("primaryOwner") or {}).get("id") == owner:
+        return
+    api.post(f"{path}/_transfer-ownership", json={"userId": owner, "userType": "USER"}, what=what, idempotent=True)
+    log(section, f"✓ Primary owner of {what} written")
 
 
 def merge(base, extra):
@@ -322,6 +374,7 @@ class ApiManagement:
         self.automation.session = self.api.session   # one login for every address
         self.groups_by_hrid = {}   # hrid -> {"id", "name"} of the groups of this environment, as groups() finds or makes them
         self.waiting = {}   # (source, sourceId) -> the entry of users.yaml of a user the platform has no row for yet
+        self.owners = {}   # (name, source) of a primary owner an API export names -> its id, as find_owners() finds it
 
     def at(self, env):
         """The same platform seen from another environment: it shares the login, the gateway and the deadline, so that
@@ -633,7 +686,43 @@ class ApiManagement:
         address = self.address(api)
         return next((a for a in self.all_apis() if address and self.address(a) == address), None)
 
+    def find_owners(self, apis, people):
+        """The id of the primary owner each API export of this environment names (`apis`: [(definition, file name)]), by
+        (name, source), looked up before the seed changes anything, so that a user the platform does not know stops it before
+        its first write. One that the files of this environment make (`people`: its users and groups) and that the platform
+        does not have yet is None: it is looked up again at its import, after the users and the groups of the environment are
+        written. A group gets a user of any source its row (`enroll`); users.yaml registers one of the source `gravitee`, for
+        which the platform asks no identity provider, and a memory user has none (UserServiceImpl). A user that another
+        environment makes is not waited for, because the environments are written at the same time. Whether any export names
+        an owner is what it returns."""
+        made = {(member.get("sourceId"), member.get("source")) for spec in people["groups"] for member in spec.get("members") or []}
+        made |= {(spec.get("sourceId"), GRAVITEE) for spec in people["users"] if spec.get("source") == GRAVITEE}
+        for definition, file_name in apis:
+            wanted = export_owner(definition, file_name)
+            if wanted is not None and wanted not in self.owners:
+                name, source = wanted
+                sources = {each for user, each in made if user == name and source in (None, each)}
+                self.owners[wanted] = user_id(self.api, name, source, f"{self.org_v1}/users", self.folder(), sources)
+        return bool(self.owners)
+
+    def folder(self):
+        """The folder of seed/ that holds the files of this environment."""
+        return "seed/apim" if self.own else f"seed/{ENVIRONMENTS}/{self.env}"
+
+    def without_owner(self, definition, file_name):
+        """(the export as it is imported and digested, the id of the primary owner it names, or None). The owner the seed
+        reads is left out of both: a file that changes its owner alone imports nothing again, and the owner is transferred
+        instead. Its id is the one find_owners() found, or for one the environment makes, the one it has once the users and
+        the groups of the environment are written."""
+        wanted = export_owner(definition, file_name)
+        if wanted is None:
+            return definition, None
+        api = {key: value for key, value in definition["api"].items() if key != "primaryOwner"}
+        return {**definition, "api": api}, self.owners.get(wanted) or user_id(
+            self.api, *wanted, path=f"{self.org_v1}/users", folder=self.folder())
+
     def import_api(self, definition, file_name):
+        definition, owner = self.without_owner(definition, file_name)
         api = definition.get("api", {})
         plain = api.get("name", file_name)
         name, digest = self.scoped(plain), digest_of(definition)   # the file's: the mode is not part of it
@@ -660,12 +749,14 @@ class ApiManagement:
                 log(SECTION, f"✓ API up to date: {name}")
             else:
                 self.start(live["id"])   # the definition has not changed, but the API does not run: no new import
+            transfer_ownership(self.api, f"{self.v2}/apis/{live['id']}", owner, f"API {name}", SECTION)
             return
         else:
             api_id = self.update(live, imported, name, digest)   # someone edited it beyond what a control puts back
             self.said(name, found)
         self.restrict(api_id, groups, name)
         self.start(api_id)
+        transfer_ownership(self.api, f"{self.v2}/apis/{api_id}", owner, f"API {name}", SECTION)
 
     def groups_of(self, hrids):
         """The live ids of the groups an API or an application of an environment names by hrid, in the order it names them.
@@ -1094,6 +1185,7 @@ def check_environment(where, wanted):
     hrids = check_people(where, wanted)
     names = set()
     for definition, file_name in wanted["apis"]:
+        export_owner(definition, f"{where}/apis/{file_name}")
         api = definition.get("api") or {}
         name = api.get("name", file_name)
         if name in names:
@@ -1215,6 +1307,9 @@ def seed():
     scopes = [apim.at(wanted["id"]) for wanted in environments]
     for scope in scopes:
         scope.require_environment()   # all of them, before anything is changed in any
+    owners = [apim.find_owners(loaded, people)] + [scope.find_owners(wanted["apis"], wanted) for scope, wanted in zip(scopes, environments)]
+    if any(owners):
+        require_organization_admin(apim.api, f"{apim.org_v1}/user", "API Management: an API export")
     # What the gateway is waited for, in this order: the platform's own APIs, then those of each environment, whose names say it
     definitions = [definition for definition, _ in loaded] + [
         {**definition, "api": {**definition.get("api", {}), "name": scope.scoped(definition.get("api", {}).get("name", file_name))}}
@@ -1280,3 +1375,12 @@ def remove(records):
                 delete(x)
         else:
             parallel(delete, batch)
+
+
+def check():
+    """The files of seed/apim/apis and of each environment, before any module changes anything: a primary owner the seed
+    cannot read stops it there."""
+    for path in files("apim", "apis", suffixes=(".json",)):
+        export_owner(load(path), f"seed/apim/apis/{path.name}")
+    for folder in folders(ENVIRONMENTS):
+        read_environment(folder)

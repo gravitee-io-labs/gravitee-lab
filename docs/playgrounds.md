@@ -475,7 +475,7 @@ except API exports and shared policy groups, which are `.json`.
 | `seed/apim/categories/*.yaml` | APIM categories in the platform's own environment, one `name` and optional `description` per file. APIM derives the key from the name. Created before API imports, written again when the file of one the seed created says something else, and removed after their APIs | APIM Management API |
 | `seed/apim/shared-policy-groups/*.json`, `seed/environments/<id>/shared-policy-groups/*.json` | Shared policy groups, one per file: the body of their create (`crossId`, `name`, `apiType`, `phase`, and `description`, `prerequisiteMessage`, `steps`). Created and deployed before the APIs of their environment, updated and deployed again when one the seed created no longer holds what its file says (the file changed, or someone edited the group in the console), with a field the file leaves out sent empty, and removed after their APIs | APIM v2 Management API |
 | `seed/apim/settings.yaml`, `applications/*.yaml`, `subscriptions/*.yaml` | Environment settings, applications, subscriptions | APIM Management API |
-| `seed/apim/users.yaml`, `groups/*.yaml` | The users and groups of the platform's own environment, written as those of an environment of its own: a memory user gets its row before its first sign-in, so that other seed files can name it, such as an agent's `sponsor` or the `approvers` of an approval rule, a user or a group. An API of `seed/apim/` names its groups by name, as an import reads them; an application of `seed/apim/` names none, and the seed refuses one that does. A memory user needs its username and a bcrypt hash of its password in the Management API's configuration, as [those of an environment](#environments-of-its-own) do, so a playground that has these files runs on *This machine* only | APIM Management API, Automation API |
+| `seed/apim/users.yaml`, `groups/*.yaml` | The users and groups of the platform's own environment, written as those of an environment of its own: a memory user gets its row before its first sign-in, so that other seed files can name it, such as an agent's `sponsor`, the `approvers` of an approval rule, a user or a group, or the primary owner of an API or a studio. An API of `seed/apim/` names its groups by name, as an import reads them; an application of `seed/apim/` names none, and the seed refuses one that does. A memory user needs its username and a bcrypt hash of its password in the Management API's configuration, as [those of an environment](#environments-of-its-own) do, so a playground that has these files runs on *This machine* only | APIM Management API, Automation API |
 | `seed/environments/<id>/environment.yaml` | The id, name and description of an environment of its own | Nothing: the seed [never creates it](#environments-of-its-own) |
 | `seed/environments/<id>/settings.yaml`, `apis/*.json`, `applications/*.yaml`, `subscriptions/*.yaml` | As `seed/apim/`, for that environment | APIM Management API |
 | `seed/environments/<id>/users.yaml`, `groups/*.yaml` | The users that groups name, and groups with their members | APIM Management API, Automation API |
@@ -497,6 +497,47 @@ folder in another phase. A step may also name a group the platform makes in its 
 (`ai-rate-limit-and-request-token-limit`, `ai-prompt-templating-example`, `ai-redirect-to-huggingface`): no file has it, and
 the seed leaves it to the platform. The platform cannot change the `apiType` or the `phase` of a group, so the seed refuses a
 file that changes either before it writes any shared policy group of that environment: give the group a new `crossId`.
+
+An API export or a studio file may name the primary owner of its API: a user, named as an agent's `sponsor` is,
+`{user: NAME}`, with its `source` where two sources have a user of that name. In an API export it is `api.primaryOwner`, the
+field where the platform's export carries the owner, as `api.groups` of an environment holds hrids where the platform has
+ids. In a studio file (`seed/aim/studios/`, either shape) it is `primaryOwner`:
+
+```json
+"api": {
+  "name": "Payments",
+  "primaryOwner": {"user": "payments.lead"},
+```
+
+```yaml
+primaryOwner: {user: payments.lead, source: memory}
+```
+
+The user is one of the organization, not archived: one that has signed in once, or one that the files of the API's own
+environment make (`seed/apim/` for an API of `seed/apim/apis/`): a group that names it, whatever its source, or `users.yaml`
+for a user of the source `gravitee`, which the platform registers without an identity provider. A memory user has no provider
+to be registered with, so `users.yaml` alone makes none: it gets its row from a group that names it (see [Environments of its
+own](#environments-of-its-own)). The studios are written after API Management, so a studio's owner may come from the files of
+any environment. The seed never creates a user for an owner alone. Every owner is looked up before the seed changes anything
+in API Management, and the owners of the studios before the first MCP proxy or studio is written, so a user the platform does
+not know stops the seed before its first write there, with the folder whose group would make it. The one exception is a user
+the platform does not have yet that the files of the API's own environment make: it is looked up again when the API is
+imported, after the users and the groups of that environment are written. A name with no `source` that the platform has in one
+source and those files make in another stops the seed before its first write, as a name the platform has in two sources does.
+A user that only another environment makes is not waited for, because the environments are written at the same time.
+
+The owner is not part of what the seed imports, nor of the digest of the file: a file that changes its owner alone imports
+nothing again and replaces no API or studio. After a create, an update or a replacement, and on a run that finds the API up
+to date, the seed transfers the API to that user when it has another owner (`_transfer-ownership`). The transfer leaves the
+seed's login with the API's default role, which only reads the API, so the seed keeps updating and deleting it only as an
+administrator of the organization: a file that names an owner stops the seed before its first write in that module when its
+login is not one (the `roles` of `GET /organizations/{org}/user`). The local `admin` is one (`roles:
+ORGANIZATION:ADMIN,ENVIRONMENT:ADMIN` in the Management API's `gravitee.yml`), and so is the user of the Cloud Token of type
+Automation that a [Gravitee Cloud deploy](#deploying-to-gravitee-cloud) seeds with. A file that no longer names an owner
+transfers nothing: an API updated in place keeps the owner it has, and one the seed replaces (an LLM, A2A or MCP proxy, or a
+studio whose file changed) gets the owner its create gives it, the seed's login. A removal transfers nothing back, and
+`created.json` records no owner. The `primaryOwner` of an export of the platform, an `id` of a user of the platform it came
+from and no `user`, is the import's: a new API gets that user as its owner, or the seed's login where no user has that id.
 
 A model source file (`seed/aim/model-sources/`) is what the console's AI Models > Add models makes: where a provider serves
 its models. A models file whose `source` is the name of a model source goes into it, and any other into the manual source.
@@ -571,6 +612,7 @@ These keys serve the lessons:
 - `analytics` says what the gateway records of the calls: `logging` (`mode`, `phase`, `content`), `tracing` and
   `otelLogs`, as the API keeps them. It is written over what the platform made, on every run. An MCP proxy file takes the
   same key.
+- `primaryOwner` names the primary owner of the studio's API, a user, as an API export names it ([Files](#files)).
 - `categories` lists the APIM category keys of a studio. Use the same keys as in the API export's `api.categories`.
   For example, use `categories: [litellm]` with a category named `LiteLLM`. Omit the field to keep the studio's categories,
   or give `[]` to clear them. Leave categories that already exist outside the seed out of `seed/apim/categories/`.
@@ -1230,6 +1272,19 @@ in `.env`, then run `make all`.
 - LLM, A2A and MCP proxy APIs cannot be updated from a definition (`Unsupported API type`), so they are replaced. Any other
   API is updated, and a refusal of its update stops the seed: it is never replaced for that.
 - A deployment answers 202.
+- The import of a new API (`POST /apis/_import/definition`) makes the user whose id is `api.primaryOwner.id` the API's
+  primary owner, or the caller where no user has that id, in the primary owner modes `HYBRID` (the default,
+  `Key.API_PRIMARY_OWNER_MODE`) and `USER` (`ImportDefinitionCreateDomainService`, `ApiPrimaryOwnerFactory`); the import
+  that updates an API leaves its owner (`UpdateApiDefinitionFromImportUseCase`). It ignores a key of the export it does not
+  know. `POST /apis/{id}/_transfer-ownership` with `userId` and `userType: USER` does nothing when that user is the owner
+  already, and gives the previous owner the API's default role (`MembershipServiceImpl.transferOwnership`), `USER`, which
+  reads the API and cannot update or delete it (`DefaultRoleEntityDefinition`). An administrator of the organization (the
+  authority `ORGANIZATION:ADMIN`, from its role `ADMIN` of the organization) has every permission on every API, whatever its
+  role on it (`PermissionServiceImpl.hasPermission`), and `GET /organizations/{org}/user` lists that role in its `roles`
+  (`CurrentUserResource`, `UserServiceImpl.findByIdWithRoles`). A user of a source other than `gravitee` is registered
+  (`POST .../users`) only through an identity provider of the platform, which a memory user is not (`UserServiceImpl`). The
+  user of a Cloud Token of the scope `AUTOMATION` (or `GKO`) gets the role `ADMIN` of the organization
+  (`TargetTokenCommandHandler`).
 - An LLM proxy refuses an import over itself but takes the update of its entity: `PUT /apis/{id}` with the API as `GET`
   gives it, then a deployment. That is how a control's steps are switched without replacing the API. A step has
   `enabled`, and the gateway skips a disabled one. The Automation API (MCP proxies) takes `enabled` on a step too,

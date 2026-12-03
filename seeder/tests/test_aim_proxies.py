@@ -5,6 +5,7 @@ import copy
 import itertools
 import json
 import re
+from unittest import mock
 
 import requests
 import yaml
@@ -13,6 +14,8 @@ from lab_seeder import aim_proxies
 from lab_seeder import common
 from lab_seeder import versions
 from lab_seeder.testkit import PLAYGROUNDS, Seed
+
+from . import test_aim_studio as studio_test
 
 AIM = "/gamma/organizations/DEFAULT/environments/DEFAULT/modules/aim"
 AUTOMATION = "/automation/organizations/DEFAULT/environments/DEFAULT/aim/mcp-proxies"
@@ -28,6 +31,7 @@ TOKEN_URL = "http://am-gateway:8092/acme-bakery/oauth/token"
 TOOLS = ["list_accounts", "get_balance", "list_transactions", "transfer_funds", "freeze_card", "get_exchange_rate",
          "simulate_loan", "find_branches"]
 HRID = "acme-bakery-mcp-proxy"
+ME = "/management/organizations/DEFAULT/user"   # the seed's login, with its roles
 
 
 def ids(call):
@@ -1045,3 +1049,141 @@ class ProxySubscriptions(Proxies):
         api_id = f"api-{HRID}"
         self.assertEqual(self.platform.changes(), [("POST", V2 + f"/apis/{api_id}/subscriptions/sub-1/_close"),
                                                    ("DELETE", f"{AUTOMATION}/{HRID}")])
+
+
+class StudioOwnerCases:
+    """The primary owner a studio file names, `{user: NAME}` as an agent's sponsor: what depends on the shape of the studio,
+    the API it makes and the one it makes again, in both shapes."""
+    OWNER = {"user": "api1"}
+    USERS = "/management/organizations/DEFAULT/users"
+
+    def owner_routes(self):
+        def transfer(call):
+            self.world.apis[ids(call)[0]]["primaryOwner"] = {"id": call.json["userId"]}
+            return 204
+        self.answer({("GET", ME): (200, {"id": "seeder", "roles": [{"scope": "ORGANIZATION", "name": "ADMIN"}]}),
+                     ("GET", self.USERS): lambda call: (200, {"data": [
+            {"id": "archived", "source": "memory", "sourceId": "api1", "status": "ARCHIVED"},
+            {"id": "owner-" + call.params["q"], "source": "memory", "sourceId": call.params["q"]}]}),
+                     ("POST", re.compile(V2 + "/apis/[^/]+/_transfer-ownership")): transfer})
+
+    def owner_file(self, owner=OWNER, text=None):
+        self.seed_files({self.owner_path: (self.owner_text if text is None else text) + "\nprimaryOwner: " + json.dumps(owner) + "\n"})
+
+    def transfers(self):
+        return [c for c in self.platform.calls if c.path.endswith("/_transfer-ownership")]
+
+    def test_a_created_studio_transfers_once_without_sending_or_recording_the_instruction(self):
+        self.owner_file()
+        self.seed()
+        [call] = self.transfers()
+        [api_id] = self.world.studios
+        self.assertEqual((call.path, call.json), (V2 + f"/apis/{api_id}/_transfer-ownership",
+                                                {"userId": "owner-api1", "userType": "USER"}))
+        [created] = self.platform.sent("POST", AIM + "/mcp-studios")
+        self.assertNotIn("primaryOwner", created.json)
+        self.assertNotIn("primaryOwner", next(x for x in common.created() if x["kind"] == "studio"))
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.transfers(), [])
+        self.assertEqual(self.platform.changes(), [])
+        aim_proxies.remove(common.created())
+        self.assertEqual(self.transfers(), [])
+
+    def test_a_replaced_studio_transfers_the_new_api_id(self):
+        self.owner_file()
+        self.seed()
+        [old_id] = self.world.studios
+        self.owner_file(text=self.owner_text.replace("description: ", "description: Changed ", 1))
+        self.platform.calls.clear()
+        self.seed()
+        [new_id] = self.world.studios
+        self.assertNotEqual(old_id, new_id)
+        self.assertEqual([c.path for c in self.transfers()], [V2 + f"/apis/{new_id}/_transfer-ownership"])
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.transfers(), [])
+
+
+class PlainStudioOwners(StudioOwnerCases, WithStudio):
+    """The shape of studio aside, what the owner of a studio does: tested on the plain shape."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner_path, self.owner_text = "aim/studios/acme-bakery-toolkit.yaml", STUDIO
+        self.owner_routes()
+
+    def test_a_changed_owner_transfers_without_replacing_the_studio_or_changing_its_digest(self):
+        self.owner_file()
+        self.seed()
+        [api_id] = self.world.studios
+        digest = next(x["digest"] for x in common.created() if x["kind"] == "studio")
+        self.owner_file({"user": "api2", "source": "memory"})
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.platform.changes(), [("POST", V2 + f"/apis/{api_id}/_transfer-ownership")])
+        self.assertEqual(next(x["digest"] for x in common.created() if x["kind"] == "studio"), digest)
+        self.seed_files({self.owner_path: self.owner_text})
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.platform.changes(), [])
+        self.assertEqual(self.world.apis[api_id]["primaryOwner"]["id"], "owner-api2")
+
+    def test_an_omitted_owner_does_no_lookup_or_transfer(self):
+        self.seed()
+        self.assertEqual(self.transfers(), [])
+        self.assertEqual(self.platform.sent("GET", self.USERS), [])
+
+    def test_a_missing_owner_stops_before_the_first_change_of_the_module(self):
+        """Looked up before the MCP proxy, which comes first, is written, and before an existing studio is replaced."""
+        for existing in (False, True):
+            with self.subTest(existing=existing):
+                if existing:
+                    self.seed_files({self.owner_path: self.owner_text})
+                    self.seed()
+                    self.owner_file(text=self.owner_text.replace("description: ", "description: Changed ", 1))
+                else:
+                    self.owner_file()
+                before = dict(self.world.studios)
+                self.platform.add({("GET", self.USERS): (200, {"data": []})})
+                self.platform.calls.clear()
+                with self.assertRaisesRegex(common.SeedError, "The user 'api1' is not known to API Management: it signs in once "
+                                            "first, or a group of the seed makes it"):
+                    self.seed()
+                self.assertEqual(self.platform.changes(), [])
+                self.assertEqual(self.world.studios, before)
+
+    def test_a_login_that_is_no_administrator_of_the_organization_is_refused_before_the_first_change_of_the_module(self):
+        """A transfer leaves the login the API's default role, which reads the API only: only an administrator of the
+        organization would still update and delete the studio's API."""
+        self.platform.add({("GET", ME): (200, {"id": "seeder", "roles": [{"scope": "ENVIRONMENT", "name": "ADMIN"}]})})
+        self.owner_file()
+        with self.assertRaisesRegex(common.SeedError, r"^MCP studios: a studio file names a primary owner, and the seed's login "
+                                                      r"is no administrator of the organization"):
+            self.seed()
+        self.assertEqual(self.platform.changes(), [])
+
+    def test_an_owner_that_names_no_user_is_refused_before_any_change(self):
+        """As a sponsor: {user: NAME} with its source where two sources have that name, and nothing else."""
+        for owner in (None, {}, "api1", {"user": ""}, {"user": 1}, {"source": "memory", "sourceId": "api1"},
+                      {"user": "api1", "id": "machine-id"}, {"user": "api1", "source": None}):
+            with self.subTest(owner=owner):
+                self.owner_file(owner)
+                with self.assertRaisesRegex(common.SeedError, r"its primaryOwner is \{user: NAME\} or \{user: NAME, source: SOURCE\}"):
+                    aim_proxies.check()
+                self.assertEqual(self.platform.calls, [])
+
+    def test_the_seed_reads_each_studio_file_once(self):
+        """seed.py has run check() before: the seed checks no file again."""
+        self.owner_file()
+        with mock.patch.object(aim_proxies, "load", wraps=common.load) as load:
+            self.seed()
+        read = [str(call.args[0]) for call in load.call_args_list]
+        self.assertEqual(read.count(str(common.SEED_DIR / self.owner_path)), 1)
+
+
+class AgentsStudioOwners(StudioOwnerCases, studio_test.Studios):
+    def setUp(self):
+        super().setUp()
+        self.owner_path, self.owner_text = "aim/studios/customer-desk.yaml", studio_test.STUDIO
+        self.owner_routes()

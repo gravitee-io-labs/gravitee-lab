@@ -1011,7 +1011,6 @@ class StudioShapes(Made):
         self.assertEqual(aim_proxies.read_subscriptions({"subscriptions": None}, "Desk"), [])
         self.assertEqual(self.studio(STUDIO + "subscriptions:\n"), [])
 
-
     def test_upstream_auth_that_yaml_reads_as_a_number_a_boolean_or_a_date_asks_for_text(self):
         for value, read in (("123", "int"), ("1.5", "float"), ("true", "bool"), ("2026-01-01", "date")):
             with self.subTest(value=value):
@@ -1065,3 +1064,48 @@ class SharedPolicyGroupFiles(Made):
                         files[f"seed/{scope}/environment.yaml"] = "id: newt\nname: Newt\n"
                     problems = seedlint.problems(self.playground(files, name=f"platform-group-{scope.replace('/', '-')}-{case}"))
                     self.assertEqual([p.message for p in problems], said)
+
+
+class PrimaryOwners(Made):
+    """The primary owner a studio file or an API export names, read as the seed reads it."""
+
+    def test_owner_references_are_checked_in_both_studio_shapes_and_api_locations(self):
+        good = ({"user": "api1"}, {"user": "api1", "source": "memory"})
+        case = 0
+        for value in (*good, {}, {"user": ""}, {"user": 1}, {"source": "memory", "sourceId": "api1"}, {"user": "api1", "id": "x"}):
+            for path, text in (
+                    ("seed/aim/studios/desk.yaml", STUDIO + "\nprimaryOwner: " + json.dumps(value)),
+                    ("seed/aim/studios/desk.yaml", AGENTS_STUDIO + "\nprimaryOwner: " + json.dumps(value)),
+                    ("seed/apim/apis/open.json", json.dumps({"api": {"name": "Open", "primaryOwner": value}})),
+                    ("seed/environments/newt/apis/open.json", json.dumps({"api": {"name": "Open", "primaryOwner": value}}))):
+                with self.subTest(path=path, owner=value):
+                    case += 1
+                    folder = self.playground({**GOOD, path: text,
+                                              "seed/environments/newt/environment.yaml": "id: newt\nname: Newt\n"}, name=f"owner-{case}")
+                    problems = seedlint.problems(folder)
+                    if value in good:
+                        self.assertEqual(problems, [])
+                    else:
+                        [problem] = problems
+                        self.assertIn("its primaryOwner is {user: NAME} or {user: NAME, source: SOURCE}", problem.message)
+                        self.assertTrue(problem.path.endswith(path))
+
+    def test_the_primary_owner_of_an_export_of_the_platform_is_no_problem(self):
+        exported = {"id": "exported", "email": "owner@example.test", "displayName": "Owner", "type": "USER"}
+        for value in (exported, None):
+            with self.subTest(owner=value):
+                document = {"api": {"name": "Open", "primaryOwner": value}}
+                self.assertEqual(seedlint.problems(self.playground({**GOOD, "seed/apim/apis/open.json": json.dumps(document)})), [])
+
+    def test_an_export_whose_api_is_no_object_is_a_finding_not_a_crash(self):
+        """export_owner reads no owner of it; what the environment check makes of it is the finding."""
+        case = 0
+        for api in ("Payments", ["x"], 5):
+            for path in ("seed/apim/apis/open.json", "seed/environments/newt/apis/open.json"):
+                with self.subTest(api=api, path=path):
+                    case += 1
+                    folder = self.playground({**GOOD, path: json.dumps({"api": api}),
+                                              "seed/environments/newt/environment.yaml": "id: newt\nname: Newt\n"}, name=f"shape-{case}")
+                    [problem] = seedlint.problems(folder)
+                    self.assertEqual(problem.check, "environment")
+                    self.assertIn("cannot be checked: AttributeError", problem.message)

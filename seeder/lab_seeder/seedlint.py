@@ -473,18 +473,27 @@ def _own_findings(folder, variables, found=None):
         if name in names:
             says(path, f"two categories are named {_brief(category['name'])}")
         names.add(name)
-    _policy_groups(None, rendered, says, specs)
+    definitions = [(rendered(path, None), path) for path in specs("apis", suffixes=(".json",))]
+    for definition, path in definitions:
+        _owner(definition, path, says)
+    _policy_groups(None, rendered, says, specs, definitions)
     return found
 
 
-def _policy_groups(given, rendered, says, specs, definitions=None):
+def _policy_groups(given, rendered, says, specs, definitions):
     """The shared-policy-groups/ of a folder, checked as the seed checks them (apim.policy_group_problems) against its API
-    exports (`definitions`, [(definition, path)], read here when the caller has not read them)."""
+    exports (`definitions`, [(definition, path)])."""
     groups = [(rendered(path, given), path) for path in specs("shared-policy-groups", suffixes=(".json",))]
-    if definitions is None:
-        definitions = [(rendered(path, given), path) for path in specs("apis", suffixes=(".json",))]
     for path, text in apim.policy_group_problems(groups, definitions):
         says(path, text)
+
+
+def _owner(definition, path, says):
+    """The primary owner an API export names, read as the seed reads it (apim.export_owner)."""
+    try:
+        apim.export_owner(definition, "API export")
+    except common.SeedError as e:
+        says(path, str(e))
 
 
 def _environment_findings(folder, variables, found=None):
@@ -512,6 +521,7 @@ def _environment_findings(folder, variables, found=None):
     for path in specs("apis", suffixes=(".json",)):
         definition = rendered(path, given)
         definitions.append((definition, path))
+        _owner(definition, path, says)
         api = definition.get("api") or {}
         apis[api.get("name")] = {plan.get("name"): plan for plan in definition.get("plans") or []}
         if api.get("crossId"):
@@ -596,16 +606,21 @@ def _mapping(value):
 
 def studio_problems(spec):
     """What the seed or the platform refuses of a studio's file (seed/aim/studios), read as the seed reads it: its protocol
-    versions (aim_proxies.protocol_versions), its upstream authentication, the shape of its `categories` and its
-    `subscriptions`: what aim_proxies.read_subscriptions refuses, then the plan each names, which its file holds: the `plan`
-    of a studio made in one go, or the plan of the agents (JWT) of one built in steps (`access`), whose registration plan is
-    closed."""
+    versions (aim_proxies.protocol_versions), its primary owner, its upstream authentication, the shape of its `categories`
+    and its `subscriptions`: what aim_proxies.read_subscriptions refuses, then the plan each names, which its file holds: the
+    `plan` of a studio made in one go, or the plan of the agents (JWT) of one built in steps (`access`), whose registration
+    plan is closed."""
     if not isinstance(spec, dict):
         return []
     given = [spec[key] for key in aim_proxies.VERSION_KEYS if key in spec]
     found = [] if len(given) == 1 else [f"it gives {' or '.join(aim_proxies.VERSION_KEYS)}, one of the two"]
     if len(given) == 1 and not all(isinstance(v, str) for v in (given[0] if isinstance(given[0], list) else [given[0]])):
         found.append("a protocol version is text: quote it")
+    if "primaryOwner" in spec:
+        try:
+            apim.owner_named(spec["primaryOwner"], "MCP studio")
+        except common.SeedError as e:
+            found.append(str(e))
     try:
         aim_proxies.check_upstream_auth(spec, "MCP studio")
     except common.SeedError as e:
