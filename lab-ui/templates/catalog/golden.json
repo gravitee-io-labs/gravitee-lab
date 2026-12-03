@@ -12,7 +12,7 @@
     ".github/rulesets/tags.json": "a089a29438298b60f307ebc377074fe3bd4a77d65bdee275a8e8daafaa79b85a",
     ".github/workflows/ci.yml": "b92de918e613acc450e9a896f5945a086eee795b2f2841273d3523b452376180",
     ".github/workflows/e2e.yml": "be68cf5568b76c82a7fbd6cc997bbc4ed6ffd627c5133a282233b8870a30493b",
-    ".github/workflows/nightly.yml": "bd3345b2c2e5f79d43ea3af37b33cc506a565209b5b3b8f1b33f2ea77682ad88",
+    ".github/workflows/nightly.yml": "cfa844ff1a371f26bd46b4052cbf408ebd7ef4839d3ac7b66a8ef61ab6627d6a",
     ".github/workflows/publish.yml": "46fb4c5108453947158d7b7f87074e9f8fe4c5973a0ce2235dcceadd79b652e9",
     ".github/workflows/versions.yml": "613a08590931c078b2dd01b0f7d75c2d6c6b4ab2fb1f3bcb496baf7ae2561ef7"
   }
