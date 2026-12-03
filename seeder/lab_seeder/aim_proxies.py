@@ -59,7 +59,8 @@ import os
 from . import controls
 from . import gamma
 from . import versions
-from .apim import ENDED, UNSUPPORTED, accept, digest_of, find_application, held_subscription, merge, owner_user, primary_owner, subscribe, transfer_ownership
+from .apim import (ENDED, UNSUPPORTED, accept, digest_of, find_application, held_subscription, merge, owner_named, subscribe,
+                   transfer_ownership, user_id)
 from .common import (KEYS, OK, Api, SeedError, adopted, contains, created, excerpt, files, forget, has_seed, load, log, making, owned,
                      record, recorded, setting, slugify, wait_until, waits_for_gateway)
 
@@ -473,6 +474,7 @@ class McpProxies:
     def __init__(self):
         self.g = gamma.Gamma()
         self.entities = {}   # catalog id of a tool -> its entity id, as the catalog lists them
+        self.owners = {}   # name of a studio -> the id of the primary owner its file names, as find_owners() finds it
 
     def connect(self):
         self.g.connect(SECTION, lambda: self.g.aim.get("/mcp-proxies", params={"perPage": 1}), "MCP proxies")
@@ -649,11 +651,18 @@ class McpProxies:
             raise SeedError(f"MCP studio {name}: {path} is the path of '{found['name']}', which the seed did not create")
         return found
 
+    def find_owners(self, studios):
+        """The id of the primary owner each studio file names, looked up before the first change of this module: the users
+        that seed/apim makes are made by then."""
+        for spec in studios:
+            if "primaryOwner" in spec:
+                self.owners[spec["name"]] = user_id(self.g.org_v1, *owner_named(spec["primaryOwner"], f"MCP studio {spec['name']}"))
+
     def studio(self, spec):
-        """A studio made in one go, or in steps (`access` present): its keys tell apart."""
-        owner = owner_user(self.g.org_v1, primary_owner(spec, f"MCP studio {spec['name']}"), spec["name"])
+        """A studio made in one go, or in steps (`access` present): its keys tell apart. Then its primary owner, when its
+        file names one: one the file no longer names keeps the API, and the seed transfers nothing back."""
         api_id = (self.agents_studio if "access" in spec else self.plain_studio)(spec)
-        transfer_ownership(self.g.v2, f"/apis/{api_id}", owner, spec["name"], SECTION)
+        transfer_ownership(self.g.v2, f"/apis/{api_id}", self.owners.get(spec["name"]), f"MCP studio {spec['name']}", SECTION)
 
     def plain_studio(self, spec):
         """Created from the catalog's tools, and replaced when its file changed: its plan cannot be edited in place. Tools
@@ -1001,12 +1010,14 @@ class McpProxies:
 
 
 def check():
-    """The studio files, before anything changes: upstream authentication, custom flows and what this version serves."""
+    """The studio files, before anything changes: primary owner, upstream authentication, custom flows and what this
+    version serves."""
     if not has_seed(*FOLDERS):
         return
     for path in files("aim", "studios"):
         spec = load(path)
-        primary_owner(spec, str(path))
+        if "primaryOwner" in spec:
+            owner_named(spec["primaryOwner"], str(path))
         check_upstream_auth(spec, str(path))
         protocol_versions(spec)
         check_category_keys(spec)
@@ -1023,14 +1034,14 @@ def check():
 def seed():
     if not has_seed(*FOLDERS):
         return   # before any setting is read or any connection made: a playground that does not seed this is untouched
-    for path in files("aim", "studios"):
-        primary_owner(load(path), str(path))
     proxies = McpProxies()
     proxies.connect()
+    studios = [load(path) for path in files("aim", "studios")]
+    proxies.find_owners(studios)
     for path in files("aim", "mcp-proxies"):
         proxies.proxy(load(path))
-    for path in files("aim", "studios"):
-        proxies.studio(load(path))
+    for spec in studios:
+        proxies.studio(spec)
 
 
 def remove(records):

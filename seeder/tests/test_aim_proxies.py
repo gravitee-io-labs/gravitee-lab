@@ -5,6 +5,7 @@ import copy
 import itertools
 import json
 import re
+from unittest import mock
 
 import requests
 import yaml
@@ -1050,7 +1051,8 @@ class ProxySubscriptions(Proxies):
 
 
 class StudioOwnerCases:
-    OWNER = {"source": "memory", "sourceId": "api1"}
+    """The primary owner a studio file names, `{user: NAME}` as an agent's sponsor, in both shapes of studio."""
+    OWNER = {"user": "api1"}
     USERS = "/management/organizations/DEFAULT/users"
 
     def owner_routes(self):
@@ -1058,7 +1060,7 @@ class StudioOwnerCases:
             self.world.apis[ids(call)[0]]["primaryOwner"] = {"id": call.json["userId"]}
             return 204
         self.answer({("GET", self.USERS): lambda call: (200, {"data": [
-            {"id": "archived", **self.OWNER, "status": "ARCHIVED"},
+            {"id": "archived", "source": "memory", "sourceId": "api1", "status": "ARCHIVED"},
             {"id": "owner-" + call.params["q"], "source": "memory", "sourceId": call.params["q"]}]}),
                      ("POST", re.compile(V2 + "/apis/[^/]+/_transfer-ownership")): transfer})
 
@@ -1090,7 +1092,7 @@ class StudioOwnerCases:
         self.seed()
         [api_id] = self.world.studios
         digest = next(x["digest"] for x in common.created() if x["kind"] == "studio")
-        self.owner_file({"source": "memory", "sourceId": "api2"})
+        self.owner_file({"user": "api2", "source": "memory"})
         self.platform.calls.clear()
         self.seed()
         self.assertEqual(self.platform.changes(), [("POST", V2 + f"/apis/{api_id}/_transfer-ownership")])
@@ -1129,28 +1131,36 @@ class StudioOwnerCases:
         self.assertEqual(self.transfers(), [])
         self.assertEqual(self.platform.sent("GET", self.USERS), [])
 
-    def test_a_missing_or_archived_owner_does_not_create_a_studio_or_a_user(self):
-        self.owner_file()
-        for users in ([], [{"id": "archived", **self.OWNER, "status": "ARCHIVED"}]):
-            with self.subTest(users=users):
-                self.answer({("GET", self.USERS): (200, {"data": users})})
-                with self.assertRaisesRegex(common.SeedError, self.owner_name + ".*memory.*api1"):
-                    aim_proxies.McpProxies().studio(common.load(common.SEED_DIR / self.owner_path))
-                self.assertEqual(self.world.studios, {})
-                self.assertEqual(self.transfers(), [])
-                self.assertEqual(self.platform.sent("POST", self.USERS), [])
+    def test_a_missing_or_archived_owner_stops_before_the_first_change_of_the_module(self):
+        """Looked up before the MCP proxy, which comes first, is written, and before an existing studio is replaced."""
+        for users, existing in (([], False), ([{"id": "archived", "source": "memory", "sourceId": "api1", "status": "ARCHIVED"}], False),
+                                ([], True)):
+            with self.subTest(users=users, existing=existing):
+                if existing:
+                    self.seed_files({self.owner_path: self.owner_text})
+                    self.seed()
+                    self.owner_file(text=self.owner_text.replace("description: ", "description: Changed ", 1))
+                else:
+                    self.owner_file()
+                before = dict(self.world.studios)
+                self.platform.add({("GET", self.USERS): (200, {"data": users})})
+                self.platform.calls.clear()
+                with self.assertRaisesRegex(common.SeedError, "The user 'api1' is not known to API Management: it signs in once "
+                                            "first, or seed/apim/users.yaml makes it"):
+                    self.seed()
+                self.assertEqual(self.platform.changes(), [])
+                self.assertEqual(self.world.studios, before)
 
-    def test_a_missing_owner_stops_before_replacing_an_existing_studio(self):
+    def test_a_user_of_two_sources_is_named_with_its_source(self):
+        self.platform.add({("GET", self.USERS): (200, {"data": [{"id": "m", "source": "memory", "sourceId": "api1"},
+                                                                {"id": "g", "source": "gravitee", "sourceId": "api1"}]})})
         self.owner_file()
-        self.seed()
-        [api_id] = self.world.studios
-        self.owner_file(text=self.owner_text.replace("description: ", "description: Changed ", 1))
-        self.platform.add({("GET", self.USERS): (200, {"data": []})})
-        self.platform.calls.clear()
-        with self.assertRaisesRegex(common.SeedError, self.owner_name + ".*memory.*api1"):
+        with self.assertRaisesRegex(common.SeedError, r"in more than one source \(gravitee, memory\)"):
             self.seed()
-        self.assertEqual(list(self.world.studios), [api_id])
         self.assertEqual(self.platform.changes(), [])
+        self.owner_file({"user": "api1", "source": "gravitee"})
+        self.seed()
+        self.assertEqual(self.transfers()[0].json["userId"], "g")
 
     def test_later_updates_and_deletes_keep_the_seed_login(self):
         self.owner_file()
@@ -1166,40 +1176,34 @@ class StudioOwnerCases:
         self.assertTrue(writes)
         self.assertTrue(all(c.auth == login for c in writes))
 
-
-
-
-
-
-
-
-
-    def test_bad_owner_keys_are_refused_before_the_first_change(self):
-        for owner in (None, {}, {"source": "memory"}, {"source": "memory", "sourceId": False},
-                      {**self.OWNER, "userId": "machine-id"}):
+    def test_an_owner_that_names_no_user_is_refused_before_any_change(self):
+        """As a sponsor: {user: NAME} with its source where two sources have that name, and nothing else."""
+        for owner in (None, {}, "api1", {"user": ""}, {"user": 1}, {"source": "memory", "sourceId": "api1"},
+                      {"user": "api1", "id": "machine-id"}, {"user": "api1", "source": None}):
             with self.subTest(owner=owner):
                 self.owner_file(owner)
-                with self.assertRaisesRegex(common.SeedError, "primaryOwner") as error:
-                    self.seed()
-                self.assertNotIn("\n", str(error.exception))
-                self.assertEqual(self.platform.changes(), [])
-        for value in (42, ["not an object"], "text"):
-            with self.subTest(root=value):
-                self.seed_files({self.owner_path: json.dumps(value)})
-                with self.assertRaisesRegex(common.SeedError, "seed file is an object"):
-                    self.seed()
-                self.assertEqual(self.platform.changes(), [])
+                with self.assertRaisesRegex(common.SeedError, r"its primaryOwner is \{user: NAME\} or \{user: NAME, source: SOURCE\}"):
+                    aim_proxies.check()
+                self.assertEqual(self.platform.calls, [])
+
+    def test_the_seed_reads_each_studio_file_once(self):
+        """seed.py has run check() before: the seed checks no file again."""
+        self.owner_file()
+        with mock.patch.object(aim_proxies, "load", wraps=common.load) as load:
+            self.seed()
+        read = [str(call.args[0]) for call in load.call_args_list]
+        self.assertEqual(read.count(str(common.SEED_DIR / self.owner_path)), 1)
 
 
 class PlainStudioOwners(StudioOwnerCases, WithStudio):
     def setUp(self):
         super().setUp()
-        self.owner_path, self.owner_text, self.owner_name = "aim/studios/acme-bakery-toolkit.yaml", STUDIO, "Acme Bakery Toolkit"
+        self.owner_path, self.owner_text = "aim/studios/acme-bakery-toolkit.yaml", STUDIO
         self.owner_routes()
 
 
 class AgentsStudioOwners(StudioOwnerCases, studio_test.Studios):
     def setUp(self):
         super().setUp()
-        self.owner_path, self.owner_text, self.owner_name = "aim/studios/customer-desk.yaml", studio_test.STUDIO, "Customer desk"
+        self.owner_path, self.owner_text = "aim/studios/customer-desk.yaml", studio_test.STUDIO
         self.owner_routes()

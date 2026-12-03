@@ -597,22 +597,21 @@ def _mapping(value):
 
 def studio_problems(spec):
     """What the seed or the platform refuses of a studio's file (seed/aim/studios), read as the seed reads it: its protocol
-    versions (aim_proxies.protocol_versions), its upstream authentication, the shape of its `categories` and its
-    `subscriptions`: what aim_proxies.read_subscriptions refuses, then the plan each names, which its file holds: the `plan`
-    of a studio made in one go, or the plan of the agents (JWT) of one built in steps (`access`), whose registration plan is
-    closed."""
+    versions (aim_proxies.protocol_versions), its primary owner, its upstream authentication, the shape of its `categories`
+    and its `subscriptions`: what aim_proxies.read_subscriptions refuses, then the plan each names, which its file holds: the
+    `plan` of a studio made in one go, or the plan of the agents (JWT) of one built in steps (`access`), whose registration
+    plan is closed."""
     if not isinstance(spec, dict):
-        return ["MCP studio: seed file is an object"]
-    owner_errors = []
-    try:
-        apim.primary_owner(spec, "MCP studio")
-    except common.SeedError as e:
-        owner_errors.append(str(e))
+        return []
     given = [spec[key] for key in aim_proxies.VERSION_KEYS if key in spec]
     found = [] if len(given) == 1 else [f"it gives {' or '.join(aim_proxies.VERSION_KEYS)}, one of the two"]
     if len(given) == 1 and not all(isinstance(v, str) for v in (given[0] if isinstance(given[0], list) else [given[0]])):
         found.append("a protocol version is text: quote it")
-    found.extend(owner_errors)
+    if "primaryOwner" in spec:
+        try:
+            apim.owner_named(spec["primaryOwner"], "MCP studio")
+        except common.SeedError as e:
+            found.append(str(e))
     try:
         aim_proxies.check_upstream_auth(spec, "MCP studio")
     except common.SeedError as e:
@@ -730,10 +729,9 @@ def _lint(folder):
             try:
                 with _with_environment(environment):
                     definition = _load(path, dict.fromkeys(provided, "x"))
-                    apim.api_owner(definition, "API export")
+                    apim.export_owner(definition, "API export")
             except common.SeedError as e:
                 out.append(Problem("owner", str(path), 0, _short(str(e))))
-                unread.add(path)
         elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "studios":
             try:
                 with _with_environment(environment):

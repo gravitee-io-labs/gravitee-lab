@@ -64,7 +64,7 @@ deleted, because no API does either: the playground's one-shot service writes it
   a seed file may use them with no setting, and `seedlint` does not call them unset. A page's own `${...}` is written
   `$${...}`.
 - **What the files show is refused before a module's first change**: an environment folder that is no id, is the platform's
-  own or whose `environment.yaml` names another id, an API or application that names a group its folder lacks, two
+  own or whose `environment.yaml` names another id, an API or application that names a group its folder lacks, an API whose `api.primaryOwner` names no user, two
   applications of one name, two categories of one name, a category file that says more than a name and a text description,
   a shared policy group file without `crossId`, `name`, `apiType` or `phase`, two of one `crossId`, an API step that names a
   group of its folder in another phase,

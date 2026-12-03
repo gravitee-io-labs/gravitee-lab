@@ -113,27 +113,6 @@ CACHED = "resp_llmproxy"   # the id of an answer that comes from the semantic ca
 CACHE_TRIES = 3   # an answer may take a moment to be stored
 
 
-def primary_owner(spec, where):
-    """The seed's user reference, never the primaryOwner object of a product export."""
-    if not isinstance(spec, dict):
-        raise SeedError(f"{where}: seed file is an object")
-    if "primaryOwner" not in spec:
-        return None
-    owner = spec["primaryOwner"]
-    if (not isinstance(owner, dict) or set(owner) != {"source", "sourceId"}
-            or not all(isinstance(owner[key], str) and owner[key].strip() for key in ("source", "sourceId"))):
-        raise SeedError(f"{where}: primaryOwner needs only source and sourceId, both nonempty text")
-    return owner
-
-def api_owner(definition, where):
-    """Seeder metadata beside the product export: stripped before importing or computing its digest."""
-    if not isinstance(definition, dict):
-        raise SeedError(f"{where}: API export is an object")
-    metadata = definition.get("x-gravitee", {})
-    if not isinstance(metadata, dict) or set(metadata) - {"primaryOwner"}:
-        raise SeedError(f"{where}: x-gravitee takes only primaryOwner")
-    return primary_owner(metadata, where)
-
 def users_named(api, source_id, path="/users"):
     """The users of the organization with this id in their source, from every page of the search. An archived one (a
     user that was deleted) is none."""
@@ -147,30 +126,6 @@ def users_named(api, source_id, path="/users"):
             return
         page += 1
 
-def find_user(api, source, source_id, path="/users"):
-    """The live organization user with this source and sourceId, or None."""
-    return next((user for user in users_named(api, source_id, path) if user.get("source") == source), None)
-
-def owner_user(api, wanted, name, path="/users"):
-    """Resolve the owner without creating a user: a memory user may have no platform row yet."""
-    if wanted is None:
-        return None
-    user = find_user(api, wanted["source"], wanted["sourceId"], path)
-    if user is None:
-        raise SeedError(excerpt(f"API {name}: no live primary owner for source {wanted['source']} and sourceId {wanted['sourceId']}; "
-                                "a memory user needs a first sign-in or group membership"))
-    return user
-
-def transfer_ownership(api, path, user, name, section):
-    """Use the environment's existing v2 client, including when the definition needs no write."""
-    if user is None:
-        return
-    live = api.get(path, what=f"API {name}").json()
-    if (live.get("primaryOwner") or {}).get("id") == user["id"]:
-        return
-    api.post(f"{path}/_transfer-ownership", json={"userId": user["id"], "userType": "USER"},
-             what=f"API {name}: transfer primary owner", idempotent=True)
-    log(section, f"✓ Primary owner of {name}: {user['source']}/{user['sourceId']}")
 
 def user_of(value):
     """(name, source) of the user a seed file names, `{user: NAME}`, with its `source` where two have that name; None when
@@ -181,10 +136,10 @@ def user_of(value):
     return None
 
 
-def user_id(api, name, source=None):
+def user_id(api, name, source=None, path="/users"):
     """The id of the user of API Management a seed file names (`{user: NAME}`, with its `source` where two have that
-    name). `api` is the organization's Management API."""
-    found = [user for user in users_named(api, name) if source in (None, user.get("source"))]
+    name). `api` is the organization's Management API, or the Management API with the `path` of the organization's users."""
+    found = [user for user in users_named(api, name, path) if source in (None, user.get("source"))]
     if not found:
         raise SeedError(f"The user '{name}' is not known to API Management: it signs in once first, or "
                         "seed/apim/users.yaml makes it")
@@ -193,6 +148,38 @@ def user_id(api, name, source=None):
         raise SeedError(f"The user '{name}' is in more than one source ({sources}): write it "
                         f"{{user: {name}, source: ...}}")
     return found[0]["id"]
+
+
+def owner_named(value, where):
+    """(name, source) of the primary owner a seed file names, `{user: NAME}` with its `source` where two have that name, as
+    an agent's sponsor is named."""
+    found = user_of(value)
+    if found is None:
+        raise SeedError(f"{where}: its primaryOwner is {{user: NAME}} or {{user: NAME, source: SOURCE}}")
+    return found
+
+
+def export_owner(definition, where):
+    """(name, source) of the primary owner an API export names for the seed, `api.primaryOwner: {user: NAME}`, as
+    `api.groups` holds the hrids of an environment's groups; None for none. The primaryOwner that an export of the platform
+    carries, an `id` of a user of the platform it came from and no `user`, is left to the import, which makes that user the
+    owner, or the seed's login where no user has that id (ImportDefinitionCreateDomainService.create)."""
+    owner = (definition.get("api") or {}).get("primaryOwner") if isinstance(definition, dict) else None
+    if owner is None or isinstance(owner, dict) and "id" in owner and "user" not in owner:
+        return None
+    return owner_named(owner, where)
+
+
+def transfer_ownership(api, path, owner, what, section):
+    """Makes `owner` (a user id; None for none) the primary owner of the API at `path` (a v2 path), when it is not. The
+    import that updates an API leaves its owner as it is (UpdateApiDefinitionFromImportUseCase), and a studio's API is
+    made by Gamma, so the owner is looked at after every write, and on a run that writes nothing. The platform ends a
+    transfer to the owner it has (MembershipServiceImpl.transferOwnership), so one sent again after a lost answer changes
+    nothing."""
+    if owner is None or (api.get(path, what=what).json().get("primaryOwner") or {}).get("id") == owner:
+        return
+    api.post(f"{path}/_transfer-ownership", json={"userId": owner, "userType": "USER"}, what=what, idempotent=True)
+    log(section, f"✓ Primary owner of {what} written")
 
 
 def merge(base, extra):
@@ -367,6 +354,7 @@ class ApiManagement:
         self.automation.session = self.api.session   # one login for every address
         self.groups_by_hrid = {}   # hrid -> {"id", "name"} of the groups of this environment, as groups() finds or makes them
         self.waiting = {}   # (source, sourceId) -> the entry of users.yaml of a user the platform has no row for yet
+        self.owners = {}   # file name of an API export -> the id of the primary owner it names, as find_owners() finds it
 
     def at(self, env):
         """The same platform seen from another environment: it shares the login, the gateway and the deadline, so that
@@ -678,12 +666,36 @@ class ApiManagement:
         address = self.address(api)
         return next((a for a in self.all_apis() if address and self.address(a) == address), None)
 
+    def find_owners(self, apis, users):
+        """The id of the primary owner each API export of this environment names (`apis`: [(definition, file name)]), looked
+        up before the seed changes anything, so that a user the platform does not know stops it before its first write. One
+        that users.yaml of this environment lists (`users`) is looked up at its import instead: the users and the groups of
+        the environment, which are written before its APIs, may be what makes it."""
+        listed = {(spec["sourceId"], spec["source"]) for spec in users}
+        found = {}
+        for definition, file_name in apis:
+            wanted = export_owner(definition, file_name)
+            if wanted is None or any(name == wanted[0] and wanted[1] in (None, source) for name, source in listed):
+                continue
+            if wanted not in found:
+                found[wanted] = user_id(self.api, *wanted, path=f"{self.org_v1}/users")
+            self.owners[file_name] = found[wanted]
+
+    def owned(self, definition, file_name):
+        """(the export as it is imported and digested, the id of the primary owner it names, or None). The owner the seed
+        reads is left out of both: a file that changes its owner alone imports nothing again, and the owner is transferred
+        instead. Its id is the one find_owners() found, or for a user of users.yaml, the one it has once the users and
+        the groups of the environment are written."""
+        wanted = export_owner(definition, file_name)
+        if wanted is None:
+            return definition, None
+        api = {key: value for key, value in definition["api"].items() if key != "primaryOwner"}
+        return {**definition, "api": api}, self.owners.get(file_name) or user_id(self.api, *wanted, path=f"{self.org_v1}/users")
+
     def import_api(self, definition, file_name):
-        wanted_owner = api_owner(definition, file_name)
-        definition = {key: value for key, value in definition.items() if key != "x-gravitee"}
+        definition, owner = self.owned(definition, file_name)
         api = definition.get("api", {})
         plain = api.get("name", file_name)
-        owner = owner_user(self.api, wanted_owner, self.scoped(plain), f"{self.org_v1}/users")
         name, digest = self.scoped(plain), digest_of(definition)   # the file's: the mode is not part of it
         found = controls.of("api", plain) if self.own else None   # the controls name an API of seed/apim/
         wanted = self.as_mode_says(definition, found)
@@ -708,14 +720,14 @@ class ApiManagement:
                 log(SECTION, f"✓ API up to date: {name}")
             else:
                 self.start(live["id"])   # the definition has not changed, but the API does not run: no new import
-            transfer_ownership(self.api, f"{self.v2}/apis/{live['id']}", owner, name, SECTION)
+            transfer_ownership(self.api, f"{self.v2}/apis/{live['id']}", owner, f"API {name}", SECTION)
             return
         else:
             api_id = self.update(live, imported, name, digest)   # someone edited it beyond what a control puts back
             self.said(name, found)
         self.restrict(api_id, groups, name)
         self.start(api_id)
-        transfer_ownership(self.api, f"{self.v2}/apis/{api_id}", owner, name, SECTION)
+        transfer_ownership(self.api, f"{self.v2}/apis/{api_id}", owner, f"API {name}", SECTION)
 
     def groups_of(self, hrids):
         """The live ids of the groups an API or an application of an environment names by hrid, in the order it names them.
@@ -1144,7 +1156,7 @@ def check_environment(where, wanted):
     hrids = check_people(where, wanted)
     names = set()
     for definition, file_name in wanted["apis"]:
-        api_owner(definition, f"{where}/apis/{file_name}")
+        export_owner(definition, f"{where}/apis/{file_name}")
         api = definition.get("api") or {}
         name = api.get("name", file_name)
         if name in names:
@@ -1246,7 +1258,6 @@ def seed_environment(apim, wanted):
 
 
 def seed():
-    check()
     settings = seed_file("apim", "settings.yaml")
     apis = files("apim", "apis", suffixes=(".json",))
     applications, subscriptions = [load(path) for path in files("apim", "applications")], files("apim", "subscriptions")
@@ -1267,6 +1278,9 @@ def seed():
     scopes = [apim.at(wanted["id"]) for wanted in environments]
     for scope in scopes:
         scope.require_environment()   # all of them, before anything is changed in any
+    apim.find_owners(loaded, people["users"])
+    for scope, wanted in zip(scopes, environments):
+        scope.find_owners(wanted["apis"], wanted["users"])
     # What the gateway is waited for, in this order: the platform's own APIs, then those of each environment, whose names say it
     definitions = [definition for definition, _ in loaded] + [
         {**definition, "api": {**definition.get("api", {}), "name": scope.scoped(definition.get("api", {}).get("name", file_name))}}
@@ -1335,7 +1349,9 @@ def remove(records):
 
 
 def check():
+    """The files of seed/apim/apis and of each environment, before any module changes anything: a primary owner the seed
+    cannot read stops it there."""
     for path in files("apim", "apis", suffixes=(".json",)):
-        api_owner(load(path), str(path))
+        export_owner(load(path), f"seed/apim/apis/{path.name}")
     for folder in folders(ENVIRONMENTS):
         read_environment(folder)
