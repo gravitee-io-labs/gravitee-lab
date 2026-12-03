@@ -3,7 +3,7 @@
 import copy
 import json
 
-from lab_seeder import common, edge
+from lab_seeder import common, edge, gamma
 from lab_seeder.testkit import Seed
 
 PATH = "/gamma/organizations/DEFAULT/environments/DEFAULT/modules/edge/configuration"
@@ -17,10 +17,13 @@ CONFIGURATION = {**URLS, "proxy": PROXY, "shadowAi": {"domains": [{"name": "api.
 class Configuration(Seed):
     def setUp(self):
         super().setUp()
-        self.live = None
+        self.live, self.unserved = None, 0   # unserved: how many reads answer 404 before Gamma serves the route
         self.answer({("GET", PATH): self.read, ("PUT", PATH): self.save})
 
     def read(self, call):
+        if self.unserved:
+            self.unserved -= 1
+            return 404, {}
         return (404, {}) if self.live is None else (200, copy.deepcopy(self.live))
 
     def save(self, call):
@@ -98,3 +101,32 @@ class Configuration(Seed):
                 self.assertEqual(common.created(), [])
         self.assertIn("! Edge configuration changed", self.output())
         self.assertIn("! Edge configuration stays in place: interception still points at the playground's APIs", self.output())
+
+    def seeded_over(self, original):
+        self.live = copy.deepcopy(original)
+        self.spec({"reactorUrl": "https://seed.example"})
+        edge.seed()
+        self.platform.calls.clear()
+
+    def test_removal_waits_for_the_route_of_a_platform_that_has_just_started(self):
+        self.seeded_over(CONFIGURATION)
+        self.unserved = 3
+        edge.remove(common.created())
+        self.assertEqual(self.platform.changes(), [("PUT", PATH)])
+        self.assertEqual(self.live, CONFIGURATION)
+        self.assertEqual(common.created(), [])
+        self.assertIn("✓ Edge Management ready", self.output())
+
+    def test_removal_stops_like_every_gamma_module_while_the_route_is_not_served_and_restores_later(self):
+        self.seeded_over(CONFIGURATION)
+        self.unserved = 1000
+        with self.assertRaisesRegex(common.Gone, "Edge Management is not available on this platform"):
+            edge.remove(common.created())
+        self.assertEqual(self.platform.changes(), [])
+        self.assertGreaterEqual(self.clock.elapsed, gamma.UNSERVED)
+        self.assertEqual(len(common.created()), 1)
+        self.assertNotIn("kept in the record", self.output())
+        self.unserved = 0
+        edge.remove(common.created())
+        self.assertEqual(self.live, CONFIGURATION)
+        self.assertEqual(common.created(), [])
