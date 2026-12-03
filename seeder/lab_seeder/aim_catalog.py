@@ -16,7 +16,7 @@ An agent file may carry `metadata`, stored with the card: `riskClassification` (
 high) and any key the catalog keeps about an agent. Where the platform reads the card itself (versions.RELEASES,
 agent-registration: card), it may name its `sponsor`, the user of API Management accountable for the agent apart from
 its owner (the user the seed signs in as): `{user: NAME}`, with its `source` where two sources have that name.
-It signs in once first, or seed/apim/users.yaml makes it. The keys `identity` and `access` are read by aim_agents and
+It signs in once first, or a group of the seed makes it. The keys `identity` and `access` are read by aim_agents and
 ignored here.
 
 An agent that serves no card is an entry made by hand, as Add agent > Custom makes it (origin CUSTOM), from its

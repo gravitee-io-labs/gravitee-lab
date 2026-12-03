@@ -92,6 +92,7 @@ ENVIRONMENT = re.compile(r"[a-z0-9-]+")
 # What the platform answers when it is asked to register a user of a source it holds no provider for: a memory user is no such
 # user, the platform knows it from its configuration
 NO_PROVIDER = "identityProvider.notFound"
+GRAVITEE = "gravitee"   # the source of the platform's own users, which it registers without an identity provider
 # What a group file may say under `defaults`, and the field of the group entity of the Console API each is written to
 DEFAULTS = {"roles": "roles", "lockApiRole": "lock_api_role", "lockApplicationRole": "lock_application_role",
             "maxInvitation": "max_invitation", "systemInvitation": "system_invitation", "emailInvitation": "email_invitation",
@@ -136,20 +137,22 @@ def user_of(value):
     return None
 
 
-def user_id(api, name, source=None, path="/users", maker="seed/apim/users.yaml", later=False):
+def user_id(api, name, source=None, path="/users", folder="the seed", made=()):
     """The id of the user of API Management a seed file names (`{user: NAME}`, with its `source` where two have that
     name). `api` is the organization's Management API, or the Management API with the `path` of the organization's users.
-    `maker` is what the message names as what makes a user the platform does not have; with `later`, such a user is None:
-    the seed makes it later in the run."""
+    `folder` is where a group would make a user the platform does not have, as the message says it. `made` holds the sources
+    in which the seed makes a user of that name later in this run: one the platform does not have yet is None, and these
+    sources count with those the platform has, so that a name the run would make ambiguous stops it now."""
     found = [user for user in users_named(api, name, path) if source in (None, user.get("source"))]
-    if not found and later:
+    sources = sorted({user["source"] for user in found} | set(made))
+    if len(sources) > 1:
+        raise SeedError(f"The user '{name}' is in more than one source ({', '.join(sources)}): write it "
+                        f"{{user: {name}, source: ...}}")
+    if not found and made:
         return None
     if not found:
-        raise SeedError(f"The user '{name}' is not known to API Management: it signs in once first, or {maker} makes it")
-    if len(found) > 1:
-        sources = ", ".join(sorted(user["source"] for user in found))
-        raise SeedError(f"The user '{name}' is in more than one source ({sources}): write it "
-                        f"{{user: {name}, source: ...}}")
+        raise SeedError(f"The user '{name}' is not known to API Management: it signs in once first, or a group of {folder} "
+                        "makes it")
     return found[0]["id"]
 
 
@@ -371,7 +374,7 @@ class ApiManagement:
         self.automation.session = self.api.session   # one login for every address
         self.groups_by_hrid = {}   # hrid -> {"id", "name"} of the groups of this environment, as groups() finds or makes them
         self.waiting = {}   # (source, sourceId) -> the entry of users.yaml of a user the platform has no row for yet
-        self.owners = {}   # file name of an API export -> the id of the primary owner it names, as find_owners() finds it
+        self.owners = {}   # (name, source) of a primary owner an API export names -> its id, as find_owners() finds it
 
     def at(self, env):
         """The same platform seen from another environment: it shares the login, the gateway and the deadline, so that
@@ -683,45 +686,43 @@ class ApiManagement:
         address = self.address(api)
         return next((a for a in self.all_apis() if address and self.address(a) == address), None)
 
-    def maker(self):
-        """What makes a user the platform does not have, for the primary owner of an API of this environment."""
-        return "a group of " + ("seed/apim" if self.own else f"seed/{ENVIRONMENTS}/{self.env}")
-
-    def find_owners(self, apis, groups):
-        """The id of the primary owner each API export of this environment names (`apis`: [(definition, file name)]), looked
-        up before the seed changes anything, so that a user the platform does not know stops it before its first write. Only
-        one it does not have yet that a group of this environment names (`groups`) is looked up again at its import: the
-        group, written before the APIs, gets its row. A group of another environment is not waited for, because the
-        environments are written at the same time, and users.yaml alone gets no row for a memory user, which no provider
-        registers (UserServiceImpl). Whether any owner is named at all is what it returns."""
-        members = {(member.get("sourceId"), member.get("source")) for spec in groups for member in spec.get("members") or []}
-        found = {}
+    def find_owners(self, apis, people):
+        """The id of the primary owner each API export of this environment names (`apis`: [(definition, file name)]), by
+        (name, source), looked up before the seed changes anything, so that a user the platform does not know stops it before
+        its first write. One that the files of this environment make (`people`: its users and groups) and that the platform
+        does not have yet is None: it is looked up again at its import, after the users and the groups of the environment are
+        written. A group gets a user of any source its row (`enroll`); users.yaml registers one of the source `gravitee`, for
+        which the platform asks no identity provider, and a memory user has none (UserServiceImpl). A user that another
+        environment makes is not waited for, because the environments are written at the same time. Whether any export names
+        an owner is what it returns."""
+        made = {(member.get("sourceId"), member.get("source")) for spec in people["groups"] for member in spec.get("members") or []}
+        made |= {(spec.get("sourceId"), GRAVITEE) for spec in people["users"] if spec.get("source") == GRAVITEE}
         for definition, file_name in apis:
             wanted = export_owner(definition, file_name)
-            if wanted is None:
-                continue
-            if wanted not in found:
+            if wanted is not None and wanted not in self.owners:
                 name, source = wanted
-                later = any(each == name and source in (None, made) for each, made in members)
-                found[wanted] = user_id(self.api, name, source, f"{self.org_v1}/users", self.maker(), later)
-            if found[wanted]:
-                self.owners[file_name] = found[wanted]
-        return bool(found)
+                sources = {each for user, each in made if user == name and source in (None, each)}
+                self.owners[wanted] = user_id(self.api, name, source, f"{self.org_v1}/users", self.folder(), sources)
+        return bool(self.owners)
 
-    def owned(self, definition, file_name):
+    def folder(self):
+        """The folder of seed/ that holds the files of this environment."""
+        return "seed/apim" if self.own else f"seed/{ENVIRONMENTS}/{self.env}"
+
+    def without_owner(self, definition, file_name):
         """(the export as it is imported and digested, the id of the primary owner it names, or None). The owner the seed
         reads is left out of both: a file that changes its owner alone imports nothing again, and the owner is transferred
-        instead. Its id is the one find_owners() found, or for one a group of the environment makes, the one it has once the
-        groups of the environment are written."""
+        instead. Its id is the one find_owners() found, or for one the environment makes, the one it has once the users and
+        the groups of the environment are written."""
         wanted = export_owner(definition, file_name)
         if wanted is None:
             return definition, None
         api = {key: value for key, value in definition["api"].items() if key != "primaryOwner"}
-        return {**definition, "api": api}, self.owners.get(file_name) or user_id(
-            self.api, *wanted, path=f"{self.org_v1}/users", maker=self.maker())
+        return {**definition, "api": api}, self.owners.get(wanted) or user_id(
+            self.api, *wanted, path=f"{self.org_v1}/users", folder=self.folder())
 
     def import_api(self, definition, file_name):
-        definition, owner = self.owned(definition, file_name)
+        definition, owner = self.without_owner(definition, file_name)
         api = definition.get("api", {})
         plain = api.get("name", file_name)
         name, digest = self.scoped(plain), digest_of(definition)   # the file's: the mode is not part of it
@@ -1306,8 +1307,7 @@ def seed():
     scopes = [apim.at(wanted["id"]) for wanted in environments]
     for scope in scopes:
         scope.require_environment()   # all of them, before anything is changed in any
-    owners = [apim.find_owners(loaded, people["groups"])]
-    owners += [scope.find_owners(wanted["apis"], wanted["groups"]) for scope, wanted in zip(scopes, environments)]
+    owners = [apim.find_owners(loaded, people)] + [scope.find_owners(wanted["apis"], wanted) for scope, wanted in zip(scopes, environments)]
     if any(owners):
         require_organization_admin(apim.api, f"{apim.org_v1}/user", "API Management: an API export")
     # What the gateway is waited for, in this order: the platform's own APIs, then those of each environment, whose names say it

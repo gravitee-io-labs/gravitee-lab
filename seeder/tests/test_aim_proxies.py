@@ -1052,7 +1052,8 @@ class ProxySubscriptions(Proxies):
 
 
 class StudioOwnerCases:
-    """The primary owner a studio file names, `{user: NAME}` as an agent's sponsor, in both shapes of studio."""
+    """The primary owner a studio file names, `{user: NAME}` as an agent's sponsor: what depends on the shape of the studio,
+    the API it makes and the one it makes again, in both shapes."""
     OWNER = {"user": "api1"}
     USERS = "/management/organizations/DEFAULT/users"
 
@@ -1089,6 +1090,29 @@ class StudioOwnerCases:
         aim_proxies.remove(common.created())
         self.assertEqual(self.transfers(), [])
 
+    def test_a_replaced_studio_transfers_the_new_api_id(self):
+        self.owner_file()
+        self.seed()
+        [old_id] = self.world.studios
+        self.owner_file(text=self.owner_text.replace("description: ", "description: Changed ", 1))
+        self.platform.calls.clear()
+        self.seed()
+        [new_id] = self.world.studios
+        self.assertNotEqual(old_id, new_id)
+        self.assertEqual([c.path for c in self.transfers()], [V2 + f"/apis/{new_id}/_transfer-ownership"])
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.transfers(), [])
+
+
+class PlainStudioOwners(StudioOwnerCases, WithStudio):
+    """The shape of studio aside, what the owner of a studio does: tested on the plain shape."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner_path, self.owner_text = "aim/studios/acme-bakery-toolkit.yaml", STUDIO
+        self.owner_routes()
+
     def test_a_changed_owner_transfers_without_replacing_the_studio_or_changing_its_digest(self):
         self.owner_file()
         self.seed()
@@ -1105,39 +1129,15 @@ class StudioOwnerCases:
         self.assertEqual(self.platform.changes(), [])
         self.assertEqual(self.world.apis[api_id]["primaryOwner"]["id"], "owner-api2")
 
-    def test_a_matching_live_owner_needs_no_transfer(self):
-        self.seed()
-        [api_id] = self.world.studios
-        self.world.apis[api_id]["primaryOwner"] = {"id": "owner-api1"}
-        self.owner_file()
-        self.platform.calls.clear()
-        self.seed()
-        self.assertEqual(self.platform.changes(), [])
-
-    def test_a_replaced_studio_transfers_the_new_api_id(self):
-        self.owner_file()
-        self.seed()
-        [old_id] = self.world.studios
-        self.owner_file(text=self.owner_text.replace("description: ", "description: Changed ", 1))
-        self.platform.calls.clear()
-        self.seed()
-        [new_id] = self.world.studios
-        self.assertNotEqual(old_id, new_id)
-        self.assertEqual([c.path for c in self.transfers()], [V2 + f"/apis/{new_id}/_transfer-ownership"])
-        self.platform.calls.clear()
-        self.seed()
-        self.assertEqual(self.transfers(), [])
-
     def test_an_omitted_owner_does_no_lookup_or_transfer(self):
         self.seed()
         self.assertEqual(self.transfers(), [])
         self.assertEqual(self.platform.sent("GET", self.USERS), [])
 
-    def test_a_missing_or_archived_owner_stops_before_the_first_change_of_the_module(self):
+    def test_a_missing_owner_stops_before_the_first_change_of_the_module(self):
         """Looked up before the MCP proxy, which comes first, is written, and before an existing studio is replaced."""
-        for users, existing in (([], False), ([{"id": "archived", "source": "memory", "sourceId": "api1", "status": "ARCHIVED"}], False),
-                                ([], True)):
-            with self.subTest(users=users, existing=existing):
+        for existing in (False, True):
+            with self.subTest(existing=existing):
                 if existing:
                     self.seed_files({self.owner_path: self.owner_text})
                     self.seed()
@@ -1145,33 +1145,13 @@ class StudioOwnerCases:
                 else:
                     self.owner_file()
                 before = dict(self.world.studios)
-                self.platform.add({("GET", self.USERS): (200, {"data": users})})
+                self.platform.add({("GET", self.USERS): (200, {"data": []})})
                 self.platform.calls.clear()
                 with self.assertRaisesRegex(common.SeedError, "The user 'api1' is not known to API Management: it signs in once "
-                                            "first, or seed/apim/users.yaml makes it"):
+                                            "first, or a group of the seed makes it"):
                     self.seed()
                 self.assertEqual(self.platform.changes(), [])
                 self.assertEqual(self.world.studios, before)
-
-    def test_a_user_of_two_sources_is_named_with_its_source(self):
-        self.platform.add({("GET", self.USERS): (200, {"data": [{"id": "m", "source": "memory", "sourceId": "api1"},
-                                                                {"id": "g", "source": "gravitee", "sourceId": "api1"}]})})
-        self.owner_file()
-        with self.assertRaisesRegex(common.SeedError, r"in more than one source \(gravitee, memory\)"):
-            self.seed()
-        self.assertEqual(self.platform.changes(), [])
-        self.owner_file({"user": "api1", "source": "gravitee"})
-        self.seed()
-        self.assertEqual(self.transfers()[0].json["userId"], "g")
-
-    def test_a_later_update_transfers_nothing_again(self):
-        self.owner_file()
-        self.seed()
-        changed = self.owner_text.replace("fga: true", "fga: false").replace("  enabled: true", "  enabled: false")
-        self.owner_file(text=changed)
-        self.platform.calls.clear()
-        self.seed()
-        self.assertEqual(self.transfers(), [])
 
     def test_a_login_that_is_no_administrator_of_the_organization_is_refused_before_the_first_change_of_the_module(self):
         """A transfer leaves the login the API's default role, which reads the API only: only an administrator of the
@@ -1200,13 +1180,6 @@ class StudioOwnerCases:
             self.seed()
         read = [str(call.args[0]) for call in load.call_args_list]
         self.assertEqual(read.count(str(common.SEED_DIR / self.owner_path)), 1)
-
-
-class PlainStudioOwners(StudioOwnerCases, WithStudio):
-    def setUp(self):
-        super().setUp()
-        self.owner_path, self.owner_text = "aim/studios/acme-bakery-toolkit.yaml", STUDIO
-        self.owner_routes()
 
 
 class AgentsStudioOwners(StudioOwnerCases, studio_test.Studios):

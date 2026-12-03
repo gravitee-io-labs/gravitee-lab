@@ -74,8 +74,7 @@ COMMANDS = ("::", "##[")
 Problem = namedtuple("Problem", "check path line message")
 Report = namedtuple("Report", "problems playgrounds files")   # the playgrounds that have a seed, the seed files read
 TITLES = {"variable": "Seed variable", "read": "Seed file", "parse": "Seed file",
-          "environment": "Seed environment", "playground": "Seed service", "studio": "Seed studio", "agent": "Seed agent",
-          "owner": "Seed primary owner"}
+          "environment": "Seed environment", "playground": "Seed service", "studio": "Seed studio", "agent": "Seed agent"}
 
 
 class Unreadable(common.SeedError):
@@ -474,18 +473,27 @@ def _own_findings(folder, variables, found=None):
         if name in names:
             says(path, f"two categories are named {_brief(category['name'])}")
         names.add(name)
-    _policy_groups(None, rendered, says, specs)
+    definitions = [(rendered(path, None), path) for path in specs("apis", suffixes=(".json",))]
+    for definition, path in definitions:
+        _owner(definition, path, says)
+    _policy_groups(None, rendered, says, specs, definitions)
     return found
 
 
-def _policy_groups(given, rendered, says, specs, definitions=None):
+def _policy_groups(given, rendered, says, specs, definitions):
     """The shared-policy-groups/ of a folder, checked as the seed checks them (apim.policy_group_problems) against its API
-    exports (`definitions`, [(definition, path)], read here when the caller has not read them)."""
+    exports (`definitions`, [(definition, path)])."""
     groups = [(rendered(path, given), path) for path in specs("shared-policy-groups", suffixes=(".json",))]
-    if definitions is None:
-        definitions = [(rendered(path, given), path) for path in specs("apis", suffixes=(".json",))]
     for path, text in apim.policy_group_problems(groups, definitions):
         says(path, text)
+
+
+def _owner(definition, path, says):
+    """The primary owner an API export names, read as the seed reads it (apim.export_owner)."""
+    try:
+        apim.export_owner(definition, "API export")
+    except common.SeedError as e:
+        says(path, str(e))
 
 
 def _environment_findings(folder, variables, found=None):
@@ -513,6 +521,7 @@ def _environment_findings(folder, variables, found=None):
     for path in specs("apis", suffixes=(".json",)):
         definition = rendered(path, given)
         definitions.append((definition, path))
+        _owner(definition, path, says)
         api = definition.get("api") or {}
         apis[api.get("name")] = {plan.get("name"): plan for plan in definition.get("plans") or []}
         if api.get("crossId"):
@@ -724,14 +733,6 @@ def _lint(folder):
                 blocked = True
         if blocked:
             unread.add(path)
-        elif path.suffix == ".json" and (path.parent == folder / "seed" / "apim" / "apis"
-                                        or (path.parent.name == "apis" and path.parent.parent.parent == folder / "seed" / "environments")):
-            try:
-                with _with_environment(environment):
-                    definition = _load(path, dict.fromkeys(provided, "x"))
-                    apim.export_owner(definition, "API export")
-            except common.SeedError as e:
-                out.append(Problem("owner", str(path), 0, _short(str(e))))
         elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "studios":
             try:
                 with _with_environment(environment):

@@ -597,7 +597,7 @@ class AgentFromCard(Catalog):
         self.answer({("GET", "/management/organizations/DEFAULT/users"): (200, {"data": []})})
         self.seed_files({"aim/agents/acme-bakery-ace.yaml": AGENT_FILE + "sponsor: {user: camille}\n"})
         with self.assertRaisesRegex(common.SeedError, "The user 'camille' is not known to API Management: it signs in once "
-                                                      "first, or seed/apim/users.yaml makes it"):
+                                                      "first, or a group of the seed makes it"):
             self.run_seed()
         self.seed_files({"aim/agents/acme-bakery-ace.yaml": AGENT_FILE + "sponsor: camille\n"})
         with self.assertRaisesRegex(common.SeedError, r"The agent 'ace': its sponsor is \{user: NAME\} or "):

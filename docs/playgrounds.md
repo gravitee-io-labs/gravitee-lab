@@ -513,15 +513,18 @@ ids. In a studio file (`seed/aim/studios/`, either shape) it is `primaryOwner`:
 primaryOwner: {user: payments.lead, source: memory}
 ```
 
-The user is one of the organization, not archived: one that has signed in once, or one that a group of the API's own
-environment makes (`seed/apim/groups/` for an API of `seed/apim/apis/`; a memory user gets its row from a group that names it,
-see [Environments of its own](#environments-of-its-own)). The seed never creates a user for it. Every owner is looked up
-before the seed changes anything in API Management, and the owners of the studios before the first MCP proxy or studio is
-written, so a user the platform does not know stops the seed before its first write there, with the folder whose group would
-make it. The one exception is a user the platform does not have yet that a group of the API's own environment names: it is
-looked up again when the API is imported, after the groups of that environment are written. A user that only a group of
-another environment makes is not waited for, because the environments are written at the same time, and `users.yaml` alone
-makes no memory user.
+The user is one of the organization, not archived: one that has signed in once, or one that the files of the API's own
+environment make (`seed/apim/` for an API of `seed/apim/apis/`): a group that names it, whatever its source, or `users.yaml`
+for a user of the source `gravitee`, which the platform registers without an identity provider. A memory user has no provider
+to be registered with, so `users.yaml` alone makes none: it gets its row from a group that names it (see [Environments of its
+own](#environments-of-its-own)). The studios are written after API Management, so a studio's owner may come from the files of
+any environment. The seed never creates a user for an owner alone. Every owner is looked up before the seed changes anything
+in API Management, and the owners of the studios before the first MCP proxy or studio is written, so a user the platform does
+not know stops the seed before its first write there, with the folder whose group would make it. The one exception is a user
+the platform does not have yet that the files of the API's own environment make: it is looked up again when the API is
+imported, after the users and the groups of that environment are written. A name with no `source` that the platform has in one
+source and those files make in another stops the seed before its first write, as a name the platform has in two sources does.
+A user that only another environment makes is not waited for, because the environments are written at the same time.
 
 The owner is not part of what the seed imports, nor of the digest of the file: a file that changes its owner alone imports
 nothing again and replaces no API or studio. After a create, an update or a replacement, and on a run that finds the API up
@@ -529,11 +532,12 @@ to date, the seed transfers the API to that user when it has another owner (`_tr
 seed's login with the API's default role, which only reads the API, so the seed keeps updating and deleting it only as an
 administrator of the organization: a file that names an owner stops the seed before its first write in that module when its
 login is not one (the `roles` of `GET /organizations/{org}/user`). The local `admin` is one (`roles:
-ORGANIZATION:ADMIN,ENVIRONMENT:ADMIN` in the Management API's `gravitee.yml`); the token of a [Gravitee Cloud
-deploy](#deploying-to-gravitee-cloud) is asked the same way on every run. A file that no longer names an
-owner leaves the API with the owner it has, a removal transfers nothing back, and `created.json` records no owner. The
-`primaryOwner` of an export of the platform, an `id` of a user of the platform it came from and no `user`, is the import's: a
-new API gets that user as its owner, or the seed's login where no user has that id.
+ORGANIZATION:ADMIN,ENVIRONMENT:ADMIN` in the Management API's `gravitee.yml`), and so is the user of the Cloud Token of type
+Automation that a [Gravitee Cloud deploy](#deploying-to-gravitee-cloud) seeds with. A file that no longer names an owner
+transfers nothing: an API updated in place keeps the owner it has, and one the seed replaces (an LLM, A2A or MCP proxy, or a
+studio whose file changed) gets the owner its create gives it, the seed's login. A removal transfers nothing back, and
+`created.json` records no owner. The `primaryOwner` of an export of the platform, an `id` of a user of the platform it came
+from and no `user`, is the import's: a new API gets that user as its owner, or the seed's login where no user has that id.
 
 A model source file (`seed/aim/model-sources/`) is what the console's AI Models > Add models makes: where a provider serves
 its models. A models file whose `source` is the name of a model source goes into it, and any other into the manual source.
@@ -1278,7 +1282,9 @@ in `.env`, then run `make all`.
   authority `ORGANIZATION:ADMIN`, from its role `ADMIN` of the organization) has every permission on every API, whatever its
   role on it (`PermissionServiceImpl.hasPermission`), and `GET /organizations/{org}/user` lists that role in its `roles`
   (`CurrentUserResource`, `UserServiceImpl.findByIdWithRoles`). A user of a source other than `gravitee` is registered
-  (`POST .../users`) only through an identity provider of the platform, which a memory user is not (`UserServiceImpl`).
+  (`POST .../users`) only through an identity provider of the platform, which a memory user is not (`UserServiceImpl`). The
+  user of a Cloud Token of the scope `AUTOMATION` (or `GKO`) gets the role `ADMIN` of the organization
+  (`TargetTokenCommandHandler`).
 - An LLM proxy refuses an import over itself but takes the update of its entity: `PUT /apis/{id}` with the API as `GET`
   gives it, then a deployment. That is how a control's steps are switched without replacing the API. A step has
   `enabled`, and the gateway skips a disabled one. The Automation API (MCP proxies) takes `enabled` on a step too,

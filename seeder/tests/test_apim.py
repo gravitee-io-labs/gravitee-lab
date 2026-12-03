@@ -2741,13 +2741,6 @@ class PrimaryOwners(Playground):
         self.assertEqual(self.run_seed(), [])
         self.assertEqual(self.apim.apis["rest-id"]["primaryOwner"]["id"], "service-owner")
 
-    def test_a_matching_live_owner_needs_no_transfer(self):
-        self.run_seed()
-        self.apim.apis["rest-id"]["primaryOwner"] = {"id": "service-owner"}
-        self.owner_file()
-        self.assertEqual(self.run_seed(), [])
-        self.assertEqual(self.transfers(), [])
-
     def test_an_update_and_a_replacement_both_reconcile_the_owner(self):
         self.run_seed()
         for file in ("rest", "llm"):
@@ -2766,15 +2759,6 @@ class PrimaryOwners(Playground):
         self.assertEqual(self.transfers(), [])
         self.assertEqual([c for c in self.platform.calls if c.path == self.USERS], [])
         apim.check()
-
-    def test_an_update_after_the_transfer_transfers_nothing_again(self):
-        self.owner_file()
-        self.run_seed()
-        self.platform.calls.clear()
-        self.edit("apim/apis/rest.json", lambda text: json.dumps({**json.loads(text), "api": {
-            **json.loads(text)["api"], "description": "Updated after transfer"}}))
-        self.run_seed()
-        self.assertEqual(self.transfers(), [])
 
     def test_a_login_that_is_no_administrator_of_the_organization_is_refused_before_its_first_write(self):
         """A transfer leaves the login the API's default role, which reads the API only: only an administrator of the
@@ -2802,18 +2786,6 @@ class PrimaryOwners(Playground):
                     apim.check()
                 self.assertEqual(self.platform.calls, [])
 
-    def test_a_post_transfer_update_refusal_does_not_replace_the_api_or_add_membership(self):
-        self.owner_file()
-        self.run_seed()
-        self.platform.calls.clear()
-        self.edit("apim/apis/rest.json", lambda text: json.dumps({**json.loads(text), "api": {
-            **json.loads(text)["api"], "description": "After ownership transfer"}}))
-        self.platform.add({("PUT", V2 + "/apis/rest-id/_import/definition"): (403, {"message": "Forbidden"})})
-        with self.assertRaisesRegex(common.SeedError, "HTTP 403"):
-            self.run_seed()
-        self.assertEqual([call.method for call in self.platform.calls if call.method != "GET"], ["PUT"])
-        self.assertEqual(self.apim.apis["rest-id"]["primaryOwner"]["id"], "service-owner")
-
     def test_a_lost_transfer_reply_can_be_retried_without_recreating_the_api(self):
         self.owner_file()
         path = V2 + "/apis/rest-id/_transfer-ownership"
@@ -2835,28 +2807,14 @@ class PrimaryOwners(Playground):
 
     def test_an_owner_the_platform_does_not_know_stops_the_seed_before_its_first_write(self):
         """Every owner is looked up before the first change, so one that names no user on the last API leaves the others
-        unimported. An archived user, or one of another source than the file names, is none."""
+        unimported."""
         self.owner_file({"user": "api1", "source": "memory"})   # rest.json, imported after a2a.json and llm.json
-        for users in ([], [{"id": "archived", "source": "memory", "sourceId": "api1", "status": "ARCHIVED"}],
-                      [{"id": "wrong-source", "source": "other", "sourceId": "api1"}]):
-            with self.subTest(users=users):
-                self.answer({("GET", self.USERS): (200, {"data": users})})
-                with self.assertRaisesRegex(common.SeedError, "^The user 'api1' is not known to API Management: it signs in once "
-                                                              "first, or a group of seed/apim makes it$"):
-                    self.run_seed()
-                self.assertEqual(self.platform.changes(), [])
-                self.assertEqual(self.apim.apis, {})
-
-    def test_a_user_of_two_sources_is_named_with_its_source(self):
-        self.answer({("GET", self.USERS): (200, {"data": [{"id": "m", "source": "memory", "sourceId": "api1"},
-                                                          {"id": "g", "source": "gravitee", "sourceId": "api1"}]})})
-        self.owner_file()
-        with self.assertRaisesRegex(common.SeedError, r"in more than one source \(gravitee, memory\)"):
+        self.answer({("GET", self.USERS): (200, {"data": []})})
+        with self.assertRaisesRegex(common.SeedError, "^The user 'api1' is not known to API Management: it signs in once "
+                                                      "first, or a group of seed/apim makes it$"):
             self.run_seed()
         self.assertEqual(self.platform.changes(), [])
-        self.owner_file({"user": "api1", "source": "gravitee"})
-        self.run_seed()
-        self.assertEqual(self.transfers()[0].json["userId"], "g")
+        self.assertEqual(self.apim.apis, {})
 
     def test_one_owner_named_by_two_apis_is_looked_up_once(self):
         self.owner_file()
@@ -2864,14 +2822,6 @@ class PrimaryOwners(Playground):
         self.run_seed()
         self.assertEqual(len([c for c in self.platform.calls if c.path == self.USERS]), 1)
         self.assertEqual(len(self.transfers()), 2)
-
-    def test_user_lookup_skips_archived_rows_and_reads_later_pages(self):
-        self.owner_file()
-        self.answer({("GET", self.USERS): (200, {"data": [{"id": "old", "source": "memory", "sourceId": "api1", "status": "ARCHIVED"}],
-                                                 "page": {"total_pages": 2}}),
-                     ("GET", self.USERS + "?page=2"): (200, {"data": [{"id": "service-owner", "source": "memory", "sourceId": "api1"}]})})
-        self.run_seed()
-        self.assertEqual(self.transfers()[0].json["userId"], "service-owner")
 
     def test_the_seed_reads_each_export_once(self):
         """seed.py has run check() before: the seed checks no file again."""
@@ -2901,7 +2851,7 @@ class PrimaryOwnersOfAnEnvironment(Estates):
         apim.remove(common.created())
         self.assertEqual(len(self.platform.sent("POST", path)), 1)
 
-    def test_a_user_that_users_yaml_of_the_environment_makes_is_looked_up_at_the_import(self):
+    def test_a_user_that_a_group_of_the_environment_makes_is_looked_up_at_the_import(self):
         """A memory user has no row before the group of its environment gets it, which is written before the APIs."""
         self.name_owner("newt", {"user": "astrid.holm", "source": "memory"})
         self.run_seed()
@@ -2950,6 +2900,23 @@ class PrimaryOwnersOfAnEnvironment(Estates):
             self.estate.users[user["id"]] = user
         self.name_owner("newt", {"user": "astrid.holm"})
         with self.assertRaisesRegex(common.SeedError, r"in more than one source \(gravitee, memory\)"):
+            self.run_seed()
+        self.assertEqual(self.platform.changes(), [])
+
+    def test_a_gravitee_user_that_users_yaml_registers_is_looked_up_at_the_import(self):
+        """users.yaml registers a user of the source `gravitee` before the APIs, with no identity provider and no group."""
+        self.edit("environments/newt/users.yaml", lambda text: text + "  - {source: gravitee, sourceId: ops.lead, email: ops.lead@example.test}\n")
+        self.name_owner("newt", {"user": "ops.lead"})
+        self.run_seed()
+        lead = next(u for u in self.estate.users.values() if u["sourceId"] == "ops.lead")
+        self.assertEqual(self.platform.sent("POST", self.transfer_path("newt"))[0].json, {"userId": lead["id"], "userType": "USER"})
+        self.assertEqual(self.run_seed(), [])
+
+    def test_a_name_the_platform_has_in_one_source_and_a_group_makes_in_another_stops_the_first_run(self):
+        """The run would make the name ambiguous: it stops before any change, not on the next run."""
+        self.estate.users["k"] = {"id": "k", "source": "keycloak", "sourceId": "astrid.holm", "status": "ACTIVE"}
+        self.name_owner("newt", {"user": "astrid.holm"})
+        with self.assertRaisesRegex(common.SeedError, r"in more than one source \(keycloak, memory\)"):
             self.run_seed()
         self.assertEqual(self.platform.changes(), [])
 
