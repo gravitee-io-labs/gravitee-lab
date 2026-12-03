@@ -180,11 +180,32 @@ class Apim:
         self.categories[category["id"]] = category
         return 200, category
 
-    def update_category(self, call):
-        """An update replaces the category with the body, its key derived from the name again."""
-        category_id = call.path.rsplit("/", 1)[1]
-        self.categories[category_id] = {**call.json, "id": category_id, "key": call.json["name"].lower()}
-        return 200, self.categories[category_id]
+    def list_categories(self, call):
+        """The list gives a picture and a background as URLs only (AbstractCategoryResource.setPictures)."""
+        def listed(category):
+            row = {k: v for k, v in category.items() if k not in ("picture", "background")}
+            for k in ("picture", "background"):
+                if category.get(k):
+                    row[f"{k}_url"] = f"{V1}/configuration/categories/{category['id']}/{k}?hash=1"
+            return row
+        return 200, [listed(category) for category in self.categories.values()]
+
+    def update_categories(self, call):
+        """The update of a list (CategoryServiceImpl.update of a list): each category by the id of its body, replaced by the
+        body, its key derived from the name again, its picture and its background kept when the body leaves them out."""
+        updated = []
+        for body in call.json:
+            stored = self.categories.get(body.get("id"))
+            if stored is None:
+                continue
+            category = {k: v for k, v in body.items() if k not in ("picture_url", "background_url")}
+            category["key"] = body["name"].lower()
+            for k in ("picture", "background"):
+                if category.get(k) is None and k in stored:
+                    category[k] = stored[k]
+            self.categories[body["id"]] = category
+            updated.append(category)
+        return 200, updated
 
     def delete_category(self, call):
         self.categories.pop(call.path.rsplit("/", 1)[1], None)
@@ -195,9 +216,9 @@ class Apim:
         return {
             ("GET", V1 + "/settings"): lambda call: (200, self.settings),
             ("POST", V1 + "/settings"): lambda call: self.settings.update(call.json) or 200,
-            ("GET", V1 + "/configuration/categories"): lambda call: (200, list(self.categories.values())),
+            ("GET", V1 + "/configuration/categories"): self.list_categories,
             ("POST", V1 + "/configuration/categories"): self.create_category,
-            ("PUT", re.compile(V1 + "/configuration/categories/[^/]+")): self.update_category,
+            ("PUT", V1 + "/configuration/categories"): self.update_categories,
             ("DELETE", re.compile(V1 + "/configuration/categories/[^/]+")): self.delete_category,
             ("GET", V2 + "/apis"): self.list_apis,
             ("POST", V2 + "/apis/_import/definition"): self.import_api,
@@ -313,12 +334,14 @@ class FirstRun(Playground):
         self.seed_files({"apim/categories/orchid.yaml": "name: Orchid\ndescription: The Orchid APIs\n"})
         self.run_seed()
         category = self.record("Orchid")["id"]
-        self.apim.categories[category].update(hidden=True, order=3)
+        self.apim.categories[category].update(hidden=True, order=3, picture="data:image/png;base64,cA==",
+                                              background="data:image/png;base64,Yg==")   # set in the console
         self.seed_files({"apim/categories/orchid.yaml": "name: Orchid\ndescription: Every Orchid API\n"})
-        path = V1 + "/configuration/categories/" + category
-        self.assertEqual(self.run_seed(), [("PUT", path)])
-        self.assertEqual(self.apim.categories[category]["description"], "Every Orchid API")
-        self.assertEqual((self.apim.categories[category]["hidden"], self.apim.categories[category]["order"]), (True, 3))
+        self.assertEqual(self.run_seed(), [("PUT", V1 + "/configuration/categories")])
+        stored = self.apim.categories[category]
+        self.assertEqual(stored["description"], "Every Orchid API")
+        self.assertEqual((stored["hidden"], stored["order"], stored["picture"], stored["background"]),
+                         (True, 3, "data:image/png;base64,cA==", "data:image/png;base64,Yg=="))
         self.assertEqual(self.run_seed(), [])
 
     def test_a_category_owned_by_someone_else_is_left_alone(self):
@@ -329,11 +352,16 @@ class FirstRun(Playground):
         self.assertEqual(self.platform.changes(), [])
         self.assertEqual(common.created(), [])
 
-    def test_duplicate_category_names_are_refused_before_any_write(self):
-        self.seed_files({"apim/categories/a.yaml": "name: Orchid\n", "apim/categories/b.yaml": "name: ORCHID\n"})
-        with self.assertRaisesRegex(common.SeedError, "two categories are named ORCHID"):
-            self.run_seed()
-        self.assertEqual(self.platform.changes(), [])
+    def test_a_category_file_the_seed_cannot_take_is_refused_before_any_write(self):
+        for files, message in (({"a.yaml": "name: Orchid\nkey: orchid\n"}, "a.yaml: a category takes name and description"),
+                               ({"a.yaml": "name: Orchid\ndescription: [x]\n"}, "a.yaml: a category's description is text"),
+                               ({"a.yaml": "description: Orchid\n"}, "a.yaml: a category needs a name"),
+                               ({"a.yaml": "name: Orchid\n", "b.yaml": "name: ORCHID\n"}, "b.yaml: two categories are named ORCHID")):
+            with self.subTest(message=message):
+                self.seed_files({"apim/categories/" + name: text for name, text in files.items()})
+                with self.assertRaisesRegex(common.SeedError, message):
+                    self.run_seed()
+                self.assertEqual(self.platform.changes(), [])
 
     def test_every_api_is_imported_published_deployed_and_started(self):
         self.run_seed()

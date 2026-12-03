@@ -300,9 +300,9 @@ class ApiManagement:
 
     def categories(self, specs):
         """Make the categories of this seed before imports refer to their APIM keys, and write over one of the seed's what
-        its file says when it differs. An update replaces the whole category (CategoryServiceImpl.update), so it sends the
-        row as it was read with the file's keys over it: its `picture_url` keeps its picture; a background, which the list
-        gives as a URL only, is not kept."""
+        its file says when it differs. An update replaces the whole category, so it sends the row as it was read with the
+        file's keys over it, through the update of a list (CategoryServiceImpl.update of a list): it keeps the picture and
+        the background that the list gives as URLs only, where the update of one category drops the background."""
         if not specs:
             return
         path = f"{self.v1}/configuration/categories"
@@ -316,7 +316,7 @@ class ApiManagement:
                 if contains(row, spec):
                     log(SECTION, f"Category exists: {name}")
                 else:
-                    self.api.put(f"{path}/{row['id']}", json={**row, **spec}, what=f"Category {name}")
+                    self.api.put(path, json=[{**row, **spec}], what=f"Category {name}")
                     log(SECTION, f"✓ Category updated: {name}")
                 continue
             with making(SECTION, "category", "categories", name, missing=True):

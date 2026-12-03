@@ -192,6 +192,15 @@ class Problems(Made):
             (str(folder / "seed/apim/groups/quality.yaml"), "nobody is no user of users.yaml: add it there, or flag the member `external: true`"),
             (str(folder / "seed/apim/groups/support.yaml"), "a group needs a hrid and a name")])
 
+    def test_what_a_category_file_of_the_platforms_own_environment_cannot_say_is_found(self):
+        files = {"seed/apim/categories/a.yaml": "description: Nameless\n", "seed/apim/categories/b.yaml": "name: Orchid\nkey: orchid\n",
+                 "seed/apim/categories/c.yaml": "name: Fern\ndescription: [x]\n", "seed/apim/categories/d.yaml": "name: Lily\n",
+                 "seed/apim/categories/e.yaml": "name: LILY\n"}
+        folder = self.playground(files)
+        self.assertEqual([(Path(p.path).name, p.message) for p in seedlint.problems(folder)], [
+            ("a.yaml", "a category needs a name"), ("b.yaml", "a category takes name and description"),
+            ("c.yaml", "a category's description is text"), ("e.yaml", "two categories are named LILY")])
+
     def test_an_environment_folder_without_its_file_says_so(self):
         folder = self.playground({"seed/environments/newt/users.yaml": "users: []\n"})
         self.assertEqual(self.found(folder), [("environment", "seed/environments/newt/environment.yaml", 0)])
@@ -272,7 +281,8 @@ class Studios(Made):
                 ("subscriptions: [{application: Copilot, apiKey: abc}]\n", AGENTS_STUDIO, "an apiKey needs a plan with API keys"),
                 ("subscriptions: [{application: Copilot, plan: Registration}]\n", AGENTS_STUDIO, "'Registration' is no plan"),
                 ("subscriptions: [{apiKey: abc}]\n", STUDIO, "each names its application"),
-                ("subscriptions: {application: Copilot}\n", STUDIO, "subscriptions is a list of")):
+                ("subscriptions: {application: Copilot}\n", STUDIO, "subscriptions is a list of"),
+                ("categories: orchid\n", STUDIO, "categories is a list of APIM category keys")):
             with self.subTest(text=text, message=message):
                 compose = SERVICE + "      NUMBER: '1234'\n"
                 folder = self.playground({**GOOD, "seed/aim/studios/desk.yaml": studio + text}, compose=compose)

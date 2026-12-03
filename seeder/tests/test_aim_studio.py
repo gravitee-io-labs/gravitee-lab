@@ -776,6 +776,13 @@ class WhatItNeeds(Studios):
         self.file(STUDIO.split("humanApproval:")[0])
         aim_proxies.check()
 
+    def test_categories_that_are_no_list_of_keys_are_refused_before_any_change(self):
+        self.version("4.13.5", versions.APIM)
+        self.file(STUDIO.split("humanApproval:")[0] + "categories: orchid\n")
+        with self.assertRaisesRegex(common.SeedError, "^MCP studio Customer desk: categories is a list of APIM category keys$"):
+            aim_proxies.check()
+        self.assertEqual(self.platform.calls, [])
+
     def test_the_amp_demo_build_refuses_a_list_of_versions_before_any_change(self):
         self.version("4.13.0-amp-demo-SNAPSHOT", versions.APIM)
         self.file(STUDIO.replace('protocolVersion: "2025-11-25"', 'supportedProtocolVersions: ["2025-11-25", "2025-06-18"]'))
