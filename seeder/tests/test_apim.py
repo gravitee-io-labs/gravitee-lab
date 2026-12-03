@@ -2568,16 +2568,38 @@ class SharedPolicyGroups(Playground):
         self.assertEqual(self.apim.apis["rest-id"]["definition"]["plans"][0]["flows"][0]["request"], [POLICY_STEP])
         self.assertEqual(self.run_seed(), [])
 
-    def test_update_and_deploy_when_the_digest_changes_then_deploy_only_when_pending(self):
+    def test_update_and_deploy_when_the_file_changes_then_deploy_only_when_pending(self):
         self.run_seed()
         self.seed_files({POLICY_GROUP_FILE: json.dumps({**POLICY_GROUP, "description": "New"})})
         deploy = ("POST", POLICY_PATH + "/group-id/_deploy")
         self.assertEqual(self.run_seed(), [("PUT", POLICY_PATH + "/group-id"), deploy])
         self.assertEqual(self.platform.sent("PUT", POLICY_PATH + "/group-id")[0].json,
-                         {key: value for key, value in {**POLICY_GROUP, "description": "New"}.items() if key not in ("phase", "apiType")})
+                         {"crossId": "subscriber-controls", "name": "Subscriber controls", "description": "New",
+                          "prerequisiteMessage": "", "steps": POLICY_GROUP["steps"]})
         self.groups["group-id"]["lifecycleState"] = "PENDING"
         self.assertEqual(self.run_seed(), [deploy])
         self.assertEqual(self.run_seed(), [])
+
+    def test_a_field_the_file_no_longer_has_is_emptied(self):
+        # SharedPolicyGroup.update keeps a field the update leaves out, as update_group does
+        self.seed_files({POLICY_GROUP_FILE: json.dumps({**POLICY_GROUP, "description": "Old", "prerequisiteMessage": "Needs cache"})})
+        self.run_seed()
+        self.seed_files({POLICY_GROUP_FILE: json.dumps({key: value for key, value in POLICY_GROUP.items() if key != "steps"})})
+        self.assertEqual(self.run_seed(), [("PUT", POLICY_PATH + "/group-id"), ("POST", POLICY_PATH + "/group-id/_deploy")])
+        self.assertEqual({key: self.groups["group-id"][key] for key in ("description", "prerequisiteMessage", "steps")},
+                         {"description": "", "prerequisiteMessage": "", "steps": []})
+        self.assertEqual(self.run_seed(), [])
+
+    def test_a_group_edited_in_the_console_is_put_back_from_its_file(self):
+        deploy = ("POST", POLICY_PATH + "/group-id/_deploy")
+        for state in ("DEPLOYED", "PENDING"):   # deployed with the edit, or saved without deploying it
+            with self.subTest(state=state):
+                self.run_seed()
+                self.groups["group-id"].update(steps=[], lifecycleState=state)
+                self.assertEqual(self.run_seed(), [("PUT", POLICY_PATH + "/group-id"), deploy])
+                self.assertEqual(self.groups["group-id"]["steps"], POLICY_GROUP["steps"])
+                self.assertEqual(self.groups["group-id"]["lifecycleState"], "DEPLOYED")
+                self.assertEqual(self.run_seed(), [])
 
     def test_foreign_group_is_left_alone(self):
         self.groups["foreign"] = {**POLICY_GROUP, "id": "foreign", "lifecycleState": "DEPLOYED"}

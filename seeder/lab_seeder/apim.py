@@ -80,7 +80,9 @@ from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, contains, 
 SECTION = "apim"
 POLICY_GROUP = "shared-policy-group"
 POLICY_GROUPS = "shared-policy-groups"
-POLICY_GROUP_UPDATE = ("crossId", "name", "description", "prerequisiteMessage", "steps")   # UpdateSharedPolicyGroup
+# What UpdateSharedPolicyGroup takes, with what a file that leaves one out sends: the update keeps a field it is not sent
+# (SharedPolicyGroup.update), so a description, a prerequisite message or steps a file no longer has are sent empty
+POLICY_GROUP_UPDATE = {"crossId": "", "name": "", "description": "", "prerequisiteMessage": "", "steps": []}
 POLICY_GROUP_FIXED = ("apiType", "phase")   # what the create takes and the update cannot change
 FLOW_PHASES = {"request": "REQUEST", "response": "RESPONSE", "publish": "PUBLISH", "subscribe": "SUBSCRIBE",
                "entrypointConnect": "ENTRYPOINT_CONNECT", "interact": "INTERACT"}
@@ -541,10 +543,11 @@ class ApiManagement:
 
     def shared_policy_groups(self, specs):
         """The shared policy groups of this environment, before the imports of the APIs whose steps name them: made and
-        deployed, or, for one the seed made whose file changed (`digest`), updated and deployed again; deployed again too
-        when the platform holds a change it has not deployed. All are looked up and checked before the first write: a crossId
-        taken by a group the seed did not make stops the seed, and so does a file that changes the API type or the phase
-        of a group, which the update cannot carry (UpdateSharedPolicyGroup has neither)."""
+        deployed, or, for one the seed made that says something else than its file (an edit of the file, or one made in the
+        console), updated from its file and deployed again; deployed too when it holds its file but is not deployed. All are
+        looked up and checked before the first write of a group: a crossId taken by a group the seed did not make stops the
+        seed, and so does a file that changes the API type or the phase of a group, which the update cannot carry
+        (UpdateSharedPolicyGroup has neither)."""
         if not specs:
             return
         path, live, page = f"{self.v2}/{POLICY_GROUPS}", {}, 1
@@ -568,13 +571,10 @@ class ApiManagement:
         for spec in specs:
             name, state = self.scoped(spec["crossId"]), live.get(spec["crossId"])
             what = f"Shared policy group {self.scoped(spec['name'])}"
-            update = {key: spec[key] for key in POLICY_GROUP_UPDATE if key in spec}
+            update = {key: empty if spec.get(key) is None else spec[key] for key, empty in POLICY_GROUP_UPDATE.items()}
             wanted = {**update, **{key: spec[key] for key in POLICY_GROUP_FIXED}}
-            digest = digest_of(wanted)
             if state:
-                group_id = state["id"]
-                previous = next((x for x in created() if (x["product"], x["kind"], x["id"]) == (SECTION, POLICY_GROUP, group_id)), {})
-                changed = previous.get("digest") != digest
+                group_id, changed = state["id"], not contains(state, update)   # the list holds the steps for whoever may update them
                 if changed:
                     self.api.put(f"{path}/{group_id}", json=update, what=what)
             else:
@@ -584,8 +584,6 @@ class ApiManagement:
                 changed = True
             if changed or state.get("lifecycleState") != "DEPLOYED":
                 self.api.post(f"{path}/{group_id}/_deploy", what=what, idempotent=True)
-                if changed:
-                    record(SECTION, POLICY_GROUP, "shared policy groups", name, group_id, digest=digest, **self.scope())
                 log(SECTION, f"✓ {what} deployed")
             else:
                 log(SECTION, f"{what} exists")

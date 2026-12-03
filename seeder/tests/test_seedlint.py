@@ -13,6 +13,7 @@ goes wrong is run in a process of its own (`probed`), with a limit on both."""
 import ast
 import contextlib
 import io
+import itertools
 import json
 import os
 import random
@@ -1029,23 +1030,25 @@ class SharedPolicyGroupFiles(Made):
     """The ordinary environment diagnostics report the group reference with the API file's path."""
 
     def test_native_policy_group_references_are_checked_in_each_environment(self):
-        api = {"api": {"name": "Notices"}, "plans": [{"flows": [{"request": [POLICY_STEP]}]}]}
-        for scope in ("apim", "environments/newt"):
-            for phase in ("REQUEST", "RESPONSE"):
-                with self.subTest(scope=scope, phase=phase):
-                    path = f"seed/{scope}/apis/notices.json"
-                    files = {path: json.dumps(api),
-                             f"seed/{scope}/shared-policy-groups/controls.json": json.dumps({**POLICY_GROUP, "phase": phase})}
-                    if scope.startswith("environments/"):
-                        files[f"seed/{scope}/environment.yaml"] = "id: newt\nname: Newt\n"
-                    problems = seedlint.problems(self.playground(files, name=f"group-{scope.replace('/', '-')}-{phase.lower()}"))
-                    if phase == "REQUEST":
-                        self.assertEqual(problems, [])
-                    else:
-                        self.assertEqual(len(problems), 1, problems)
-                        self.assertTrue(problems[0].path.endswith(path))
-                        self.assertIn("must have phase REQUEST", problems[0].message)
-                        self.assertIn("::error", seedlint.render(problems, "github"))
+        # the platform takes a step's configuration as an object or as the text of one (ConfigurationSerializationMapper)
+        written = {**POLICY_STEP, "configuration": json.dumps(POLICY_STEP["configuration"])}
+        steps = (("object", POLICY_STEP), ("text", written))
+        for scope, phase, (text, step) in itertools.product(("apim", "environments/newt"), ("REQUEST", "RESPONSE"), steps):
+            with self.subTest(scope=scope, phase=phase, step=step):
+                api = {"api": {"name": "Notices"}, "plans": [{"flows": [{"request": [step]}]}]}
+                path = f"seed/{scope}/apis/notices.json"
+                files = {path: json.dumps(api),
+                         f"seed/{scope}/shared-policy-groups/controls.json": json.dumps({**POLICY_GROUP, "phase": phase})}
+                if scope.startswith("environments/"):
+                    files[f"seed/{scope}/environment.yaml"] = "id: newt\nname: Newt\n"
+                problems = seedlint.problems(self.playground(files, name=f"group-{scope.replace('/', '-')}-{phase.lower()}-{text}"))
+                if phase == "REQUEST":
+                    self.assertEqual(problems, [])
+                else:
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertTrue(problems[0].path.endswith(path))
+                    self.assertIn("must have phase REQUEST", problems[0].message)
+                    self.assertIn("::error", seedlint.render(problems, "github"))
 
     def test_a_step_naming_a_group_the_platform_makes_is_left_to_it_and_a_group_file_names_its_create_fields(self):
         # InitializeSharedPolicyGroupUseCase makes ai-rate-limit-and-request-token-limit in the platform's environments: no file has it
