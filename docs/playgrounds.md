@@ -513,21 +513,27 @@ ids. In a studio file (`seed/aim/studios/`, either shape) it is `primaryOwner`:
 primaryOwner: {user: payments.lead, source: memory}
 ```
 
-The user is one of the organization, not archived: one that has signed in once, or one that `users.yaml` makes (a memory
-user gets its row from a group of its environment that names it, see [Environments of its own](#environments-of-its-own)).
-The seed never creates a user for it. Every owner is looked up before the seed changes anything in API Management, and the
-owners of the studios before the first MCP proxy or studio is written, so a user the platform does not know stops the seed
-before its first write there. The one exception is a user that `users.yaml` of the API's own environment lists: it is looked
-up when the API is imported, after the users and the groups of that environment are written.
+The user is one of the organization, not archived: one that has signed in once, or one that a group of the API's own
+environment makes (`seed/apim/groups/` for an API of `seed/apim/apis/`; a memory user gets its row from a group that names it,
+see [Environments of its own](#environments-of-its-own)). The seed never creates a user for it. Every owner is looked up
+before the seed changes anything in API Management, and the owners of the studios before the first MCP proxy or studio is
+written, so a user the platform does not know stops the seed before its first write there, with the folder whose group would
+make it. The one exception is a user the platform does not have yet that a group of the API's own environment names: it is
+looked up again when the API is imported, after the groups of that environment are written. A user that only a group of
+another environment makes is not waited for, because the environments are written at the same time, and `users.yaml` alone
+makes no memory user.
 
 The owner is not part of what the seed imports, nor of the digest of the file: a file that changes its owner alone imports
 nothing again and replaces no API or studio. After a create, an update or a replacement, and on a run that finds the API up
-to date, the seed transfers the API to that user when it has another owner (`_transfer-ownership`). The seed's login, which
-the transfer leaves with the API's default role, keeps updating and deleting the API as an administrator of the
-organization. A file that no longer names an owner leaves the API with the owner it has, a removal transfers nothing back,
-and `created.json` records no owner. The `primaryOwner` of an export of the platform, an `id` of a user of the platform it
-came from and no `user`, is the import's: a new API gets that user as its owner, or the seed's login where no user has that
-id.
+to date, the seed transfers the API to that user when it has another owner (`_transfer-ownership`). The transfer leaves the
+seed's login with the API's default role, which only reads the API, so the seed keeps updating and deleting it only as an
+administrator of the organization: a file that names an owner stops the seed before its first write in that module when its
+login is not one (the `roles` of `GET /organizations/{org}/user`). The local `admin` is one (`roles:
+ORGANIZATION:ADMIN,ENVIRONMENT:ADMIN` in the Management API's `gravitee.yml`); the token of a [Gravitee Cloud
+deploy](#deploying-to-gravitee-cloud) is asked the same way on every run. A file that no longer names an
+owner leaves the API with the owner it has, a removal transfers nothing back, and `created.json` records no owner. The
+`primaryOwner` of an export of the platform, an `id` of a user of the platform it came from and no `user`, is the import's: a
+new API gets that user as its owner, or the seed's login where no user has that id.
 
 A model source file (`seed/aim/model-sources/`) is what the console's AI Models > Add models makes: where a provider serves
 its models. A models file whose `source` is the name of a model source goes into it, and any other into the manual source.
@@ -1265,9 +1271,12 @@ in `.env`, then run `make all`.
   `Key.API_PRIMARY_OWNER_MODE`) and `USER` (`ImportDefinitionCreateDomainService`, `ApiPrimaryOwnerFactory`); the import
   that updates an API leaves its owner (`UpdateApiDefinitionFromImportUseCase`). It ignores a key of the export it does not
   know. `POST /apis/{id}/_transfer-ownership` with `userId` and `userType: USER` does nothing when that user is the owner
-  already, and gives the previous owner the API's default role (`MembershipServiceImpl.transferOwnership`). An
-  administrator of the organization has every permission on every API, whatever its role on it
-  (`PermissionServiceImpl.hasPermission`).
+  already, and gives the previous owner the API's default role (`MembershipServiceImpl.transferOwnership`), `USER`, which
+  reads the API and cannot update or delete it (`DefaultRoleEntityDefinition`). An administrator of the organization (the
+  authority `ORGANIZATION:ADMIN`, from its role `ADMIN` of the organization) has every permission on every API, whatever its
+  role on it (`PermissionServiceImpl.hasPermission`), and `GET /organizations/{org}/user` lists that role in its `roles`
+  (`CurrentUserResource`, `UserServiceImpl.findByIdWithRoles`). A user of a source other than `gravitee` is registered
+  (`POST .../users`) only through an identity provider of the platform, which a memory user is not (`UserServiceImpl`).
 - An LLM proxy refuses an import over itself but takes the update of its entity: `PUT /apis/{id}` with the API as `GET`
   gives it, then a deployment. That is how a control's steps are switched without replacing the API. A step has
   `enabled`, and the gateway skips a disabled one. The Automation API (MCP proxies) takes `enabled` on a step too,

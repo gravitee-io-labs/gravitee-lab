@@ -59,8 +59,8 @@ import os
 from . import controls
 from . import gamma
 from . import versions
-from .apim import (ENDED, UNSUPPORTED, accept, digest_of, find_application, held_subscription, merge, owner_named, subscribe,
-                   transfer_ownership, user_id)
+from .apim import (ENDED, UNSUPPORTED, accept, digest_of, find_application, held_subscription, merge, owner_named,
+                   require_organization_admin, subscribe, transfer_ownership, user_id)
 from .common import (KEYS, OK, Api, SeedError, adopted, contains, created, excerpt, files, forget, has_seed, load, log, making, owned,
                      record, recorded, setting, slugify, wait_until, waits_for_gateway)
 
@@ -653,10 +653,13 @@ class McpProxies:
 
     def find_owners(self, studios):
         """The id of the primary owner each studio file names, looked up before the first change of this module: the users
-        that seed/apim makes are made by then."""
+        that seed/apim makes are made by then. A login that could not keep the studio's API once it gives it away stops it
+        there too."""
         for spec in studios:
             if "primaryOwner" in spec:
                 self.owners[spec["name"]] = user_id(self.g.org_v1, *owner_named(spec["primaryOwner"], f"MCP studio {spec['name']}"))
+        if self.owners:
+            require_organization_admin(self.g.org_v1, "/user", "MCP studios: a studio file")
 
     def studio(self, spec):
         """A studio made in one go, or in steps (`access` present): its keys tell apart. Then its primary owner, when its

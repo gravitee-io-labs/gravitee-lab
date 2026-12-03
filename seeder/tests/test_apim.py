@@ -21,6 +21,7 @@ V1 = "/management/organizations/DEFAULT/environments/DEFAULT"
 QUERY_SYNTAX = set('()[]{}:"~^*?!\\')   # what the search of applications reads as syntax, not as a character of the name
 V2 = "/management/v2/organizations/DEFAULT/environments/DEFAULT"
 GATEWAY = "http://gateway:8082"
+ME = {"id": "admin-id", "sourceId": "admin", "roles": [{"scope": "ORGANIZATION", "name": "ADMIN"}]}   # the seed's login
 NO_API = (404, "No context-path matches the request URI.")   # what the gateway answers when no API has the path
 ACME_BAKERY = PLAYGROUNDS / "acme-bakery" / "seed" / "apim"
 
@@ -216,6 +217,7 @@ class Apim:
     def routes(self):
         api = V2 + "/apis/[^/]+"
         return {
+            ("GET", "/management/organizations/DEFAULT/user"): (200, ME),
             ("GET", V1 + "/settings"): lambda call: (200, self.settings),
             ("POST", V1 + "/settings"): lambda call: self.settings.update(call.json) or 200,
             ("GET", V1 + "/configuration/categories"): self.list_categories,
@@ -1668,7 +1670,7 @@ class Estate(Apim):
             ("POST", re.compile(ENV + "/users")): self.register,
             ("DELETE", re.compile(ORG + "/users/[^/]+")): self.delete_user,
             ("GET", re.compile(ORG + "/search/users")): self.search,
-            ("GET", ORG + "/user"): (200, {"id": "admin-id", "sourceId": "admin"}),
+            ("GET", ORG + "/user"): (200, ME),
             ("GET", ORG + "/configuration/rolescopes/ENVIRONMENT/roles"): (200, [{"id": "role-user", "name": "USER"}, {"id": "role-admin", "name": "ADMIN"}]),
             ("PUT", re.compile(ORG + "/users/[^/]+/roles")): self.roles_of,
             ("GET", re.compile(AUTOMATION + "/groups/[^/]+")): self.get_group,
@@ -2765,19 +2767,28 @@ class PrimaryOwners(Playground):
         self.assertEqual([c for c in self.platform.calls if c.path == self.USERS], [])
         apim.check()
 
-    def test_updates_and_deletes_after_transfer_keep_the_seed_login(self):
+    def test_an_update_after_the_transfer_transfers_nothing_again(self):
         self.owner_file()
         self.run_seed()
-        login = self.transfers()[0].auth
         self.platform.calls.clear()
         self.edit("apim/apis/rest.json", lambda text: json.dumps({**json.loads(text), "api": {
             **json.loads(text)["api"], "description": "Updated after transfer"}}))
         self.run_seed()
         self.assertEqual(self.transfers(), [])
-        apim.remove(common.created())
-        writes = [c for c in self.platform.calls if c.method != "GET"]
-        self.assertTrue(writes)
-        self.assertTrue(all(c.auth == login for c in writes))
+
+    def test_a_login_that_is_no_administrator_of_the_organization_is_refused_before_its_first_write(self):
+        """A transfer leaves the login the API's default role, which reads the API only: only an administrator of the
+        organization would still update and delete it. A file that names no owner needs no such login."""
+        self.answer({("GET", "/management/organizations/DEFAULT/user"): (200, {"id": "seeder", "roles": [
+            {"scope": "ENVIRONMENT", "name": "ADMIN"}, {"scope": "ORGANIZATION", "name": "USER"}]})})
+        self.owner_file()
+        with self.assertRaisesRegex(common.SeedError, r"^API Management: an API export names a primary owner, and the seed's "
+                                                      r"login is no administrator of the organization"):
+            self.run_seed()
+        self.assertEqual(self.platform.changes(), [])
+        self.owner_file(None)
+        self.run_seed()
+        self.assertEqual(self.transfers(), [])
 
     def test_an_owner_that_names_no_user_is_refused_before_any_module_changes_anything(self):
         """A primaryOwner with no id is the seed's, and names a user as a sponsor does: the form of #118, `source` and
@@ -2831,7 +2842,7 @@ class PrimaryOwners(Playground):
             with self.subTest(users=users):
                 self.answer({("GET", self.USERS): (200, {"data": users})})
                 with self.assertRaisesRegex(common.SeedError, "^The user 'api1' is not known to API Management: it signs in once "
-                                                              "first, or seed/apim/users.yaml makes it$"):
+                                                              "first, or a group of seed/apim makes it$"):
                     self.run_seed()
                 self.assertEqual(self.platform.changes(), [])
                 self.assertEqual(self.apim.apis, {})
@@ -2897,10 +2908,48 @@ class PrimaryOwnersOfAnEnvironment(Estates):
         astrid = next(u for u in self.estate.users.values() if u["sourceId"] == "astrid.holm")
         self.assertEqual(self.platform.sent("POST", self.transfer_path("newt"))[0].json, {"userId": astrid["id"], "userType": "USER"})
 
-    def test_a_user_of_users_yaml_of_another_environment_is_looked_up_before_any_change(self):
-        """The environments are written at the same time: a user that another environment makes may not be there yet."""
+    def test_a_user_that_another_environment_makes_stops_the_seed_with_where_the_apis_own_makes_it(self):
+        """The environments are written at the same time, so a user that a group of another environment makes is not waited
+        for: every run stops before any change, and the message says where the API's own environment makes it, which seeds it."""
         self.name_owner("mallard", {"user": "astrid.holm"})
-        with self.assertRaisesRegex(common.SeedError, "The user 'astrid.holm' is not known to API Management"):
+        for _ in range(2):
+            with self.assertRaisesRegex(common.SeedError, r"^The user 'astrid.holm' is not known to API Management: it signs in "
+                                                          r"once first, or a group of seed/environments/mallard makes it$"):
+                self.run_seed()
+            self.assertEqual(self.platform.changes(), [])
+        self.edit("environments/mallard/users.yaml", lambda text: text + "  - {source: memory, sourceId: astrid.holm}\n")
+        self.edit("environments/mallard/groups/mallard-process.yaml",
+                  lambda text: text + "  - {source: memory, sourceId: astrid.holm, roles: {API: USER}}\n")
+        self.run_seed()
+        astrid = next(u for u in self.estate.users.values() if u["sourceId"] == "astrid.holm")
+        self.assertEqual(self.platform.sent("POST", self.transfer_path("mallard"))[0].json, {"userId": astrid["id"], "userType": "USER"})
+        self.assertEqual(self.run_seed(), [])
+
+    def test_an_api_of_the_platforms_own_environment_is_told_a_group_of_seed_apim(self):
+        self.edit("apim/apis/open.json", lambda text: json.dumps({
+            **json.loads(text), "api": {**json.loads(text)["api"], "primaryOwner": {"user": "astrid.holm"}}}))
+        with self.assertRaisesRegex(common.SeedError, r"^The user 'astrid.holm' is not known to API Management: it signs in "
+                                                      r"once first, or a group of seed/apim makes it$"):
+            self.run_seed()
+        self.assertEqual(self.platform.changes(), [])
+
+    def test_a_user_of_users_yaml_that_no_group_makes_stops_the_seed_before_any_change(self):
+        """A memory user has no provider to be registered with: only a group gets its row, so one that users.yaml lists and
+        no group names is not waited for."""
+        self.edit("environments/newt/users.yaml", lambda text: text + "  - {source: memory, sourceId: ops.lead}\n")
+        self.name_owner("newt", {"user": "ops.lead"})
+        with self.assertRaisesRegex(common.SeedError, r"^The user 'ops.lead' is not known to API Management: it signs in "
+                                                      r"once first, or a group of seed/environments/newt makes it$"):
+            self.run_seed()
+        self.assertEqual(self.platform.changes(), [])
+
+    def test_a_user_the_platform_has_is_looked_up_before_any_change_even_when_a_group_makes_it(self):
+        """Only a user the platform does not have yet is waited for: one it has in two sources stops the seed at once."""
+        for user in ({"id": "m", "source": "memory", "sourceId": "astrid.holm", "status": "ACTIVE"},
+                     {"id": "g", "source": "gravitee", "sourceId": "astrid.holm", "status": "ACTIVE"}):
+            self.estate.users[user["id"]] = user
+        self.name_owner("newt", {"user": "astrid.holm"})
+        with self.assertRaisesRegex(common.SeedError, r"in more than one source \(gravitee, memory\)"):
             self.run_seed()
         self.assertEqual(self.platform.changes(), [])
 

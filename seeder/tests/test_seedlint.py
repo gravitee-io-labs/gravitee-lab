@@ -1096,3 +1096,16 @@ class PrimaryOwners(Made):
             with self.subTest(owner=value):
                 document = {"api": {"name": "Open", "primaryOwner": value}}
                 self.assertEqual(seedlint.problems(self.playground({**GOOD, "seed/apim/apis/open.json": json.dumps(document)})), [])
+
+    def test_an_export_whose_api_is_no_object_is_a_finding_not_a_crash(self):
+        """export_owner reads no owner of it; what the environment check makes of it is the finding."""
+        case = 0
+        for api in ("Payments", ["x"], 5):
+            for path in ("seed/apim/apis/open.json", "seed/environments/newt/apis/open.json"):
+                with self.subTest(api=api, path=path):
+                    case += 1
+                    folder = self.playground({**GOOD, path: json.dumps({"api": api}),
+                                              "seed/environments/newt/environment.yaml": "id: newt\nname: Newt\n"}, name=f"shape-{case}")
+                    [problem] = seedlint.problems(folder)
+                    self.assertEqual(problem.check, "environment")
+                    self.assertIn("cannot be checked: AttributeError", problem.message)

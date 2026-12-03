@@ -31,6 +31,7 @@ TOKEN_URL = "http://am-gateway:8092/acme-bakery/oauth/token"
 TOOLS = ["list_accounts", "get_balance", "list_transactions", "transfer_funds", "freeze_card", "get_exchange_rate",
          "simulate_loan", "find_branches"]
 HRID = "acme-bakery-mcp-proxy"
+ME = "/management/organizations/DEFAULT/user"   # the seed's login, with its roles
 
 
 def ids(call):
@@ -1059,7 +1060,8 @@ class StudioOwnerCases:
         def transfer(call):
             self.world.apis[ids(call)[0]]["primaryOwner"] = {"id": call.json["userId"]}
             return 204
-        self.answer({("GET", self.USERS): lambda call: (200, {"data": [
+        self.answer({("GET", ME): (200, {"id": "seeder", "roles": [{"scope": "ORGANIZATION", "name": "ADMIN"}]}),
+                     ("GET", self.USERS): lambda call: (200, {"data": [
             {"id": "archived", "source": "memory", "sourceId": "api1", "status": "ARCHIVED"},
             {"id": "owner-" + call.params["q"], "source": "memory", "sourceId": call.params["q"]}]}),
                      ("POST", re.compile(V2 + "/apis/[^/]+/_transfer-ownership")): transfer})
@@ -1162,19 +1164,24 @@ class StudioOwnerCases:
         self.seed()
         self.assertEqual(self.transfers()[0].json["userId"], "g")
 
-    def test_later_updates_and_deletes_keep_the_seed_login(self):
+    def test_a_later_update_transfers_nothing_again(self):
         self.owner_file()
         self.seed()
-        login = self.transfers()[0].auth
         changed = self.owner_text.replace("fga: true", "fga: false").replace("  enabled: true", "  enabled: false")
         self.owner_file(text=changed)
         self.platform.calls.clear()
         self.seed()
         self.assertEqual(self.transfers(), [])
-        aim_proxies.remove(common.created())
-        writes = [c for c in self.platform.calls if c.method != "GET"]
-        self.assertTrue(writes)
-        self.assertTrue(all(c.auth == login for c in writes))
+
+    def test_a_login_that_is_no_administrator_of_the_organization_is_refused_before_the_first_change_of_the_module(self):
+        """A transfer leaves the login the API's default role, which reads the API only: only an administrator of the
+        organization would still update and delete the studio's API."""
+        self.platform.add({("GET", ME): (200, {"id": "seeder", "roles": [{"scope": "ENVIRONMENT", "name": "ADMIN"}]})})
+        self.owner_file()
+        with self.assertRaisesRegex(common.SeedError, r"^MCP studios: a studio file names a primary owner, and the seed's login "
+                                                      r"is no administrator of the organization"):
+            self.seed()
+        self.assertEqual(self.platform.changes(), [])
 
     def test_an_owner_that_names_no_user_is_refused_before_any_change(self):
         """As a sponsor: {user: NAME} with its source where two sources have that name, and nothing else."""
