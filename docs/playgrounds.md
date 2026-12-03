@@ -482,6 +482,7 @@ except API exports, which are `.json` (`seed/apim/apis/*.json`, and the `apis/*.
 | `seed/am/gamma-link.yaml` | The link from Gamma to the AM domain | Gamma and AM APIs |
 | `seed/openfga/*.yaml` | OpenFGA store file (`fga store import`) | OpenFGA API |
 | `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, one of each kind), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (registered from their card, `url`, or from 4.14 (4.14.0-alpha.1 and 4.14.x) entered by hand from their `definition`; from 4.14 an agent file may name its `sponsor`, a user; on the amp-demo build and from 4.14 it may carry its `identity` and its `access` to the plan of a studio, of an MCP proxy (`mcpProxy`), or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, and from 4.14 a file that gives `access` gives an `identity` too, and its `identity` may be the `clientId` of a `provider`), Agent Identity Providers (`agent-identity-providers`, from 4.14: a `name` and its `issuerUrl`, the issuer of the identity provider as people reach it), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and, for one built in steps with `access`, `authorization.agentIdentityResolution` for a policy that reads the agent), dashboards, governance (approval rules and settings, compliance; from 4.14 the rules alone, each with its `approvers`, users or groups, its `timeToDecideSeconds` and its `timeToRunSeconds` (3600 at a create when the file gives none)); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
+| `seed/edge/configuration.yaml` | Shared environment configuration: gateway and reactor URLs, proxy DNS domains and ordered routes, Shadow AI domains and reporting interval | Edge Management Gamma API |
 | `seed/authz/entities.yaml`, `policies/*.yaml`, `schema.yaml`, `schemas/*.yaml` | Authorization Management: what the policies are about (with `sync: access-management`, the users, groups and agents of Access Management, and with `catalog`, what the AI catalog holds), GAPL policies of each type, the schema of the editor | Gamma API |
 | `seed/k8s/*.yaml` | Kubernetes manifests: a namespace, a Secret, a `ManagementContext` for the Gravitee Kubernetes Operator. One manifest to a file, in name order | Server-side apply on the cluster of `KUBECONFIG` |
 | `seed/controls.yaml` | The protections the lessons switch on | The APIs of the files above, aligned to the mode on every run |
@@ -625,6 +626,51 @@ resource, the gateway and AM addresses shown to clients. Acme Shop's seed files 
 they use, to tell which license features the playground needs and where it can be deployed, in `seed/apim/` and in each
 environment of its own: the entrypoints, endpoints and resources, the policy of every flow step and the security of every
 plan.
+
+Configure Edge Management with `seed/edge/configuration.yaml`, in the same shape the Edge configuration API reads.
+A first save gives `gatewayUrl`, `reactorUrl`, `proxy`, and `shadowAi`. Later seeds merge only the fields the file gives
+onto the live configuration and save only when something differs. Set the addresses with variables and create the
+interception APIs through `seed/apim/apis/`.
+
+**API Management 4.13.6** uses flat proxy domains and ordered routes:
+
+```yaml
+gatewayUrl: '${EDGE_GATEWAY_URL}'
+reactorUrl: '${EDGE_REACTOR_URL}'
+proxy:
+  dnsDomains:
+    - {name: api.example.com}
+  routes:
+    - {pathPrefix: /v1/messages, apiPath: /interception/claude, provider: anthropic}
+shadowAi:
+  domains:
+    - {name: api.example.com}
+  reportInterval: PT2M
+```
+
+**API Management 4.14.0-alpha.1** uses per-app interception. Use the app name from the Edge catalog and give it its domains
+and routes. Each route takes a keyless or OAuth2 plan. This example uses a keyless plan:
+
+```yaml
+gatewayUrl: '${EDGE_GATEWAY_URL}'
+reactorUrl: '${EDGE_REACTOR_URL}'
+proxy:
+  apps:
+    - name: Claude Code
+      format: ANTHROPIC
+      vendor: ANTHROPIC
+      domains:
+        - {name: api.example.com}
+      routes:
+        - path: /v1/messages
+          apiPath: /interception/claude
+          apiId: '${EDGE_API_ID}'
+          planId: '${EDGE_PLAN_ID}'
+shadowAi:
+  domains:
+    - {name: api.example.com}
+  reportInterval: PT2M
+```
 
 ### Environments of its own
 
@@ -772,7 +818,8 @@ replaces or deletes only what that record says it created:
 - A Gamma credential's secret is sent again when the file gives another, a key fixed or rotated in the settings of the
   playground and then Re-seed: the credential keeps its id, so the providers that name it get the new key. The record keeps a
   fingerprint of the secret, never the secret.
-- The approval settings of the environment are the one thing it replaces that it did not create: it records the values they had, and a removal puts them back unless someone changed them since.
+- The seed records the previous approval settings and Edge configuration. Removal restores them if they still match
+  what the seed wrote. If the playground first set up Edge, removal warns that interception still points at its APIs.
 - The entities of an `entities:` list are recorded once for their source, with their ids in the order they were saved.
 - An [environment of its own](#environments-of-its-own) is never created, changed or deleted. A group, a portal, its theme
   or a page with the hrid of one of its own, that it did not create, is an error, and so is a page of an API itself with
