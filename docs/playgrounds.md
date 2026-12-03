@@ -472,6 +472,7 @@ except API exports, which are `.json` (`seed/apim/apis/*.json`, and the `apis/*.
 | Folder | Format | Created through |
 |---|---|---|
 | `seed/apim/apis/*.json` | APIM API export (v4 definition) | `_import/definition` |
+| `seed/apim/categories/*.yaml` | APIM categories in the platform's own environment, one `name` and optional `description` per file. APIM derives the key from the name. Created before API imports, written again when the file of one the seed created says something else, and removed after their APIs | APIM Management API |
 | `seed/apim/settings.yaml`, `applications/*.yaml`, `subscriptions/*.yaml` | Environment settings, applications, subscriptions | APIM Management API |
 | `seed/apim/users.yaml`, `groups/*.yaml` | The users and groups of the platform's own environment, written as those of an environment of its own: a memory user gets its row before its first sign-in, so that other seed files can name it, such as an agent's `sponsor` or the `approvers` of an approval rule, a user or a group. An API of `seed/apim/` names its groups by name, as an import reads them; an application of `seed/apim/` names none, and the seed refuses one that does. A memory user needs its username and a bcrypt hash of its password in the Management API's configuration, as [those of an environment](#environments-of-its-own) do, so a playground that has these files runs on *This machine* only | APIM Management API, Automation API |
 | `seed/environments/<id>/environment.yaml` | The id, name and description of an environment of its own | Nothing: the seed [never creates it](#environments-of-its-own) |
@@ -561,6 +562,9 @@ These keys serve the lessons:
 - `analytics` says what the gateway records of the calls: `logging` (`mode`, `phase`, `content`), `tracing` and
   `otelLogs`, as the API keeps them. It is written over what the platform made, on every run. An MCP proxy file takes the
   same key.
+- `categories` lists the APIM category keys of a studio. Use the same keys as in the API export's `api.categories`.
+  For example, use `categories: [litellm]` with a category named `LiteLLM`. Omit the field to keep the studio's categories,
+  or give `[]` to clear them. Leave categories that already exist outside the seed out of `seed/apim/categories/`.
 - `flows` lists custom flows of the studio's API, each with a unique `name`, in the APIM flow format (`enabled`,
   `selectors`, `request`, `response`, `subscribe`, `publish`), without an `id`. Each is written whole, on every run that
   finds it different: a phase or the selectors it leaves out are empty, so a step removed from the file is removed from
@@ -817,9 +821,9 @@ not set`, and a variable a seed file uses with no value stops it with the file's
 The seed records what it creates, never what existed, in `.state/created.json` of its folder (git-ignored). It
 replaces or deletes only what that record says it created:
 
-- An API at the same path as one of its own, an APIM application, a Gamma object, a policy or a dashboard with the same
-  name as one of its own, that it did not create, is an error. So is an authorization engine configured otherwise,
-  which is a warning when the engine is marked `optional`.
+- An API at the same path as one of its own, an APIM application, an APIM category, a Gamma object, a policy or a
+  dashboard with the same name as one of its own, that it did not create, is an error. So is an authorization engine
+  configured otherwise, which is a warning when the engine is marked `optional`.
 - An AM domain, an AM application or an OpenFGA store that it finds by name or client ID is updated, never deleted.
 - An APIM application it made, whose client ID an agent's identity of `seed/aim/agents` now takes and that
   `seed/apim/applications` no longer gives, is deleted (archived, which closes its subscriptions) right before the agent

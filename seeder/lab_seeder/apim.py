@@ -76,7 +76,7 @@ from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, contains, 
                      owned, parallel, pause, together, record, recorded, seed_file, setting, unmade, wait_until)
 
 SECTION = "apim"
-ORDER = ["subscription", "application", "api", "group", "user", "membership"]   # what depends on what: removed first
+ORDER = ["subscription", "application", "api", "category", "group", "user", "membership"]   # dependents first
 ENVIRONMENTS = "environments"   # the folder of seed/ that holds one folder for each extra environment
 ENVIRONMENT = re.compile(r"[a-z0-9-]+")
 # What the platform answers when it is asked to register a user of a source it holds no provider for: a memory user is no such
@@ -297,6 +297,32 @@ class ApiManagement:
         url = os.getenv("GATEWAY_INTERNAL_URL")
         if url:
             self.gateway, self.deadline = Api(url), time.time() + int(setting("GATEWAY_READY_TIMEOUT", "300"))
+
+    def categories(self, specs):
+        """Make the categories of this seed before imports refer to their APIM keys, and write over one of the seed's what
+        its file says when it differs. An update replaces the whole category, so it sends the row as it was read with the
+        file's keys over it, through the update of a list (CategoryServiceImpl.update of a list): it keeps the picture and
+        the background that the list gives as URLs only, where the update of one category drops the background."""
+        if not specs:
+            return
+        path = f"{self.v1}/configuration/categories"
+        existing = {row["name"].casefold(): row for row in self.api.get(path).json()}
+        for spec in specs:
+            name = spec["name"]
+            row = existing.get(name.casefold())
+            if row is not None:
+                if not recorded(SECTION, "category", row["id"]) and not adopted(SECTION, "category", name, row["id"]):
+                    raise SeedError(f"Category {name}: the name is taken by a category the seed did not create")
+                if contains(row, spec):
+                    log(SECTION, f"Category exists: {name}")
+                else:
+                    self.api.put(path, json=[{**row, **spec}], what=f"Category {name}")
+                    log(SECTION, f"✓ Category updated: {name}")
+                continue
+            with making(SECTION, "category", "categories", name, missing=True):
+                added = self.api.post(path, json=spec, what=f"Category {name}").json()
+                record(SECTION, "category", "categories", name, added["id"])
+            log(SECTION, f"✓ Category created: {name}")
 
     # --- The environment, its users and its groups ----------------------------------------
 
@@ -1001,15 +1027,45 @@ def own_people():
     return wanted
 
 
-def seed_own(apim, settings, people, loaded, applications, subscriptions):
+def category_problem(spec):
+    """What a file of seed/apim/categories cannot say."""
+    name = spec.get("name") if isinstance(spec, dict) else None
+    if not isinstance(name, str) or not name.strip():
+        return "a category needs a name"
+    if spec.keys() - {"name", "description"}:
+        return "a category takes name and description"
+    if "description" in spec and not isinstance(spec["description"], str):
+        return "a category's description is text"
+    return None
+
+
+def own_categories():
+    """Read and check the category files before the first APIM write."""
+    names = set()
+    specs = []
+    for path in files("apim", "categories"):
+        spec = load(path)
+        problem = category_problem(spec)
+        if problem:
+            raise SeedError(f"seed/apim/categories/{path.name}: {problem}")
+        name = spec["name"].casefold()
+        if name in names:
+            raise SeedError(f"seed/apim/categories/{path.name}: two categories are named {spec['name']}")
+        names.add(name)
+        specs.append(spec)
+    return specs
+
+
+def seed_own(apim, settings, people, loaded, applications, subscriptions, categories):
     """The platform's own environment, from seed/apim/ (`loaded`: its API files, read; `people`: its users and groups, and
-    `applications`: its applications, read), in the order of an extra environment: its users, settings and groups, then the
+    `applications`: its applications, read), in this order: users, settings, groups and categories, then the
     APIs and the applications, which do not depend on one another, so they are made at the same time (SEED_WORKERS), then
     the subscriptions, which name both."""
     apim.users(people["users"])
     if settings:
         apim.settings(load(settings))
     parallel(apim.group, people["groups"])
+    apim.categories(categories)
     together([lambda each=each: apim.import_api(*each) for each in loaded]
              + [lambda spec=spec: apim.application(spec) for spec in applications])
     parallel(apim.subscription, [spec for path in subscriptions for spec in load(path).get("subscriptions", [])])
@@ -1035,12 +1091,13 @@ def seed():
     apis = files("apim", "apis", suffixes=(".json",))
     applications, subscriptions = [load(path) for path in files("apim", "applications")], files("apim", "subscriptions")
     people = own_people()
+    categories = own_categories()
     # The groups an application of seed/apim/ would name are refused, not left out: only an environment of its own reads them
     named = [str(spec.get("name")) for spec in applications if spec.get("groups")]
     if named:
         raise SeedError(f"seed/apim/applications: {', '.join(named)} names groups, which an application of the platform's own environment does not take")
     environments = [read_environment(folder) for folder in folders(ENVIRONMENTS)]   # nothing is changed before they are all read
-    if not (settings or apis or applications or subscriptions or people["users"] or people["groups"] or environments):
+    if not (settings or apis or applications or subscriptions or people["users"] or people["groups"] or categories or environments):
         return
     apim = ApiManagement()
     apim.connect()
@@ -1054,7 +1111,7 @@ def seed():
         {**definition, "api": {**definition.get("api", {}), "name": scope.scoped(definition.get("api", {}).get("name", file_name))}}
         for scope, wanted in zip(scopes, environments) for definition, file_name in wanted["apis"]]
     # The environments do not depend on one another either: each is one step, and the platform's own is another
-    together([lambda: seed_own(apim, settings, people, loaded, applications, subscriptions)]
+    together([lambda: seed_own(apim, settings, people, loaded, applications, subscriptions, categories)]
              + [lambda each=each: seed_environment(*each) for each in zip(scopes, environments)])
     if common.waits_for_gateway():
         wait_for_gateway(apim, definitions)
@@ -1087,6 +1144,8 @@ def remove(records):
             apim.api.delete(f"{apim.v1}/applications/{x['id']}")
         elif x["kind"] == "group":
             apim.api.delete(f"{apim.v1}/configuration/groups/{x['id']}")
+        elif x["kind"] == "category":
+            apim.api.delete(f"{apim.v1}/configuration/categories/{x['id']}")
         elif x["kind"] == "user":
             try:
                 apim.api.delete(f"{apim.org_v1}/users/{x['id']}")

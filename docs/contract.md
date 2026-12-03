@@ -220,6 +220,7 @@ returns before it reads a setting or connects.
 | `apim/settings.yaml` | Environment settings |
 | `apim/apis` | API exports, `.json` |
 | `apim/applications` | Applications |
+| `apim/categories` | API Management categories of the platform's own environment |
 | `apim/subscriptions` | Subscriptions |
 | `apim/users.yaml` | Users of the platform's own environment |
 | `apim/groups` | Groups of the platform's own environment, with their members |
