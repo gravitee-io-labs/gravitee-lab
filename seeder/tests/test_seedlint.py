@@ -13,6 +13,7 @@ goes wrong is run in a process of its own (`probed`), with a limit on both."""
 import ast
 import contextlib
 import io
+import itertools
 import json
 import os
 import random
@@ -35,6 +36,7 @@ from lab_seeder.seedlint import Problem, Report
 from lab_seeder.testkit import PLAYGROUNDS
 
 from . import chained, doubling, fanned, flowing
+from .test_apim import POLICY_GROUP, POLICY_STEP
 
 SEEDER = Path(seedlint.__file__).resolve().parents[1]
 SERVICE = ("services:\n  seed:\n    labels: {io.gravitee.role: seed}\n    environment:\n      APIM_URL: http://apim\n"
@@ -1022,3 +1024,44 @@ class StudioShapes(Made):
         for auth in ("null", "[{api: Test, type: bearer, token: tool-token}, {api: Test, type: elicitation-oauth, scopes: [read]}]"):
             with self.subTest(auth=auth):
                 self.assertEqual(self.studio(STUDIO + f"upstreamAuth: {auth}\n"), [])
+
+
+class SharedPolicyGroupFiles(Made):
+    """The ordinary environment diagnostics report the group reference with the API file's path."""
+
+    def test_native_policy_group_references_are_checked_in_each_environment(self):
+        # the platform takes a step's configuration as an object or as the text of one (ConfigurationSerializationMapper)
+        written = {**POLICY_STEP, "configuration": json.dumps(POLICY_STEP["configuration"])}
+        steps = (("object", POLICY_STEP), ("text", written))
+        for scope, phase, (text, step) in itertools.product(("apim", "environments/newt"), ("REQUEST", "RESPONSE"), steps):
+            with self.subTest(scope=scope, phase=phase, step=step):
+                api = {"api": {"name": "Notices"}, "plans": [{"flows": [{"request": [step]}]}]}
+                path = f"seed/{scope}/apis/notices.json"
+                files = {path: json.dumps(api),
+                         f"seed/{scope}/shared-policy-groups/controls.json": json.dumps({**POLICY_GROUP, "phase": phase})}
+                if scope.startswith("environments/"):
+                    files[f"seed/{scope}/environment.yaml"] = "id: newt\nname: Newt\n"
+                problems = seedlint.problems(self.playground(files, name=f"group-{scope.replace('/', '-')}-{phase.lower()}-{text}"))
+                if phase == "REQUEST":
+                    self.assertEqual(problems, [])
+                else:
+                    self.assertEqual(len(problems), 1, problems)
+                    self.assertTrue(problems[0].path.endswith(path))
+                    self.assertIn("must have phase REQUEST", problems[0].message)
+                    self.assertIn("::error", seedlint.render(problems, "github"))
+
+    def test_a_step_naming_a_group_the_platform_makes_is_left_to_it_and_a_group_file_names_its_create_fields(self):
+        # InitializeSharedPolicyGroupUseCase makes ai-rate-limit-and-request-token-limit in the platform's environments: no file has it
+        step = {"policy": "shared-policy-group-policy", "configuration": {"sharedPolicyGroupId": "ai-rate-limit-and-request-token-limit"}}
+        api = {"api": {"name": "Notices"}, "plans": [{"flows": [{"request": [step], "response": [step]}]}]}
+        for scope in ("apim", "environments/newt"):
+            for case, (group, said) in enumerate(((None, []), ({**POLICY_GROUP, "phase": "RESPONSE"}, []),
+                                ({"crossId": "subscriber-controls", "steps": []}, ["a shared policy group needs name, apiType, phase"]))):
+                with self.subTest(scope=scope, group=group):
+                    files = {f"seed/{scope}/apis/notices.json": json.dumps(api)}
+                    if group is not None:
+                        files[f"seed/{scope}/shared-policy-groups/controls.json"] = json.dumps(group)
+                    if scope.startswith("environments/"):
+                        files[f"seed/{scope}/environment.yaml"] = "id: newt\nname: Newt\n"
+                    problems = seedlint.problems(self.playground(files, name=f"platform-group-{scope.replace('/', '-')}-{case}"))
+                    self.assertEqual([p.message for p in problems], said)

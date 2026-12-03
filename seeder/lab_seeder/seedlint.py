@@ -456,8 +456,8 @@ def _people(folder, given, rendered, says, specs):
 
 def _own_findings(folder, variables, found=None):
     """[(path under the folder, what is wrong)] in seed/apim, the platform's own environment: its users.yaml and groups/,
-    checked as those of a folder of seed/environments are, and its categories/ (apim.category_problem, two of one name).
-    Its APIs name groups by name, as an import reads them, which may be groups the platform holds already, so they are not
+    checked as those of a folder of seed/environments are, its categories/ (apim.category_problem, two of one name) and
+    its shared-policy-groups/ (_policy_groups). Its APIs name groups by name, as an import reads them, which may be groups the platform holds already, so they are not
     checked against the folder. `found` is as for _environment_findings."""
     found = [] if found is None else found
     rendered, says, specs = _reader(folder, variables, found)
@@ -473,7 +473,18 @@ def _own_findings(folder, variables, found=None):
         if name in names:
             says(path, f"two categories are named {_brief(category['name'])}")
         names.add(name)
+    _policy_groups(None, rendered, says, specs)
     return found
+
+
+def _policy_groups(given, rendered, says, specs, definitions=None):
+    """The shared-policy-groups/ of a folder, checked as the seed checks them (apim.policy_group_problems) against its API
+    exports (`definitions`, [(definition, path)], read here when the caller has not read them)."""
+    groups = [(rendered(path, given), path) for path in specs("shared-policy-groups", suffixes=(".json",))]
+    if definitions is None:
+        definitions = [(rendered(path, given), path) for path in specs("apis", suffixes=(".json",))]
+    for path, text in apim.policy_group_problems(groups, definitions):
+        says(path, text)
 
 
 def _environment_findings(folder, variables, found=None):
@@ -497,9 +508,10 @@ def _environment_findings(folder, variables, found=None):
         says(path, "an environment is named with lowercase letters, digits and dashes, and is not `local` or the platform's own")
     given = {"ENV_ID": id, "ENV_NAME": identity.get("name") or ""}
     hrids = _people(folder, given, rendered, says, specs)
-    apis, cross_ids = {}, set()
+    apis, cross_ids, definitions = {}, set(), []
     for path in specs("apis", suffixes=(".json",)):
         definition = rendered(path, given)
+        definitions.append((definition, path))
         api = definition.get("api") or {}
         apis[api.get("name")] = {plan.get("name"): plan for plan in definition.get("plans") or []}
         if api.get("crossId"):
@@ -509,6 +521,7 @@ def _environment_findings(folder, variables, found=None):
         for hrid in api.get("groups") or []:
             if hrid not in hrids:
                 says(path, f"api.groups names {_brief(hrid)}, which is no group of the folder")
+    _policy_groups(given, rendered, says, specs, definitions)
     applications = {}
     for path in specs("applications"):
         application = rendered(path, given)
