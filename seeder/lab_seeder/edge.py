@@ -55,8 +55,15 @@ def seed():
 
 
 def remove(records):
-    for saved in owned(records, SECTION, ORDER):
-        api = Gamma().edge
+    mine = owned(records, SECTION, ORDER)
+    if not mine:
+        return
+    gamma = Gamma()
+    api = gamma.edge
+    # A record means the seed wrote a configuration, and Edge serves no route that deletes one: a 404 is the route not
+    # served yet, as Gamma's routes answer a moment after the management API is healthy.
+    gamma.connect(SECTION, lambda: api.get(PATH), "Edge Management")
+    for saved in mine:
         if configuration(api) != saved["wrote"]:
             log(SECTION, "! Edge configuration changed since the seed saved it: left as it is")
         elif saved["before"] is None:
