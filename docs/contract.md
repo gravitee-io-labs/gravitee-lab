@@ -220,6 +220,8 @@ returns before it reads a setting or connects.
 | `apim/settings.yaml` | Environment settings |
 | `apim/apis` | API exports, `.json` |
 | `apim/applications` | Applications |
+| `apim/categories` | API Management categories of the platform's own environment |
+| `apim/shared-policy-groups` | Shared policy groups, `.json`, deployed before their APIs |
 | `apim/subscriptions` | Subscriptions |
 | `apim/users.yaml` | Users of the platform's own environment |
 | `apim/groups` | Groups of the platform's own environment, with their members |
@@ -252,7 +254,7 @@ returns before it reads a setting or connects.
 | `refills.yaml` | What a lesson spends, given back on every run |
 | `edge` | Edge Management, in Gamma |
 | `edge/configuration.yaml` | Shared Edge Management configuration, in Gamma |
-| `environments` | Environments: a folder per environment, `environments/<id>/`, that holds `environment.yaml`, `settings.yaml`, `users.yaml` and the folders `groups`, `apis`, `applications`, `subscriptions` and `portal`, as `apim` does |
+| `environments` | Environments: a folder per environment, `environments/<id>/`, that holds `environment.yaml`, `settings.yaml`, `users.yaml` and the folders `groups`, `shared-policy-groups`, `apis`, `applications`, `subscriptions` and `portal`, as `apim` does |
 | `k8s` | Kubernetes |
 
 The formats are in [the seed](playgrounds.md#the-seed). The seed service sets the seeder's settings in its environment,

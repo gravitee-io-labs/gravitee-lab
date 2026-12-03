@@ -467,11 +467,13 @@ is safe. [`seeder/README.md`](../seeder/README.md) describes the engine.
 ### Files
 
 Seed files use each product's own format, so they come from an export and go back the same way. They are `.yaml`,
-except API exports, which are `.json` (`seed/apim/apis/*.json`, and the `apis/*.json` of an environment).
+except API exports and shared policy groups, which are `.json`.
 
 | Folder | Format | Created through |
 |---|---|---|
 | `seed/apim/apis/*.json` | APIM API export (v4 definition) | `_import/definition` |
+| `seed/apim/categories/*.yaml` | APIM categories in the platform's own environment, one `name` and optional `description` per file. APIM derives the key from the name. Created before API imports, written again when the file of one the seed created says something else, and removed after their APIs | APIM Management API |
+| `seed/apim/shared-policy-groups/*.json`, `seed/environments/<id>/shared-policy-groups/*.json` | Shared policy groups, one per file: the body of their create (`crossId`, `name`, `apiType`, `phase`, and `description`, `prerequisiteMessage`, `steps`). Created and deployed before the APIs of their environment, updated and deployed again when one the seed created no longer holds what its file says (the file changed, or someone edited the group in the console), with a field the file leaves out sent empty, and removed after their APIs | APIM v2 Management API |
 | `seed/apim/settings.yaml`, `applications/*.yaml`, `subscriptions/*.yaml` | Environment settings, applications, subscriptions | APIM Management API |
 | `seed/apim/users.yaml`, `groups/*.yaml` | The users and groups of the platform's own environment, written as those of an environment of its own: a memory user gets its row before its first sign-in, so that other seed files can name it, such as an agent's `sponsor` or the `approvers` of an approval rule, a user or a group. An API of `seed/apim/` names its groups by name, as an import reads them; an application of `seed/apim/` names none, and the seed refuses one that does. A memory user needs its username and a bcrypt hash of its password in the Management API's configuration, as [those of an environment](#environments-of-its-own) do, so a playground that has these files runs on *This machine* only | APIM Management API, Automation API |
 | `seed/environments/<id>/environment.yaml` | The id, name and description of an environment of its own | Nothing: the seed [never creates it](#environments-of-its-own) |
@@ -487,6 +489,14 @@ except API exports, which are `.json` (`seed/apim/apis/*.json`, and the `apis/*.
 | `seed/k8s/*.yaml` | Kubernetes manifests: a namespace, a Secret, a `ManagementContext` for the Gravitee Kubernetes Operator. One manifest to a file, in name order | Server-side apply on the cluster of `KUBECONFIG` |
 | `seed/controls.yaml` | The protections the lessons switch on | The APIs of the files above, aligned to the mode on every run |
 | `seed/refills.yaml` | What the lessons spend, given back on every run | The counters the gateway keeps in the core's Redis |
+
+Put one JSON file per shared policy group in the `shared-policy-groups/` folder of the environment that uses it.
+In an API export, a step of the policy `shared-policy-group-policy` names the group by its `crossId` in
+`configuration.sharedPolicyGroupId`, in a flow phase that is the group's `phase`; the seed refuses a step of a group of the
+folder in another phase. A step may also name a group the platform makes in its environments
+(`ai-rate-limit-and-request-token-limit`, `ai-prompt-templating-example`, `ai-redirect-to-huggingface`): no file has it, and
+the seed leaves it to the platform. The platform cannot change the `apiType` or the `phase` of a group, so the seed refuses a
+file that changes either before it writes any shared policy group of that environment: give the group a new `crossId`.
 
 Set an optional primary owner by the user's `source` and `sourceId`, as in `users.yaml`. For an imported API,
 add `x-gravitee` beside the export's `api` and `plans`:
@@ -589,6 +599,9 @@ These keys serve the lessons:
 - `analytics` says what the gateway records of the calls: `logging` (`mode`, `phase`, `content`), `tracing` and
   `otelLogs`, as the API keeps them. It is written over what the platform made, on every run. An MCP proxy file takes the
   same key.
+- `categories` lists the APIM category keys of a studio. Use the same keys as in the API export's `api.categories`.
+  For example, use `categories: [litellm]` with a category named `LiteLLM`. Omit the field to keep the studio's categories,
+  or give `[]` to clear them. Leave categories that already exist outside the seed out of `seed/apim/categories/`.
 - `flows` lists custom flows of the studio's API, each with a unique `name`, in the APIM flow format (`enabled`,
   `selectors`, `request`, `response`, `subscribe`, `publish`), without an `id`. Each is written whole, on every run that
   finds it different: a phase or the selectors it leaves out are empty, so a step removed from the file is removed from
@@ -722,6 +735,7 @@ seed/environments/<id>/
   settings.yaml         merged into the environment's settings, as seed/apim/settings.yaml is
   users.yaml            the users that groups name
   groups/<hrid>.yaml    one group each
+  shared-policy-groups/*.json    one shared policy group each
   apis/*.json           API exports
   applications/*.yaml
   subscriptions/*.yaml
@@ -845,9 +859,9 @@ not set`, and a variable a seed file uses with no value stops it with the file's
 The seed records what it creates, never what existed, in `.state/created.json` of its folder (git-ignored). It
 replaces or deletes only what that record says it created:
 
-- An API at the same path as one of its own, an APIM application, a Gamma object, a policy or a dashboard with the same
-  name as one of its own, that it did not create, is an error. So is an authorization engine configured otherwise,
-  which is a warning when the engine is marked `optional`.
+- An API at the same path as one of its own, an APIM application, an APIM category, a Gamma object, a policy or a dashboard
+  with the same name as one of its own, or a shared policy group with the same `crossId`, that it did not create, is an
+  error. So is an authorization engine configured otherwise, which is a warning when the engine is marked `optional`.
 - An AM domain, an AM application or an OpenFGA store that it finds by name or client ID is updated, never deleted.
 - An APIM application it made, whose client ID an agent's identity of `seed/aim/agents` now takes and that
   `seed/apim/applications` no longer gives, is deleted (archived, which closes its subscriptions) right before the agent
@@ -874,10 +888,11 @@ replaces or deletes only what that record says it created:
   middle of it), the next seed takes the object it finds under that name as its own and says so with a `!` line.
 - With `.state/created.json` lost, the next seed stops on what it made. Delete those objects, or Reset. A record that cannot be
   read stops the seed and is never written over: fix it, or Reset.
-- `seed.py --remove` deletes the recorded items in dependency order: the portal's objects, then the subscriptions, applications
-  and APIs, then groups and users. An AM domain or an API that existed before stays, and so does every environment. What the
-  platform refuses to delete, a user that is the primary owner of an application of its own, stays in the record with a `!` line,
-  and the rest is removed; a later removal tries it again. What an environment that is gone held counts as deleted, one line each.
+- `seed.py --remove` deletes the recorded items in dependency order: the portal's objects, then the subscriptions,
+  applications and APIs, then shared policy groups, categories, groups and users. An AM domain or an API that existed before
+  stays, and so does every environment. What the platform refuses to delete, a user that is the primary owner of an
+  application of its own, stays in the record with a `!` line, and the rest is removed; a later removal tries it again. What
+  an environment that is gone held counts as deleted, one line each.
 
 The Lab UI reads the file to offer *Delete what it created* and to list what that deletes. It shows the last line of the
 seed's output, `[seed] ✗ <why>`, as the reason a start failed.
@@ -1246,6 +1261,13 @@ in `.env`, then run `make all`.
   `enabled`, and the gateway skips a disabled one. The Automation API (MCP proxies) takes `enabled` on a step too,
   replaces the flows on every apply and deploys what it changes. A workspace's router takes it as well (`PUT
   .../router`, then `_deploy`).
+- API Management makes three shared policy groups, `PROXY` and `REQUEST`, deployed, in an environment it creates and in
+  those it holds when `InitializeSharedPolicyGroupUpgrader` runs (`InitializeSharedPolicyGroupUseCase`, 4.13 and 4.14):
+  `ai-rate-limit-and-request-token-limit`, `ai-prompt-templating-example` and `ai-redirect-to-huggingface`. The update of a
+  group (`PUT /shared-policy-groups/{id}`) takes `crossId`, `name`, `description`, `prerequisiteMessage` and `steps` only:
+  its `apiType` and its `phase` are those of its create, and a field it is not sent keeps its value (`SharedPolicyGroup.update`).
+  An update of a deployed group leaves it `PENDING` until `_deploy`, and its delete undeploys it. The list
+  (`GET /shared-policy-groups`) gives the steps of each group only to a caller that may update shared policy groups.
 - A step's `description` is kept by the v4 API definition and by the Automation API, and the console shows it in the
   step's panel, under the name of its policy. A workspace's router step has no such field: the platform drops it, and the
   router shows the step's own name.
