@@ -5,6 +5,7 @@ import itertools
 import json
 import re
 
+import requests
 import yaml
 
 from lab_seeder import aim_proxies
@@ -634,6 +635,19 @@ class Studios(WithStudio):
         self.assertEqual((api["analytics"]["tracing"]["enabled"], api["flows"][0]["request"][0]["configuration"]["holdWindowMs"]),
                          (True, 8000))
 
+    def test_a_plain_studio_writes_its_analytics_its_hold_window_and_its_custom_flows_in_one_update(self):
+        self.amp_demo_studio(humanApproval={"holdWindowMs": 8000}, analytics={"tracing": {"enabled": True}},
+                             flows=[{"name": "Guardrails", "request": [{"policy": "request-content-limit"}]}])
+        self.seed()
+        self.assertEqual(len(self.platform.sent("PUT", V2 + "/apis/studio-1")), 1)
+        api = self.world.apis["studio-1"]
+        self.assertEqual((api["analytics"]["tracing"]["enabled"], api["flows"][0]["request"][0]["configuration"]["holdWindowMs"]),
+                         (True, 8000))
+        self.assertEqual([f["name"] for f in api["flows"]], [aim_proxies.APPROVAL_FLOW, "Guardrails"])
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.platform.changes(), [])
+
     def test_a_plain_studio_that_turns_its_authorization_check_on_judges_a_call_before_it_waits_for_a_person(self):
         self.amp_demo_studio(humanApproval={"holdWindowMs": 8000})
         self.seed()
@@ -771,11 +785,76 @@ class Studios(WithStudio):
         api["deploymentState"] = "NEED_REDEPLOY"
         self.seed()
         self.assertEqual(self.platform.changes(), [("POST", deployment)])
+
+    def custom_flows(self, flows, base=STUDIO):
+        self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": base + "\nflows:\n" + flows})
+
+    def test_a_phase_the_file_drops_is_dropped_from_the_api(self):
+        guardrails = ("  - name: Guardrails\n    request: [{policy: request-content-limit, configuration: {limit: 32768}}]\n"
+                      "    response: [{policy: transform-headers}]\n")
+        self.custom_flows(guardrails)
+        self.seed()
+        self.custom_flows(guardrails.replace("    response: [{policy: transform-headers}]\n", ""))
         self.platform.calls.clear()
-        self.seed_files({file: STUDIO + "\nflows: []\n"})
+        self.seed()
+        update = V2 + "/apis/studio-1"
+        self.assertEqual(self.platform.changes(), [("PUT", update), ("POST", update + "/deployments")])
+        [flow] = [f for f in self.world.apis["studio-1"]["flows"] if f["name"] == "Guardrails"]
+        self.assertEqual((flow["request"][0]["policy"], flow["response"]), ("request-content-limit", []))
+        self.platform.calls.clear()
         self.seed()
         self.assertEqual(self.platform.changes(), [])
-        self.assertEqual([f["id"] for f in api["flows"]], ["authz-flow", "flow-1"])
+
+    def test_a_flow_renamed_or_removed_in_the_file_is_removed_and_the_flows_the_seed_did_not_write_stay(self):
+        self.custom_flows("  - {name: Guardrails, request: [{policy: request-content-limit}]}\n")
+        self.seed()
+        api = self.world.apis["studio-1"]
+        api["flows"][:0] = [{"id": "authz-flow", "name": aim_proxies.FGA_FLOW, "request": [{"policy": aim_proxies.PEP}]},
+                            {"id": "someone", "name": "Added by someone", "request": [{"policy": "transform-headers"}]}]
+        self.custom_flows("  - {name: Limits, request: [{policy: request-content-limit}]}\n")
+        self.seed()
+        self.assertEqual([f["name"] for f in api["flows"]], [aim_proxies.FGA_FLOW, "Added by someone", "Limits"])
+        self.assertEqual(next(x for x in common.created() if x["kind"] == "studio")["flows"], ["Limits"])
+        self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": STUDIO + "\nflows: []\n"})
+        self.seed()
+        self.assertEqual([f["name"] for f in api["flows"]], [aim_proxies.FGA_FLOW, "Added by someone"])
+        self.platform.calls.clear()
+        self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": STUDIO})
+        self.seed()
+        self.assertEqual(self.platform.changes(), [])
+
+    def test_a_flow_of_that_name_the_seed_did_not_write_stops_the_seed_before_the_api_is_written(self):
+        self.seed()
+        self.world.apis["studio-1"]["flows"] = [{"id": "someone", "name": "Guardrails", "request": []}]
+        self.custom_flows("  - {name: Guardrails, request: [{policy: request-content-limit}]}\n")
+        self.platform.calls.clear()
+        with self.assertRaisesRegex(common.SeedError, "a flow 'Guardrails' the seed did not write"):
+            self.seed()
+        self.assertEqual(self.platform.sent("PUT", V2 + "/apis/studio-1"), [])
+
+    def test_flows_written_whose_answer_was_lost_are_the_seeds_at_the_next_run(self):
+        self.custom_flows("  - {name: Guardrails, request: [{policy: request-content-limit}]}\n")
+        update = ("PUT", V2 + "/apis/studio-1")
+
+        def lost(call):
+            self.world.put_api(call)
+            raise requests.ReadTimeout("slow")
+
+        self.platform.add({update: lost})
+        with self.assertRaises(common.SeedError):
+            self.seed()
+        self.platform.add({update: self.world.put_api})
+        self.custom_flows("  - {name: Limits, request: [{policy: request-content-limit}]}\n")
+        self.seed()
+        self.assertEqual([f["name"] for f in self.world.apis["studio-1"]["flows"]], ["Limits"])
+
+    def test_a_studio_made_again_starts_with_no_flows_of_the_seed(self):
+        self.custom_flows("  - {name: Guardrails, request: [{policy: request-content-limit}]}\n")
+        self.seed()
+        self.seed_files({"aim/studios/acme-bakery-toolkit.yaml": STUDIO.replace("Acme Bakery Toolkit", "Acme Bakery Tools")})
+        self.seed()
+        self.assertEqual(list(self.world.studios), ["studio-2"])
+        self.assertNotIn("flows", next(x for x in common.created() if x["kind"] == "studio"))
 
     def test_a_studio_whose_file_changed_is_replaced_and_its_record_follows(self):
         self.seed()

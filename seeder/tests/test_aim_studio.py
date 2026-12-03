@@ -490,6 +490,15 @@ class Flows(Studios):
         self.assertEqual([f["name"] for f in self.the_api()["flows"]], ["FGA Authorization", "Human approval"])
         self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
 
+    def test_a_custom_flow_renamed_in_the_file_replaces_the_old_one_after_the_checks(self):
+        self.file(STUDIO + "\nflows: [{name: Guardrails, request: [{policy: request-content-limit}]}]\n")
+        self.seed()
+        self.the_api()["flows"].reverse()
+        self.file(STUDIO + "\nflows: [{name: Limits, request: [{policy: request-content-limit}]}]\n")
+        self.again()
+        self.assertEqual([f["name"] for f in self.the_api()["flows"]], ["FGA Authorization", "Human approval", "Limits"])
+        self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
+
     def test_the_visibility_and_the_lifecycle_of_the_api_are_kept(self):
         self.seed()
         [call] = self.platform.sent("PUT", V2 + "/apis/studio-1")

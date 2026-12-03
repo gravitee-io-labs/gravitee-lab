@@ -22,7 +22,9 @@ switched, the authorization flow first when both are on. Either shape sends
 each API of its tools the key its `upstreamAuth` lists, and gives its protocol versions as the platform takes them
 (versions.RELEASES, mcp-protocol-versions): the list `supportedProtocolVersions`, from either key, or the one value of
 `protocolVersion`. Either shape writes the file's `analytics` (what the gateway records: logs, their payloads, traces) on
-the API of the studio, as an MCP proxy's. A file with `access` is built in steps, each
+the API of the studio, as an MCP proxy's, and its `flows`, custom flows by name, each whole, in the same update: the record of
+the studio keeps the names of the flows the seed wrote, so that one the file renames or drops is removed, and a flow the seed
+did not write (the checks' own, one a person added) is left as it is. A file with `access` is built in steps, each
 writing only what differs:
 
     1. It is created with the registration plan (the platform registers the studio in Access Management with it), the
@@ -57,8 +59,8 @@ from . import controls
 from . import gamma
 from . import versions
 from .apim import ENDED, UNSUPPORTED, accept, digest_of, find_application, held_subscription, merge, subscribe
-from .common import (OK, Api, SeedError, adopted, contains, created, excerpt, files, forget, has_seed, load, log, making, owned, record,
-                     recorded, setting, slugify, wait_until, waits_for_gateway)
+from .common import (KEYS, OK, Api, SeedError, adopted, contains, created, excerpt, files, forget, has_seed, load, log, making, owned,
+                     record, recorded, setting, slugify, wait_until, waits_for_gateway)
 
 SECTION = "aim-proxies"
 # The folders of the seed it owns
@@ -335,9 +337,26 @@ def needs(spec, studio, where, *keys):
             raise SeedError(f"MCP studio {studio}: {where}.{key} is missing")
 
 
-def recorded_digest(studio_id):
-    return next((x.get("digest") for x in created() if (x["product"], x["kind"], x["id"]) == (SECTION, "studio", studio_id)), None)
+def studio_record(studio_id):
+    return next((x for x in created() if (x["product"], x["kind"], x["id"]) == (SECTION, "studio", studio_id)), {})
 
+
+def recorded_digest(studio_id):
+    return studio_record(studio_id).get("digest")
+
+
+def written_flows(studio_id):
+    """The names of the custom flows the seed wrote on the API of the studio, as its record keeps them: a studio made again
+    starts with none."""
+    return studio_record(studio_id).get("flows", [])
+
+
+def remember_flows(studio_id, names):
+    """The names of the custom flows the seed wrote, kept on the record of the studio, as its digest is."""
+    x = studio_record(studio_id)
+    if x and x.get("flows", []) != names:
+        kept = {key: value for key, value in x.items() if key not in (*KEYS, "label")}
+        record(SECTION, "studio", x["label"], x["name"], studio_id, **{**kept, "flows": names})
 
 
 def response_templates(spec, what):
@@ -382,48 +401,56 @@ def studio_check_flow(flow):
 
 def check_studio_flows(spec, path):
     flows = spec.get("flows", [])
-    if not isinstance(flows, list) or not all(isinstance(flow, dict) and isinstance(flow.get("name"), str)
-                                             and flow["name"].strip() and "id" not in flow for flow in flows):
-        raise SeedError(f"{path}: flows is a list of flow objects with a name and without a platform id")
+    if not isinstance(flows, list) or not all(
+            isinstance(flow, dict) and isinstance(flow.get("name"), str) and flow["name"].strip() and "id" not in flow
+            and all(isinstance(flow.get(key) or [], list) and all(isinstance(item, dict) for item in flow.get(key) or [])
+                    for key in (*FLOW_PHASES, "selectors"))
+            for flow in flows):
+        raise SeedError(f"{path}: flows is a list of flow objects with a name and without a platform id, each phase and "
+                        "the selectors a list of mappings")
     if len({flow["name"] for flow in flows}) != len(flows):
         raise SeedError(f"{path}: studio flow names must be unique")
     if any(studio_check_flow(flow) for flow in flows):
         raise SeedError(f"{path}: configure the studio's authorization and human approval through their settings")
 
 
-def studio_flow_conditions(flow):
-    """Compare a supplied step without a condition as unconditional, including APIM's empty values."""
-    return {**flow, **{
-        phase: [{**step, "condition": step.get("condition") or None} if isinstance(step, dict) else step
-                for step in flow[phase]]
-        for phase in FLOW_PHASES if isinstance(flow.get(phase), list)
-    }}
+def custom_flow(flow):
+    """A flow of the file whole, as it is written: enabled unless it says otherwise, and a phase or the selectors it does
+    not give empty, so that what the file drops is dropped from the API too."""
+    return {"enabled": True, **copy.deepcopy(flow), **{key: copy.deepcopy(flow.get(key) or []) for key in (*FLOW_PHASES, "selectors")}}
 
 
-def with_studio_flows(api, wanted):
-    """Update named custom flows in place and append new ones, keeping every other flow and its order."""
-    if not wanted:
-        return False
-    flows = list(api.get("flows") or [])
-    changed = False
+def comparable(flow):
+    """A flow as it compares: an unused phase or selector list that APIM gives back as null is empty, and a step is enabled
+    and unconditional unless it says otherwise (APIM may give back an empty condition)."""
+    return {**flow, "selectors": flow.get("selectors") or [], **{
+        phase: [{"enabled": True, **step, "condition": step.get("condition") or None} for step in flow.get(phase) or []]
+        for phase in FLOW_PHASES}}
+
+
+def with_studio_flows(api, wanted, mine):
+    """The file's custom flows on the API, each written whole: one of that name the seed wrote (`mine`) is replaced in
+    place, with its id, a new one goes last, and one the seed wrote that the file no longer names is removed. A flow the
+    seed did not write (the checks' own, one a person added) is never changed nor removed. Whether anything changed."""
+    flows = api.get("flows") or []
+    names = {flow["name"] for flow in wanted}
+    kept = [f for f in flows if f.get("name") not in mine or f.get("name") in names or studio_check_flow(f)]
+    changed = len(kept) != len(flows)
     for flow in wanted:
-        name = flow["name"]
-        matches = [i for i, existing in enumerate(flows) if existing.get("name") == name]
+        matches = [i for i, live in enumerate(kept) if live.get("name") == flow["name"]]
         if not matches:
-            flows.append(copy.deepcopy(flow))
-        else:
-            if len(matches) != 1 or studio_check_flow(flows[matches[0]]):
-                raise SeedError(f"MCP studio {api.get('name')}: cannot update flow {name!r}, which is ambiguous or manages a studio check")
-            index = matches[0]
-            existing = flows[index]
-            # APIM adds ids and defaults and may return an unused phase or selector list as null.
-            comparable = {**existing, **{key: existing.get(key) or [] for key in (*FLOW_PHASES, "selectors")}}
-            if contains(studio_flow_conditions(comparable), studio_flow_conditions(flow)):
-                continue
-            flows[index] = {**existing, **copy.deepcopy(flow)}
-        changed = True
+            kept.append(custom_flow(flow))
+            changed = True
+            continue
+        if len(matches) > 1 or flow["name"] not in mine or studio_check_flow(kept[matches[0]]):
+            raise SeedError(f"MCP studio {api.get('name')}: the API has a flow '{flow['name']}' the seed did not write, or "
+                            "several: rename the flow of the file, or delete that one in the console")
+        live = kept[matches[0]]
+        if not contains(comparable(live), comparable(custom_flow(flow))):
+            kept[matches[0]] = {"id": live.get("id"), **custom_flow(flow)}
+            changed = True
     if changed:
-        api["flows"] = flows
+        api["flows"] = kept
     return changed
 
 
@@ -656,21 +683,31 @@ class McpProxies:
     def plain_studio_settings(self, api_id, studio, analytics, window, both, flows):
         """Read after the switches, which can rewrite the API, and save analytics, the approval window, the custom flows and,
         when `both` checks are on, the authorization flow before the approval flow, in one update."""
-        if not analytics and window is None and not both and not flows:
+        mine = written_flows(api_id)
+        if not analytics and window is None and not both and not flows and not mine:
             return False
         api = self.g.v2.get(f"/apis/{api_id}").json()
         recording = with_analytics(api, analytics)
         approval = window is not None and approval_flow(api, window, studio)
-        custom = with_studio_flows(api, flows)
-        ordered = both and authorize_before_approving(api)
+        custom = with_studio_flows(api, flows, mine)
+        ordered = both and authorize_before_approving(api)   # last, on the flows as they are written
         if not (recording or approval or custom or ordered):
+            remember_flows(api_id, [flow["name"] for flow in flows])
             return False
-        self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
+        self.save_studio_api(api_id, api, mine, flows)
         if recording:
             log(SECTION, "  ✓ What the gateway records written")
         if approval or custom or ordered:
             log(SECTION, "  ✓ Flows written")
         return True
+
+    def save_studio_api(self, api_id, api, mine, flows):
+        """The update of a studio's API, as it was read. The record names the custom flows of the file before it goes, so that
+        a lost answer leaves them the seed's, and only those once it went."""
+        names = [flow["name"] for flow in flows]
+        remember_flows(api_id, [*mine, *(name for name in names if name not in mine)])
+        self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
+        remember_flows(api_id, names)
 
     def kept(self, name, path, wanted, body):
         """The studio at this path, as the seed keeps it: (None, False) when there is none, or when it was made from another
@@ -867,8 +904,8 @@ class McpProxies:
             changed = True
         templates = response_templates(spec, f"MCP studio {spec.get('name')}")
         analytics = read_analytics(spec, f"MCP studio {spec.get('name')}")
-        flows = spec.get("flows") or []
-        if not (check or hold or templates or analytics or flows):
+        flows, mine = spec.get("flows") or [], written_flows(api_id)
+        if not (check or hold or templates or analytics or flows or mine):
             return changed
         api = self.g.v2.get(f"/apis/{api_id}").json()
         written = [with_analytics(api, analytics)]
@@ -879,13 +916,15 @@ class McpProxies:
             written.append(authorization_flow(api, authorization, studio))
         if hold and "holdWindowMs" in approval:
             written.append(approval_flow(api, approval["holdWindowMs"], studio))
-        written.append(with_studio_flows(api, flows))
+        written.append(with_studio_flows(api, flows, mine))
         if check and hold:
-            written.append(authorize_before_approving(api))
+            written.append(authorize_before_approving(api))   # last, on the flows as they are written
         if any(written):
-            self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
+            self.save_studio_api(api_id, api, mine, flows)
             log(SECTION, "  ✓ Flows written")
             changed = True
+        else:
+            remember_flows(api_id, [flow["name"] for flow in flows])
         return changed
 
     def switch_approval(self, api_id, state, enabled):
