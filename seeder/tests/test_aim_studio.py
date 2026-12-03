@@ -776,6 +776,13 @@ class WhatItNeeds(Studios):
         self.file(STUDIO.split("humanApproval:")[0])
         aim_proxies.check()
 
+    def test_categories_that_are_no_list_of_keys_are_refused_before_any_change(self):
+        self.version("4.13.5", versions.APIM)
+        self.file(STUDIO.split("humanApproval:")[0] + "categories: orchid\n")
+        with self.assertRaisesRegex(common.SeedError, "^MCP studio Customer desk: categories is a list of APIM category keys$"):
+            aim_proxies.check()
+        self.assertEqual(self.platform.calls, [])
+
     def test_the_amp_demo_build_refuses_a_list_of_versions_before_any_change(self):
         self.version("4.13.0-amp-demo-SNAPSHOT", versions.APIM)
         self.file(STUDIO.replace('protocolVersion: "2025-11-25"', 'supportedProtocolVersions: ["2025-11-25", "2025-06-18"]'))
@@ -882,6 +889,14 @@ class OldShape(Studios):
         [call] = self.platform.sent("POST", AIM + "/mcp-studios")
         self.assertEqual(call.json["protocolVersion"], "2025-11-25")
         self.assertNotIn("supportedProtocolVersions", call.json)
+
+    def test_one_deployment_when_the_api_says_it_waits_for_one(self):
+        self.seed()
+        self.the_api()["deploymentState"] = "NEED_REDEPLOY"
+        self.again()
+        self.assertEqual(self.changes(), [("POST", "/apis/studio-1/deployments")])
+        self.again()
+        self.assertEqual(self.changes(), [])
 
     def test_one_replaced_whose_answer_was_lost_is_the_seeds_at_the_next_run(self):
         self.seed()
@@ -1271,6 +1286,36 @@ class Analytics(Studios):
         self.assertEqual(self.changes()[-2:], [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
         self.again()
         self.assertEqual(self.changes(), [])
+
+    def categories_round_trip(self, shape):
+        self.platform.add({("GET", V1 + "/configuration/categories"):
+                           (200, [{"id": "category-id", "key": "orchid"}, {"id": "other-id", "key": "other"}])})
+        self.file(shape + ANALYTICS + "categories: [orchid, other]\n")
+        self.seed()
+        self.assertEqual(self.the_api()["categories"], ["orchid", "other"])
+        [written] = self.platform.sent("PUT", V2 + "/apis/studio-1")
+        self.assertEqual(written.json["analytics"]["tracing"], {"enabled": True, "verbose": True})
+        self.the_api()["categories"].reverse()
+        self.again()
+        self.assertEqual(self.changes(), [])
+        self.file(shape + ANALYTICS + "categories: []\n")
+        self.again()
+        self.assertEqual(self.the_api()["categories"], [])
+        self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
+
+    def test_categories_of_a_studio_made_in_one_go_are_written_as_keys(self):
+        self.categories_round_trip(OLD_STUDIO)
+
+    def test_categories_of_a_studio_built_in_steps_are_written_as_keys(self):
+        self.categories_round_trip(STUDIO)
+
+    def test_an_unknown_category_key_fails_instead_of_writing_a_key_apim_drops(self):
+        self.file(OLD_STUDIO + "categories: [category-id]\n")
+        self.platform.add({("GET", V1 + "/configuration/categories"):
+                           (200, [{"id": "category-id", "key": "orchid"}])})
+        with self.assertRaisesRegex(common.SeedError, "unknown APIM category keys: category-id"):
+            self.seed()
+        self.assertEqual(self.platform.sent("PUT", V2 + "/apis/studio-1"), [])
 
     def test_analytics_that_are_no_mapping_stop_the_seed_before_anything_is_made(self):
         self.file(STUDIO + "analytics: [logging]\n")

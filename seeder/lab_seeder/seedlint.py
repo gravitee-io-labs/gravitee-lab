@@ -456,11 +456,23 @@ def _people(folder, given, rendered, says, specs):
 
 def _own_findings(folder, variables, found=None):
     """[(path under the folder, what is wrong)] in seed/apim, the platform's own environment: its users.yaml and groups/,
-    checked as those of a folder of seed/environments are. Its APIs name groups by name, as an import reads them, which may be
-    groups the platform holds already, so they are not checked against the folder. `found` is as for _environment_findings."""
+    checked as those of a folder of seed/environments are, and its categories/ (apim.category_problem, two of one name).
+    Its APIs name groups by name, as an import reads them, which may be groups the platform holds already, so they are not
+    checked against the folder. `found` is as for _environment_findings."""
     found = [] if found is None else found
     rendered, says, specs = _reader(folder, variables, found)
     _people(folder, None, rendered, says, specs)
+    names = set()
+    for path in specs("categories"):
+        category = rendered(path, None)
+        problem = apim.category_problem(category)
+        if problem:
+            says(path, problem)
+            continue
+        name = category["name"].casefold()
+        if name in names:
+            says(path, f"two categories are named {_brief(category['name'])}")
+        names.add(name)
     _policy_groups(None, rendered, says, specs)
     return found
 
@@ -582,9 +594,10 @@ def _mapping(value):
 
 def studio_problems(spec):
     """What the seed or the platform refuses of a studio's file (seed/aim/studios), read as the seed reads it: its protocol
-    versions (aim_proxies.protocol_versions) and its `subscriptions`: what aim_proxies.read_subscriptions refuses, then the
-    plan each names, which its file holds: the `plan` of a studio made in one go, or the plan of the agents (JWT) of one built
-    in steps (`access`), whose registration plan is closed."""
+    versions (aim_proxies.protocol_versions), its upstream authentication, the shape of its `categories` and its
+    `subscriptions`: what aim_proxies.read_subscriptions refuses, then the plan each names, which its file holds: the `plan`
+    of a studio made in one go, or the plan of the agents (JWT) of one built in steps (`access`), whose registration plan is
+    closed."""
     if not isinstance(spec, dict):
         return []
     given = [spec[key] for key in aim_proxies.VERSION_KEYS if key in spec]
@@ -593,6 +606,10 @@ def studio_problems(spec):
         found.append("a protocol version is text: quote it")
     try:
         aim_proxies.check_upstream_auth(spec, "MCP studio")
+    except common.SeedError as e:
+        found.append(str(e))
+    try:
+        aim_proxies.check_category_keys(spec)
     except common.SeedError as e:
         found.append(str(e))
     listed = spec.get("subscriptions")
