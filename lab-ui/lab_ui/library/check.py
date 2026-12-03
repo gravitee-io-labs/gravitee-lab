@@ -591,6 +591,8 @@ def _noticed(project, raw, found, only):
     for problem in project["problems"]:
         if problem["file"] not in only:
             continue
+        if problem.get("with_core") and problem["file"] != CORE_FILE:   # a share loads the item with the platform itself
+            continue
         if problem["file"] in raw:
             yield problem["file"], problem["message"]
         elif problem["file"] not in explained:

@@ -401,8 +401,41 @@ function currentPage(item, pages) {
   return pages.find((page) => page.slug === wanted) || pages[0];
 }
 
-// Previous and next: at the top, beside the picker of every page; at the bottom, with the title of where they lead
+// The size of the guide's text, a percent of its own: the steps of a browser's zoom from 80 to 200 (a guide on a stage is read
+// from afar). Kept in this browser, for every playground; what is kept that is none of them is its own size.
+const TEXT_SIZES = [80, 90, 100, 110, 125, 150, 175, 200];
+const TEXT_SIZE = "text:guide";
+const textSize = () => (TEXT_SIZES.includes(Number(recall(TEXT_SIZE))) ? Number(recall(TEXT_SIZE)) : 100);
+
+// A smaller and a larger A, which `paintSize` says the state of
+const sizeButtons = () => `<span class="guide-size" role="group" aria-label="Text size">${
+  [[-1, "Smaller text", "\u2212"], [1, "Larger text", "+"]].map(([by, label, sign]) =>
+    `<button type="button" class="icon-btn" data-text-size="${by}" aria-label="${label}">A${sign}</button>`).join("")}</span>`;
+
+// The guide (`el`) at the size kept, and its buttons: at an end, the one that goes no further says so and keeps the focus, for the
+// key that goes back
+function paintSize(el) {
+  const at = TEXT_SIZES.indexOf(textSize());
+  el.style.setProperty("--text-scale", String(TEXT_SIZES[at] / 100));
+  for (const button of $$("[data-text-size]", el)) {
+    const smaller = button.dataset.textSize === "-1", end = smaller ? at === 0 : at === TEXT_SIZES.length - 1;
+    button.dataset.tip = end ? (smaller ? "Smallest text" : "Largest text") : button.getAttribute("aria-label");
+    button.setAttribute("aria-disabled", String(end));
+  }
+}
+
+// The guide's text one step smaller (-1) or larger (1), within the steps
+function resizeText(el, by) {
+  const to = TEXT_SIZES[TEXT_SIZES.indexOf(textSize()) + by];
+  if (!to) return;
+  remember(TEXT_SIZE, to === 100 ? null : String(to));
+  paintSize(el);
+}
+
+// Previous and next: at the top, beside the picker of every page; at the bottom, with the title of where they lead. The size of
+// the text at the right end, the only control of a guide of one page.
 function guideNav(item, pages, at) {
+  if (pages.length < 2) return `<nav class="guide-nav"><span class="guide-end">${sizeButtons()}</span></nav>`;
   const [prev, next] = [pages[at - 1], pages[at + 1]];
   const arrow = (page, cls, label) => (page
     ? `<a class="icon-btn ${cls}" href="${esc(stepHref(item, page))}" data-tip="${esc(page.title)}" aria-label="${label}">${icon("chevron")}</a>`
@@ -411,7 +444,7 @@ function guideNav(item, pages, at) {
   return `<nav class="guide-nav">${arrow(prev, "guide-prev", "Previous")}
       <button class="combo-btn" data-steps aria-haspopup="dialog"><span class="sr-only">Page of the guide: </span><span class="value">${esc(page.title)}</span>${icon("chevron")}</button>
       ${arrow(next, "guide-next", "Next")}
-      ${page.step !== null && steps ? `<span class="sub guide-count">Step ${pages.filter((p) => p.step !== null).indexOf(page) + 1} of ${steps}</span>` : ""}</nav>`;
+      <span class="guide-end">${page.step !== null && steps ? `<span class="sub guide-count">Step ${pages.filter((p) => p.step !== null).indexOf(page) + 1} of ${steps}</span>` : ""}${sizeButtons()}</span></nav>`;
 }
 
 function guideFoot(item, pages, at) {
@@ -463,7 +496,8 @@ async function renderGuide(item, el) {
   const body = await markdownHtml(page.markdown, { accounts: item.accounts, tabs: item.tabs });
   if (el.dataset.shown !== key) return;   // another page was asked for meanwhile
   el.innerHTML = pages.length > 1 ? guideNav(item, pages, at) + `<div class="guide-page">${body}</div>` + guideFoot(item, pages, at)
-    : body;
+    : guideNav(item, pages, at) + body;
+  paintSize(el);
   // Another page, asked for by a click, opens at the top of the page, as any address does. Before a start, the
   // details above the guide would hide it: the guide comes up under the page's head, as far as the page scrolls. Once
   // it runs, the top of the page is where the progress of a job shows, with the guide under it: it stays there. Next to
@@ -930,6 +964,8 @@ export const playgroundPage = {
       if (on("[data-star]")) return toggleStar(item);
       const pick = on("[data-steps]");
       if (pick) return choosePage(item, pick);
+      const size = on("#pg-guide [data-text-size]");
+      if (size) return resizeText($("#pg-guide", root), Number(size.dataset.textSize));
       const where = on("[data-place]");
       if (where) return choosePlace(item, where);
       const fix = on("[data-fix]");

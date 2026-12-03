@@ -70,6 +70,8 @@ class World:
         self.apis = {}   # id -> {"name": ..., "operations": [...], "errors": [...]}
         self.workflows = {}
         self.proxies, self.entities = {}, {}   # LLM proxies as Gamma holds them, and the APIs of API Management, by id
+        self.slugged = False   # as 4.14.x: an LLM provider source gets a slug, a model in it is stored as
+        # model.<slug>.<entityId>, and the credentials of an LLM proxy's provider are kept with the auth type
         self.mcp = {"name": "Acme Bakery MCP", "protocol": "2025-11-25", "pages": 1, "sse": False, "session": None,
                     "tools": [{"name": "get_balance", "description": "Balance", "title": "Get balance",
                                "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}},
@@ -96,7 +98,8 @@ class World:
         return [i for i in self.items.values() if i["kind"] == kind]
 
     def named(self, kind, entity_id):
-        return next((i for i in self.of_kind(kind) if i["entityId"] == f"{kind}.{entity_id}"), None)
+        """The item of this entity id, with or without the slug of its source."""
+        return next((i for i in self.of_kind(kind) if i["entityId"].rpartition(".")[2] == entity_id), None)
 
     def children(self, parent):
         return [i for i in self.items.values() if i.get("parentId") == parent["id"]]
@@ -169,11 +172,14 @@ class World:
         if same and (kind == "manual" or kind.startswith("llm.provider.")):   # one of each: a create gives it back, unchanged
             return 200, same
         source = {"id": self.new(), **call.json}
+        if self.slugged and kind.startswith("llm.provider."):
+            source["definition"] = {**source["definition"], "slug": slug(source["definition"]["name"])}
         self.sources[source["id"]] = source
         return 201, source
 
     def replace_source(self, call):
-        self.sources[last(call)]["definition"] = call.json["definition"]
+        stored = self.sources[last(call)]["definition"]
+        self.sources[last(call)]["definition"] = {**call.json["definition"], **({"slug": stored["slug"]} if "slug" in stored else {})}
         return 200, self.sources[last(call)]
 
     def delete_source(self, call):
@@ -191,7 +197,8 @@ class World:
 
     def create_item(self, kind):
         def create(call):
-            entity_id = f"{kind}.{call.json['entityId']}"
+            prefix = self.sources.get(call.json["sourceId"], {}).get("definition", {}).get("slug") if kind == "model" else None
+            entity_id = ".".join(filter(None, (kind, prefix, call.json["entityId"])))
             if self.taken(entity_id):
                 return 500, {"message": "E11000 duplicate key"}
             more = {"metadata": call.json["metadata"]} if "metadata" in call.json else {}
@@ -246,7 +253,8 @@ class World:
             governance = self.governance_as_stored(provider.get("modelGovernance"))
             if governance is None:
                 return 500, {"message": "An unexpected error occurred"}
-            stored.append({"kind": "catalog", "catalogSourceId": source["id"], "credentials": credentials, "routingName": source["id"],
+            kept = {**credentials, "type": definition["authMethod"]["type"]} if self.slugged else credentials
+            stored.append({"kind": "catalog", "catalogSourceId": source["id"], "credentials": kept, "routingName": source["id"],
                            "models": models, "modelGovernance": governance})
             endpoints.append({"name": source["id"], "secondary": held.get(source["id"], {}).get("secondary", False), "configuration": {
                 "provider": definition["format"], "target": definition["baseUrl"],
@@ -598,8 +606,8 @@ class AgentFromCard(Catalog):
     def test_a_sponsor_on_a_platform_that_keeps_none_stops_the_seed_before_any_call(self):
         self.version("4.13.6", versions.APIM)
         self.seed_files({"aim/agents/acme-bakery-ace.yaml": AGENT_FILE + "sponsor: {user: camille}\n"})
-        with self.assertRaisesRegex(common.SeedError, "The agent 'ace' names a sponsor or is entered by hand: the build "
-                                                      "4.14.0-alpha.1 keeps them"):
+        with self.assertRaisesRegex(common.SeedError, "The agent 'ace' names a sponsor or is entered by hand: API "
+                                                      "Management 4.14.0 and later, the build 4.14.0-alpha.1"):
             aim_catalog.check()
         self.assertEqual(self.platform.calls, [])
 
@@ -645,8 +653,8 @@ class AgentByHand(Catalog):
 
     def test_a_platform_that_registers_from_a_card_only_stops_the_seed_before_any_call(self):
         self.version("4.13.6", versions.APIM)
-        with self.assertRaisesRegex(common.SeedError, "The agent 'triage' names a sponsor or is entered by hand: the build "
-                                                      "4.14.0-alpha.1"):
+        with self.assertRaisesRegex(common.SeedError, "The agent 'triage' names a sponsor or is entered by hand: API "
+                                                      "Management 4.14.0 and later, the build 4.14.0-alpha.1"):
             aim_catalog.check()
         self.assertEqual(self.platform.calls, [])
 
@@ -1612,6 +1620,49 @@ class ModelSources(Catalog):
         [record] = [x for x in self.records("model") if x["name"] == "Claude Haiku"]
         self.assertNotIn("modelSource", record)
 
+    def test_a_prefixed_model_is_kept_when_an_exact_id_belongs_to_another_source(self):
+        self.world.slugged = True
+        self.run_seed()
+        model = self.world.named("model", "gemma")
+        self.assertEqual(model["entityId"], "model.on-prem.gemma")
+        unrelated = self.world.add_item("model", "model.gemma", "manual-source", {"name": "Manual Gemma"})
+        self.assertEqual(self.run_seed(), [])
+        self.assertIn("✓ AI model up to date: Gemma", self.output())
+        self.assertEqual((model["sourceId"], unrelated["sourceId"]), (self.source("ollama")["id"], "manual-source"))
+
+    def test_a_prefixed_model_whose_source_changed_is_moved_by_a_put(self):
+        self.world.slugged = True
+        self.run_seed()
+        model = self.world.named("model", "gemma")
+        self.seed_files({"aim/models/gemma.yaml": GEMMA.replace("source: On-prem", "source: Anthropic")})
+        self.assertEqual(self.run_seed(), [("PUT", f"/catalog/models/{model['id']}")])
+        self.assertEqual(model["sourceId"], self.source("anthropic")["id"])
+
+    def test_a_prefixed_model_whose_answer_was_lost_is_the_seeds_at_the_next_run(self):
+        self.world.slugged = True
+        def made(call):
+            self.world.create_item("model")(call)
+            raise requests.ReadTimeout("slow")
+        self.platform.add({("POST", SCOPE + "/catalog/models"): made})
+        with self.assertRaises(common.SeedError):
+            self.run_seed()
+        self.platform.add({("POST", SCOPE + "/catalog/models"): self.world.create_item("model")})
+        [lost] = self.world.of_kind("model")
+        self.assertIn(".", lost["entityId"].removeprefix("model."), "stored under the slug of its source")
+        self.run_seed()
+        models = self.world.of_kind("model")
+        self.assertEqual(sorted(m["entityId"].rpartition(".")[2] for m in models), ["claude-haiku", "gemma"], "none made twice")
+        self.assertEqual(sorted(x["id"] for x in self.records("model")), sorted(m["id"] for m in models))
+        self.assertIn("made by an earlier seed that lost the platform's answer", self.output())
+
+    def test_a_model_made_by_hand_in_its_source_is_named_by_the_id_the_platform_gave_it(self):
+        self.world.slugged = True
+        self.run_seed()
+        model = self.world.named("model", "gemma")
+        common.forget(*[x for x in common.created() if x["id"] == model["id"]])
+        with self.assertRaisesRegex(common.SeedError, "The AI model 'model.on-prem.gemma' exists and was not created"):
+            self.run_seed()
+
     def test_a_skipped_source_skips_its_models_rather_than_seeding_them_elsewhere(self):
         self.seed_files({"aim/model-sources/on-prem.yaml": "needs: ONPREM_URL\n" + ONPREM_SOURCE})
         self.run_seed()
@@ -1665,12 +1716,32 @@ class LlmProxies(Catalog):
         self.assertEqual(self.api()["deploymentState"], "DEPLOYED")
         self.assertNotIn("sk-ant-test", self.output())
 
+    def test_a_proxy_uses_the_prefixed_model_of_its_source_when_the_exact_id_is_elsewhere(self):
+        self.world.slugged = True
+        self.run_seed()
+        model = self.world.named("model", "gemma")
+        self.world.add_item("model", "model.gemma", "manual-source", {"name": "Manual Gemma"})
+        self.world.add_proxy("api-llm", "LLM Gateway")
+        self.assertEqual(self.run_seed(), [("PUT", "/llm-proxies/api-llm/providers")])
+        [call] = self.sent("PUT", "/llm-proxies/*/providers")
+        [wanted] = call.json["providers"][1]["models"]
+        self.assertEqual(wanted["catalogId"], model["id"])
+        self.assertEqual(self.run_seed(), [])
+
     def test_a_second_run_writes_nothing(self):
         self.run_seed()
         self.platform.calls.clear()
         aim_catalog.seed()
         self.assertEqual(self.platform.changes(), [])
         self.assertIn("✓ Providers of the LLM proxy LLM Gateway up to date", self.output())
+
+    def test_a_source_slug_and_an_auth_type_that_4_14_x_adds_are_no_change_for_a_second_run(self):
+        self.world.slugged = True
+        self.run_seed()
+        [call] = self.sent("PUT", "/llm-proxies/*/providers")
+        self.assertEqual([m["catalogId"] for p in call.json["providers"] for m in p["models"]],
+                         [self.world.named("model", "claude-haiku")["id"], self.world.named("model", "gemma")["id"]])
+        self.assertEqual(self.run_seed(), [])
 
     def test_a_change_of_the_file_or_of_a_key_is_a_save_and_a_deployment(self):
         for files, env in (({"aim/llm-proxies/llm-gateway.yaml": PROXY.replace("aliases: [fast]}", "aliases: [quick]}")}, {}),

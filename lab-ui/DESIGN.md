@@ -486,6 +486,10 @@ What the person sees is in [docs/lab-ui.md](../docs/lab-ui.md#the-guide-and-the-
   has what is left of the window: no width cap, narrow side margins, which is all that sets it apart from the other
   pages, whose menu it keeps. The two panels are columns, or rows (`.rows`) when the card has not the width for both
   (`fits`, `split.js`): the same panels, nothing is unloaded or disabled, only the divider goes.
+- **Full screen** (`fullScreen`, `workspace.js`): the page, not the card, goes to the browser's full screen, so that a menu, a
+  tooltip or a dialog it opens still shows over it; `body.full-screen` hides the menu, the banner, the page's head and the
+  progress of a job. Leaving the browser's full screen leaves it, and so does leaving the card. It is not kept: a browser goes
+  full screen only on a click.
 - **Frames.** A frame is made when its tab is first shown and **never drawn again by a refresh**: its card is written
   once (`setHTML` keeps it as long as its text is the same) and what changes is written apart, so nothing that the state
   holds may be in the card's own text.
@@ -535,7 +539,11 @@ What the person sees is in [docs/lab-ui.md](../docs/lab-ui.md#the-guide-and-the-
     bullets and numbers one item to a line, a quote as a calm callout (never a warning), tables for reference, links
     underlined, code in a box, images and diagrams spaced, nothing glued to what is above it.
   - It is a container of its own (`guide`), so it adapts to its own width wherever it is: under 520 px the step count goes.
-  - Check a long page at 600, 750 and 1000 px of guide, light and dark.
+    Beside the UIs, its panel is a container too (`guide-pane`): under 440 px the guide's side margins go from 28 to 16 px.
+  - Its text has one size, `--text-scale`, a share that every font size of its text is multiplied by (its spacing between blocks too);
+    the controls in it, its bar and its buttons keep theirs. *A−* and *A+* (`playground.js`) move it by the steps of a
+    browser's zoom, 80 to 200 %, kept in this browser; a guide of one page has the bar for them alone.
+  - Check a long page at 320, 600, 750 and 1000 px of guide, and at 200 % of text, light and dark.
 
 ## The model
 
@@ -546,6 +554,8 @@ What the server decides and the page shows. A name in backticks is the code to r
 - Truth is the running containers and `.lab/on.yml` (`ON_FILE` in `paths.py`, "the on file"): an `include` list of at
   most one playground, then the add-ons turned on. Nothing on is an empty file. Compose reads it with the core through
   `COMPOSE_FILE`, which the Lab UI sets for its own commands and `.env.example` gives `.env`, for a command typed by hand.
+  A command by project name gets it empty, and reads no file (`compose.WITHOUT_FILES`). What else a command gets whatever
+  the shell says, and what of the shell it does not get, are `compose.PINNED` and `compose.NOT_CARRIED`.
 - Every add-on, setup and playground has two facts, both always shown.
   - Whether it is on (`on`): part of what runs with the platform.
   - What its containers do (`state`): running; partly running (`partly`: some run, the others stopped cleanly or were
@@ -622,8 +632,8 @@ What the server decides and the page shows. A name in backticks is the code to r
     changed meanwhile: try again*, before it removes, installs or writes anything (`layers.unchanged`). A Start on This
     machine writes what it brings for this machine, whatever platform it ran on before (the plan's `targets`), and makes
     again what of that runs, with the gateways its two files configure (`restarts`).
-  - Nothing is removed as an orphan: what was stopped on purpose stays stopped, what was started outside the Lab UI
-    stays.
+  - Nothing is removed as an orphan, whatever `COMPOSE_REMOVE_ORPHANS` says: what was stopped on purpose stays stopped,
+    what was started outside the Lab UI stays.
 - **Side effects are asked first.** The plan (`layers.plan`) lists what starts, stops (it runs), is turned off (it is on
   and does not run), is kept (what something else that is on uses, what a playground's seed created) and restarts.
   - When the action does more than the item (it starts, stops or turns off anything else, keeps an add-on, restarts

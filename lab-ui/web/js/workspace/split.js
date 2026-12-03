@@ -3,11 +3,12 @@
 // app is meant to load, and the two messages by which the guide's actions reach the app of the first console. The page that
 // draws them is workspace.js.
 
-const GUIDE_MIN = 600;     // the guide is never narrower, and starts at this width: the UIs have the rest
+const GUIDE_START = 600;   // the guide starts at this width, and the panels are columns only with room for it: the UIs have the rest
+const GUIDE_MIN = 320;     // the guide is never narrower: the narrowest width a page's text must reflow in (WCAG 1.4.10)
 const FRAMES_MIN = 480;    // the UIs are not either: a large phone, the least a console can be used in
 const DIVIDER = 8;
 const BORDER = 2;          // the card's own, which the panels are inside of
-const SPLIT_MIN = GUIDE_MIN + DIVIDER + FRAMES_MIN + BORDER;
+const SPLIT_MIN = GUIDE_START + DIVIDER + FRAMES_MIN + BORDER;
 const MARGINS = 24;        // what the page leaves of its container when it holds both panels: 12 px a side (base.css)
 const STEP = 16;           // an arrow moves the divider by this, with Shift by BIG_STEP
 const BIG_STEP = 64;
@@ -22,15 +23,15 @@ export function limits(width) {
   return { min: GUIDE_MIN, max: Math.max(GUIDE_MIN, width - DIVIDER - FRAMES_MIN) };
 }
 
-// Whether both panels fit side by side with their minimums in the space the page has: `width` is its container's. Narrower, the
-// same two panels are rows, the guide over the UIs.
+// Whether both panels fit side by side in the space the page has, the guide at its starting width and the UIs at their
+// minimum: `width` is its container's. Narrower, the same two panels are rows, the guide over the UIs.
 export const fits = (width) => width - MARGINS >= SPLIT_MIN;
 
 // The width of the guide's panel: the one asked for, or kept (a number, or the text the browser kept it as), brought
-// within the limits of the container; its minimum when there is none
+// within the limits of the container; its starting width when there is none
 export function guideWidth(wanted, width) {
   const { min, max } = limits(width), asked = wanted === null || wanted === "" ? NaN : Number(wanted);
-  return Math.min(max, Math.max(min, Number.isFinite(asked) ? Math.round(asked) : min));
+  return Math.min(max, Math.max(min, Number.isFinite(asked) ? Math.round(asked) : GUIDE_START));
 }
 
 // Which end of its travel a divider is at, for its cursor: it can only go the other way

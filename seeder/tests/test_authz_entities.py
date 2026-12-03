@@ -692,6 +692,13 @@ class Catalog(Case):
             authz.seed()
         self.assertEqual(self.platform.changes(), [])
 
+    def test_a_model_whose_slug_starts_with_its_source_is_named_by_the_rest_and_keeps_its_slug_as_id(self):
+        self.items["model"][0]["slug"] = "anthropic.haiku-9"
+        self.seed_files({"authz/entities.yaml": "catalog: {models: [haiku-9]}\n"})
+        self.items["model"][0]["definition"]["queryName"] = "claude-haiku-9"
+        authz.seed()
+        self.assertEqual([x["entityId"] for x in self.imports()], ["anthropic.haiku-9"])
+
     def test_an_entry_the_catalog_lacks_or_a_name_two_entries_have_stops_the_seed_in_one_line(self):
         self.items["model"].append({"id": "cat-m3", "slug": "large-2", "kind": "model", "definition": {"name": "Large model"}})
         for models, why in ((["gpt-x"], "models: 'gpt-x' is not in the AI catalog"),

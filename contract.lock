@@ -1,4 +1,4 @@
-contract 8
+contract 9
 contract_min 1
 core.service alert-engine health=yes networks=internal since=1
 core.service am-gateway port=8092 health=yes networks=edge,internal since=1
@@ -95,6 +95,7 @@ label.value io.gravitee.console.<id>.legacy=true since=1
 label.value io.gravitee.license=required since=1
 label.value io.gravitee.role=seed since=1
 seed.folder aim since=1
+seed.folder aim/agent-identity-providers since=9
 seed.folder aim/agents since=1
 seed.folder aim/api-tools since=1
 seed.folder aim/credentials since=1
