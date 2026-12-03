@@ -148,7 +148,7 @@ class Template(unittest.TestCase):
                     self.assertEqual(done.returncode, 0, done.stderr)
                     self.assertEqual(output.read_text(), "public=" + expected + "\n")
                     if expected == "false":
-                        self.assertIn("Newest Lab skipped", done.stdout)
+                        self.assertIn("The newest Lab does not read the catalog", done.stdout)
 
 
 class Golden(Case):
@@ -1493,7 +1493,9 @@ class Rules(unittest.TestCase):
                 self.assertNotIn("catalog.py ci needs", text, path)
                 if path.endswith("/nightly.yml"):
                     latest = text.split("  verify-latest:\n", 1)[1].split("  verify-pinned:\n", 1)[0]
-                    self.assertNotIn("secrets.", latest)
+                    self.assertNotIn("NEEDS_DEPLOY_KEY", latest)
+                    self.assertEqual([line.strip() for line in latest.splitlines() if "secrets." in line],
+                                     ["key: ${{ secrets.LAB_DEPLOY_KEY }}"], "the checkout alone has a key, which it deletes")
         action = render()[".github/actions/lab/action.yml"].decode("utf-8")
         self.assertIn("NEEDS_DEPLOY_KEY: ${{ inputs.needs-key }}", action)
         self.assertIn("run: python3 -I lab/lab-ui/catalog.py ci needs catalog", action)
