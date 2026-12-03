@@ -165,6 +165,17 @@ def digest_of(definition):
     return hashlib.sha256(json.dumps(definition, sort_keys=True).encode()).hexdigest()
 
 
+def object_configuration(step):
+    """A step whose configuration is a JSON string, as the object the platform keeps and gives back
+    (ConfigurationSerializationMapper); any other step as it is."""
+    if isinstance(step, dict) and isinstance(step.get("configuration"), str):
+        try:
+            return {**step, "configuration": json.loads(step["configuration"])}
+        except ValueError:
+            pass
+    return step
+
+
 def policy_group_problems(groups, definitions):
     """(file, problem) of the shared policy groups of one environment ([(spec, file)]) and of the steps of its API exports
     ([(definition, file)]) that use one of them. A step that names a crossId no file of the folder has is left to the
@@ -186,12 +197,7 @@ def policy_group_problems(groups, definitions):
                     for step in flow.get(key) or []:
                         if step.get("policy") != "shared-policy-group-policy":
                             continue
-                        config = step.get("configuration")
-                        if isinstance(config, str):
-                            try:
-                                config = json.loads(config)
-                            except ValueError:
-                                config = None
+                        config = object_configuration(step).get("configuration")
                         cross = config.get("sharedPolicyGroupId") if isinstance(config, dict) else None
                         if cross in phases and phases[cross] != phase:
                             yield path, f"shared policy group {cross} must have phase {phase}"
@@ -572,6 +578,7 @@ class ApiManagement:
             name, state = self.scoped(spec["crossId"]), live.get(spec["crossId"])
             what = f"Shared policy group {self.scoped(spec['name'])}"
             update = {key: empty if spec.get(key) is None else spec[key] for key, empty in POLICY_GROUP_UPDATE.items()}
+            update["steps"] = [object_configuration(step) for step in update["steps"]]   # compared as the platform gives them
             wanted = {**update, **{key: spec[key] for key in POLICY_GROUP_FIXED}}
             if state:
                 group_id, changed = state["id"], not contains(state, update)   # the list holds the steps for whoever may update them

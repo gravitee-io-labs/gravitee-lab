@@ -2545,13 +2545,19 @@ class SharedPolicyGroups(Playground):
         api["plans"][0]["flows"] = [{"request": [step]}]
         return json.dumps(api)
 
+    @staticmethod
+    def as_kept(body):
+        """A step configuration sent as a JSON string is kept and given back as an object, as the platform does."""
+        return {**body, "steps": [{**step, "configuration": json.loads(step["configuration"])}
+                                  if isinstance(step.get("configuration"), str) else step for step in body.get("steps") or []]}
+
     def create_group(self, call):
-        group = {**call.json, "id": "group-id", "lifecycleState": "UNDEPLOYED"}
+        group = {**self.as_kept(call.json), "id": "group-id", "lifecycleState": "UNDEPLOYED"}
         self.groups["group-id"] = group
         return 201, group
 
     def update_group(self, call):
-        self.groups["group-id"].update(call.json, lifecycleState="PENDING")
+        self.groups["group-id"].update(self.as_kept(call.json), lifecycleState="PENDING")
         return 200, self.groups["group-id"]
 
     def deploy_group(self, call):
@@ -2578,6 +2584,13 @@ class SharedPolicyGroups(Playground):
                           "prerequisiteMessage": "", "steps": POLICY_GROUP["steps"]})
         self.groups["group-id"]["lifecycleState"] = "PENDING"
         self.assertEqual(self.run_seed(), [deploy])
+        self.assertEqual(self.run_seed(), [])
+
+    def test_a_step_configuration_written_as_a_json_string_is_no_change_for_a_reseed(self):
+        step = {**POLICY_GROUP["steps"][0], "configuration": json.dumps({"whitelist": [{"pattern": "/**"}]})}
+        self.seed_files({POLICY_GROUP_FILE: json.dumps({**POLICY_GROUP, "steps": [step]})})
+        self.run_seed()
+        self.assertEqual(self.groups["group-id"]["steps"][0]["configuration"], {"whitelist": [{"pattern": "/**"}]})
         self.assertEqual(self.run_seed(), [])
 
     def test_a_field_the_file_no_longer_has_is_emptied(self):
