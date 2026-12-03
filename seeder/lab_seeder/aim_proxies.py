@@ -17,7 +17,8 @@ An MCP proxy is set up in three steps, each writing only what differs from its f
 
 A studio is only seeded when a file of seed/aim/studios says so: it needs the tools of the catalog (MCP servers and APIs
 imported before it) and a gateway whose MCP libraries can serve a studio. Its file has one of two shapes, told apart by
-its keys. A file with `plan` and `fga` is created with its plan and has its authorization check switched. Either shape sends
+its keys. A file with `plan` and `fga` is created with its plan and has its authorization check and its `humanApproval`
+switched, the authorization flow first when both are on. Either shape sends
 each API of its tools the key its `upstreamAuth` lists, and gives its protocol versions as the platform takes them
 (versions.RELEASES, mcp-protocol-versions): the list `supportedProtocolVersions`, from either key, or the one value of
 `protocolVersion`. Either shape writes the file's `analytics` (what the gateway records: logs, their payloads, traces) on
@@ -89,6 +90,23 @@ VERSION_KEYS = ("supportedProtocolVersions", "protocolVersion")
 PROXY_VERSION_KEYS = ("supportedProtocolVersions", "endpointProtocolVersions")   # of an MCP proxy file
 # What a subscription of a studio's file may say
 SUBSCRIPTION_KEYS = ("application", "plan", "apiKey")
+
+
+def check_upstream_auth(spec, where):
+    entries = spec.get("upstreamAuth")
+    if entries is None:
+        return
+    if not isinstance(entries, list) or not all(isinstance(entry, dict) for entry in entries):
+        raise SeedError(f"{where}: upstreamAuth is a list of mappings")
+    for entry in entries:
+        for value in entry.values():
+            if value is not None and not isinstance(value, (str, list, dict)):   # a number, a boolean or a date, as YAML reads it
+                raise SeedError(f"{where}: upstreamAuth: a value is read as {type(value).__name__}, not as text: "
+                                "quote the variable in the file, '${NAME}'")
+            if not value or isinstance(value, str) and not value.strip():
+                raise SeedError(f"{where}: upstreamAuth: each value is nonempty")
+        if not all(isinstance(entry.get(key), str) for key in ("api", "type")):
+            raise SeedError(f"{where}: upstreamAuth: each entry names its api and type")
 
 
 def fill(value, slug):
@@ -194,6 +212,10 @@ def authorization_flow(api, authorization, studio):
         configuration["agentIdentityResolution"] = resolution
         changed = True
     return changed
+
+
+def approval_enabled(approval):
+    return None if approval is None else bool(approval.get("enabled", True))
 
 
 def approval_flow(api, window, studio):
@@ -542,8 +564,8 @@ class McpProxies:
 
     def plain_studio(self, spec):
         """Created from the catalog's tools, and replaced when its file changed: its plan cannot be edited in place. Tools
-        someone changed are brought back to the file. Its authorization check is switched as its file says, then deployed,
-        then its applications are subscribed."""
+        someone changed are brought back to the file. Its checks are switched as its file says, then deployed, then its
+        applications are subscribed."""
         name, path = spec["name"], spec["contextPath"]
         if "responseTemplates" in spec:
             raise SeedError(f"MCP studio {name}: responseTemplates is written for a studio built in steps (access), with the "
@@ -566,19 +588,26 @@ class McpProxies:
                 found = self.g.aim.post("/mcp-studios", json=body).json()
                 record(SECTION, "studio", "MCP studios", name, found["id"], digest=wanted)
             log(SECTION, f"✓ MCP studio created: {name}")
+        api_id = found["id"]
         enabled = bool(spec.get("fga"))
-        toggled = self.g.aim.get(f"/mcp-proxies/{found['id']}").json().get("fgaEnabled", False) != enabled
+        state = self.g.aim.get(f"/mcp-proxies/{api_id}").json()
+        toggled = state.get("fgaEnabled", False) != enabled
         if toggled:
-            self.g.aim.put(f"/mcp-studios/{found['id']}/fga", json={"enabled": enabled})
-        configured = self.studio_settings(found["id"], analytics, categories)   # after the switch, which may rewrite the API
-        if toggled or recomposed or configured:
-            self.g.v2.post(f"/apis/{found['id']}/deployments", json=DEPLOYMENT)
+            self.g.aim.put(f"/mcp-studios/{api_id}/fga", json={"enabled": enabled})
+        approval = spec.get("humanApproval")
+        hold = approval_enabled(approval)
+        approval_toggled = self.switch_approval(api_id, state, hold)
+        window = approval.get("holdWindowMs") if hold else None
+        settings_changed = self.plain_studio_settings(api_id, name, analytics, categories, window, enabled and bool(hold))
+        if toggled or approval_toggled or recomposed or settings_changed:
+            self.g.v2.post(f"/apis/{api_id}/deployments", json=DEPLOYMENT)
         if toggled:
             log(SECTION, f"  ✓ Authorization check {'on' if enabled else 'off'}")
-        self.subscribe(found["id"], name, subscriptions)
+        self.subscribe(api_id, name, subscriptions)
 
     def with_categories(self, api, categories):
-        """Set the file's categories using APIM's keys, the form returned by the API."""
+        """The file's categories set on the API as APIM's keys, the form the API returns, compared as a set. Whether anything
+        changed."""
         if categories is None or set(categories) == set(api.get("categories") or []):
             return False
         rows = self.g.v1.get("/configuration/categories").json() if categories else []
@@ -588,16 +617,25 @@ class McpProxies:
         api["categories"] = list(dict.fromkeys(categories))
         return True
 
-    def studio_settings(self, api_id, analytics, categories):
-        """Write the file's analytics and categories in one update of the studio API. Whether it wrote."""
-        if not analytics and categories is None:
+    def plain_studio_settings(self, api_id, studio, analytics, categories, window, both):
+        """Read after the switches, which can rewrite the API, and save analytics, categories, the approval window and, when
+        `both` checks are on, the authorization flow before the approval flow, in one update."""
+        if not analytics and categories is None and window is None and not both:
             return False
         api = self.g.v2.get(f"/apis/{api_id}").json()
-        written = [with_analytics(api, analytics), self.with_categories(api, categories)]
-        if not any(written):
+        recording = with_analytics(api, analytics)
+        categorized = self.with_categories(api, categories)
+        approval = window is not None and approval_flow(api, window, studio)
+        ordered = both and authorize_before_approving(api)
+        if not (recording or categorized or approval or ordered):
             return categories is not None and api.get("deploymentState") == "NEED_REDEPLOY"
         self.g.v2.put(f"/apis/{api_id}", json={k: v for k, v in api.items() if k not in STUDIO_API_READ_ONLY})
-        log(SECTION, "  ✓ Studio settings written")
+        if recording:
+            log(SECTION, "  ✓ What the gateway records written")
+        if categorized:
+            log(SECTION, "  ✓ Categories written")
+        if approval or ordered:
+            log(SECTION, "  ✓ Flows written")
         return True
 
     def kept(self, name, path, wanted, body):
@@ -780,20 +818,18 @@ class McpProxies:
 
     def checks(self, api_id, studio, spec):
         """The switches of the studio, then the flows they wrote, the file's `responseTemplates` (what a client reads when
-        the check refuses, GAPL_AUTHZ) and its `analytics`. A switch is turned only when it is not as the file says: turning
-        the authorization check on again erases what was written on its flow. The flows, the templates and the analytics are
-        written in one update of the API, as it was read, so that nothing else of it is lost."""
+        the check refuses, GAPL_AUTHZ), its `analytics` and its `categories`. A switch is turned only when it is not as the file
+        says: turning the authorization check on again erases what was written on its flow. The flows, the templates, the
+        analytics and the categories are written in one update of the API, as it was read, so that nothing else of it is lost."""
         authorization, approval, changed = spec.get("authorization"), spec.get("humanApproval"), False
         state = self.g.aim.get(f"/mcp-proxies/{api_id}").json()
         check = authorization is not None and bool(authorization.get("enabled", True))
-        hold = approval is not None and bool(approval.get("enabled", True))
+        hold = approval_enabled(approval)
         if authorization is not None and state.get("fgaEnabled", False) != check:
             self.g.aim.put(f"/mcp-studios/{api_id}/fga", json={"enabled": check})
             log(SECTION, f"  ✓ Authorization check {'on' if check else 'off'}")
             changed = True
-        if approval is not None and self.approval_of(api_id, state) != hold:
-            self.g.aim.put(f"/mcp-proxies/{api_id}/human-approval", json={"enabled": hold})
-            log(SECTION, f"  ✓ Human approval {'on' if hold else 'off'}")
+        if self.switch_approval(api_id, state, hold):
             changed = True
         templates = response_templates(spec, f"MCP studio {spec.get('name')}")
         analytics = read_analytics(spec, f"MCP studio {spec.get('name')}")
@@ -816,6 +852,13 @@ class McpProxies:
             log(SECTION, "  ✓ Flows written")
             changed = True
         return changed or (categories is not None and api.get("deploymentState") == "NEED_REDEPLOY")
+
+    def switch_approval(self, api_id, state, enabled):
+        if enabled is None or self.approval_of(api_id, state) == enabled:
+            return False
+        self.g.aim.put(f"/mcp-proxies/{api_id}/human-approval", json={"enabled": enabled})
+        log(SECTION, f"  ✓ Human approval {'on' if enabled else 'off'}")
+        return True
 
     def approval_of(self, api_id, state):
         """Whether human approval is on: the studio says it, or its own route where the step is in a flow of the platform's
@@ -844,11 +887,12 @@ class McpProxies:
 
 
 def check():
-    """The studio files, against what this version serves: the protocol versions they give, and human approval."""
+    """Check upstream authentication and what this version serves before changing anything."""
     if not has_seed(*FOLDERS):
         return
     for path in files("aim", "studios"):
         spec = load(path)
+        check_upstream_auth(spec, str(path))
         protocol_versions(spec)
         check_category_keys(spec)
         if spec.get("humanApproval") is not None and versions.variant("studio-human-approval") == "absent":

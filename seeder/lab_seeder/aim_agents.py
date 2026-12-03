@@ -103,25 +103,36 @@ def unserved(name):
 
 # --- What the files ask ---------------------------------------------------------------------
 
+def agent_fields(spec, where):
+    """The identity and access of an agent, checked without connecting to either platform."""
+    if not {"identity", "access"} & spec.keys():
+        return None
+    if not spec.get("entityId"):
+        raise SeedError(f"{where}: entityId missing")
+    if "identity" in spec:
+        identity = spec["identity"]
+        client_id = identity.get("clientId") if isinstance(identity, dict) else None
+        if client_id in (None, ""):
+            raise SeedError(f"{where}: identity needs a clientId")
+        if not isinstance(client_id, str):
+            raise SeedError(f"{where}: identity: the clientId is read as {type(client_id).__name__}, not as text: quote the "
+                            "variable in the file, '${NAME}'")
+        if not isinstance(identity.get("provider", ""), str):
+            raise SeedError(f"{where}: the provider of the identity is the name of an Agent Identity Provider")
+    access = spec.get("access") or []
+    if not isinstance(access, list) or not all(_access(entry, where) for entry in access):
+        raise SeedError(f"{where}: access is a list of {{studio, plan}}, {{mcpProxy, plan}} or {{api, plan, apiKey}}")
+    return {**spec, "access": access}
+
+
 def wanted():
     """The agent files that give an identity or access, checked before any call. The other files of the folder are
     aim_catalog's alone."""
     found = []
     for path in files("aim", "agents"):
-        spec = load(path)
-        if not {"identity", "access"} & set(spec):
-            continue
-        if not spec.get("entityId"):
-            raise SeedError(f"{path.name}: entityId missing")
-        if "identity" in spec and not (isinstance(spec["identity"], dict) and spec["identity"].get("clientId")):
-            raise SeedError(f"{path.name}: identity needs a clientId")
-        if not isinstance((spec.get("identity") or {}).get("provider", ""), str):
-            raise SeedError(f"{path.name}: the provider of the identity is the name of an Agent Identity Provider")
-        access = spec.get("access") or []
-        if not isinstance(access, list) or not all(_access(a) for a in access):
-            raise SeedError(f"{path.name}: access is a list of {{studio, plan}}, {{mcpProxy, plan}} or "
-                            "{api, plan, apiKey}")
-        found.append({**spec, "access": access})
+        spec = agent_fields(load(path), path.name)
+        if spec is not None:
+            found.append(spec)
     if any("identity" in spec and not spec["identity"].get("provider") for spec in found) \
             and not seed_file("am", "gamma-link.yaml"):
         raise SeedError("An agent's identity is an application of Access Management: seed/am/gamma-link.yaml names the "
@@ -167,10 +178,19 @@ def taken(asked):
 TARGETS = {"studio": "STUDIO", "mcpProxy": "PROXY", "api": None}
 
 
-def _access(entry):
+def _access(entry, where):
     """Whether an entry of `access` names a plan of a studio, of an MCP proxy, or of an API with an optional key: one of
     them."""
-    if not isinstance(entry, dict) or not entry.get("plan") or sum(bool(entry.get(key)) for key in TARGETS) != 1:
+    if not isinstance(entry, dict):
+        return False
+    unknown = set(entry) - {*TARGETS, "plan", "apiKey"}
+    if unknown:
+        names = excerpt(", ".join(sorted(map(str, unknown))), 120)
+        raise SeedError(f"{where}: access: unknown keys {names}")
+    if "apiKey" in entry and not isinstance(entry["apiKey"], str):
+        raise SeedError(f"{where}: access: the apiKey is read as {type(entry['apiKey']).__name__}, not as text: "
+                        "quote the variable in the file, '${NAME}'")
+    if not isinstance(entry.get("plan"), str) or not entry["plan"] or sum(bool(entry.get(key)) for key in TARGETS) != 1:
         return False
     return "apiKey" not in entry or bool(entry.get("api"))
 
