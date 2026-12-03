@@ -815,7 +815,8 @@ class WhatItNeeds(Studios):
                                ("[{name: Renamed, request: [{policy: human-approval}]}]", "authorization and human approval"),
                                ("[{name: Guardrails, id: server-id}]", "without a platform id"),
                                ("[{name: Guardrails}, {name: Guardrails}]", "names must be unique"),
-                               ("[{name: Guardrails, request: {policy: x}}]", "a list of mappings")):
+                               ("[{name: Guardrails, request: {policy: x}}]", "a list of mappings"),
+                               ("[{name: Guardrails, request: [x]}]", "a list of mappings")):
             with self.subTest(flows=flows):
                 self.file(STUDIO + f"\nflows: {flows}\n")
                 with self.assertRaisesRegex(common.SeedError, message):
