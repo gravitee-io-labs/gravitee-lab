@@ -499,6 +499,20 @@ class Flows(Studios):
         self.assertEqual([f["name"] for f in self.the_api()["flows"]], ["FGA Authorization", "Human approval", "Limits"])
         self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
 
+    def test_a_custom_flow_the_file_drops_is_removed_from_a_studio_without_checks(self):
+        unchecked = STUDIO.split("authorization:\n")[0]
+        self.file(unchecked + "flows: [{name: Guardrails, request: [{policy: request-content-limit}]}]\n")
+        self.seed()
+        self.assertEqual([f["name"] for f in self.the_api()["flows"]], ["Guardrails"])
+        for flows in ("flows: []\n", ""):
+            with self.subTest(flows=flows):
+                self.file(unchecked + "flows: [{name: Guardrails, request: [{policy: request-content-limit}]}]\n")
+                self.seed()
+                self.file(unchecked + flows)
+                self.again()
+                self.assertEqual(self.the_api()["flows"], [])
+                self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
+
     def test_the_visibility_and_the_lifecycle_of_the_api_are_kept(self):
         self.seed()
         [call] = self.platform.sent("PUT", V2 + "/apis/studio-1")
@@ -800,7 +814,8 @@ class WhatItNeeds(Studios):
         for flows, message in (("[{name: FGA Authorization}]", "authorization and human approval"),
                                ("[{name: Renamed, request: [{policy: human-approval}]}]", "authorization and human approval"),
                                ("[{name: Guardrails, id: server-id}]", "without a platform id"),
-                               ("[{name: Guardrails}, {name: Guardrails}]", "names must be unique")):
+                               ("[{name: Guardrails}, {name: Guardrails}]", "names must be unique"),
+                               ("[{name: Guardrails, request: {policy: x}}]", "a list of mappings")):
             with self.subTest(flows=flows):
                 self.file(STUDIO + f"\nflows: {flows}\n")
                 with self.assertRaisesRegex(common.SeedError, message):
