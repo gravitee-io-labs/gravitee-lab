@@ -1,10 +1,11 @@
-"""API Management: users, groups, environment settings, APIs, applications and subscriptions, from seed/apim/ and, for each
-extra environment, from seed/environments/<id>/.
+"""API Management: users, groups, environment settings, categories, shared policy groups, APIs, applications and
+subscriptions, from seed/apim/ and, for each extra environment, from seed/environments/<id>/.
 
     seed/apim/settings.yaml          merged into the environment settings (Portal Next, custom API keys...)
     seed/apim/apis/*.json            API exports (v4 definition, as the Console exports them); the ids of the API and of
                                      its plans are fixed in the file when something else refers to them
-    seed/apim/shared-policy-groups/  one JSON file per shared policy group, deployed before its APIs
+    seed/apim/shared-policy-groups/  one shared policy group per .json file, the body of the v2 create (crossId, name,
+                                     apiType, phase, steps...): deployed before the APIs whose steps name its crossId
     seed/apim/applications/*.yaml    name, description, settings
     seed/apim/subscriptions/*.yaml   subscriptions: [{application, api, plan, apiKey}] by name
     seed/apim/users.yaml, groups/    written as those of an environment, below, with plain names in the records: a memory
@@ -79,7 +80,8 @@ from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, contains, 
 SECTION = "apim"
 POLICY_GROUP = "shared-policy-group"
 POLICY_GROUPS = "shared-policy-groups"
-POLICY_GROUP_UPDATE = ("crossId", "name", "description", "prerequisiteMessage", "steps")
+POLICY_GROUP_UPDATE = ("crossId", "name", "description", "prerequisiteMessage", "steps")   # UpdateSharedPolicyGroup
+POLICY_GROUP_FIXED = ("apiType", "phase")   # what the create takes and the update cannot change
 FLOW_PHASES = {"request": "REQUEST", "response": "RESPONSE", "publish": "PUBLISH", "subscribe": "SUBSCRIBE",
                "entrypointConnect": "ENTRYPOINT_CONNECT", "interact": "INTERACT"}
 ORDER = ["subscription", "application", "api", POLICY_GROUP, "category", "group", "user", "membership"]   # dependents first
@@ -162,16 +164,19 @@ def digest_of(definition):
 
 
 def policy_group_problems(groups, definitions):
-    """File names and problems with shared policy group identities or references in one environment."""
+    """(file, problem) of the shared policy groups of one environment ([(spec, file)]) and of the steps of its API exports
+    ([(definition, file)]) that use one of them. A step that names a crossId no file of the folder has is left to the
+    platform: it makes groups of its own in its environments (InitializeSharedPolicyGroupUseCase)."""
     phases = {}
     for spec, path in groups:
-        cross = spec.get("crossId") if isinstance(spec, dict) else None
-        if not isinstance(cross, str) or not cross.strip():
-            yield path, "a shared policy group needs a crossId"
-        elif cross in phases:
-            yield path, f"two shared policy groups have crossId {cross}"
+        spec = spec if isinstance(spec, dict) else {}
+        lacking = [key for key in ("crossId", "name", *POLICY_GROUP_FIXED) if not isinstance(spec.get(key), str) or not spec[key].strip()]
+        if lacking:
+            yield path, f"a shared policy group needs {', '.join(lacking)}"
+        elif spec["crossId"] in phases:
+            yield path, f"two shared policy groups have crossId {spec['crossId']}"
         else:
-            phases[cross] = spec.get("phase")
+            phases[spec["crossId"]] = spec["phase"]
     for definition, path in definitions:
         for owner in [definition.get("api") or {}, *(definition.get("plans") or [])]:
             for flow in owner.get("flows") or []:
@@ -186,15 +191,15 @@ def policy_group_problems(groups, definitions):
                             except ValueError:
                                 config = None
                         cross = config.get("sharedPolicyGroupId") if isinstance(config, dict) else None
-                        if not isinstance(cross, str) or cross not in phases:
-                            yield path, f"sharedPolicyGroupId {cross!r} names no shared policy group of this environment"
-                        elif phases[cross] and phases[cross] != phase:
+                        if cross in phases and phases[cross] != phase:
                             yield path, f"shared policy group {cross} must have phase {phase}"
 
 
-def read_policy_groups(paths, definitions, provided=None):
-    groups = [(load(path, provided), path) for path in paths]
-    for path, problem in policy_group_problems(groups, definitions):
+def read_policy_groups(where, paths, apis, provided=None):
+    """The shared policy group files of one environment (`where`, as messages name its folder), checked against one another
+    and against its API exports (`apis`: [(definition, file name)]) before anything is changed."""
+    groups = [(load(path, provided), f"{where}/{POLICY_GROUPS}/{path.name}") for path in paths]
+    for path, problem in policy_group_problems(groups, [(definition, f"{where}/apis/{name}") for definition, name in apis]):
         raise SeedError(f"{path}: {problem}")
     return [spec for spec, _ in groups]
 
@@ -534,32 +539,42 @@ class ApiManagement:
         self.api.post(f"{self.v1}/settings", json=wanted, idempotent=True)   # the whole settings, as they are to be
         log(SECTION, f"✓ Environment settings: {', '.join(extra)}")
 
-    def shared_policy_groups(self, groups):
-        """Create or deploy the seed's groups in this environment before importing APIs that use them."""
-        if not groups:
+    def shared_policy_groups(self, specs):
+        """The shared policy groups of this environment, before the imports of the APIs whose steps name them: made and
+        deployed, or, for one the seed made whose file changed (`digest`), updated and deployed again; deployed again too
+        when the platform holds a change it has not deployed. All are looked up and checked before the first write: a crossId
+        taken by a group the seed did not make stops the seed, and so does a file that changes the API type or the phase
+        of a group, which the update cannot carry (UpdateSharedPolicyGroup has neither)."""
+        if not specs:
             return
-        path, by_cross, page = f"{self.v2}/{POLICY_GROUPS}", {}, 1
+        path, live, page = f"{self.v2}/{POLICY_GROUPS}", {}, 1
         while True:
             body = self.api.get(path, params={"page": page, "perPage": 100}).json()
-            by_cross.update((row["crossId"], row) for row in body.get("data", []))
+            live.update((row["crossId"], row) for row in body.get("data", []))
             if page >= body.get("pagination", {}).get("pageCount", 1):
                 break
             page += 1
-        for spec in groups:
-            cross = spec["crossId"]
+        for spec in specs:
+            state = live.get(spec["crossId"])
+            if not state:
+                continue
+            name, what = self.scoped(spec["crossId"]), f"Shared policy group {self.scoped(spec['name'])}"
+            if not recorded(SECTION, POLICY_GROUP, state["id"]) and not adopted(SECTION, POLICY_GROUP, name, state["id"], **self.scope()):
+                raise SeedError(f"{what}: the crossId {spec['crossId']} is taken by a group the seed did not create")
+            for key in POLICY_GROUP_FIXED:
+                if state.get(key) != spec[key]:
+                    raise SeedError(f"{what}: its file says {key} {spec[key]} and the group has {state.get(key)}, which "
+                                    "the platform cannot change: give the group a new crossId")
+        for spec in specs:
+            name, state = self.scoped(spec["crossId"]), live.get(spec["crossId"])
+            what = f"Shared policy group {self.scoped(spec['name'])}"
             update = {key: spec[key] for key in POLICY_GROUP_UPDATE if key in spec}
-            wanted = {**update, **{key: spec[key] for key in ("apiType", "phase") if key in spec}}
-            name, digest = self.scoped(cross), digest_of(wanted)
-            what = f"Shared policy group {self.scoped(spec.get('name') or cross)}"
-            state = by_cross.get(cross)
+            wanted = {**update, **{key: spec[key] for key in POLICY_GROUP_FIXED}}
+            digest = digest_of(wanted)
             if state:
                 group_id = state["id"]
-                previous = next((x for x in created() if (x["product"], x["kind"], x["id"]) == (SECTION, POLICY_GROUP, group_id)), None)
-                if previous is None and not adopted(SECTION, POLICY_GROUP, name, group_id, **self.scope()):
-                    raise SeedError(f"{what}: the crossId is taken by a group the seed did not create")
-                if previous:
-                    name = previous["name"]
-                changed = previous is None or previous.get("digest") != digest
+                previous = next((x for x in created() if (x["product"], x["kind"], x["id"]) == (SECTION, POLICY_GROUP, group_id)), {})
+                changed = previous.get("digest") != digest
                 if changed:
                     self.api.put(f"{path}/{group_id}", json=update, what=what)
             else:
@@ -1043,8 +1058,7 @@ def read_environment(folder):
               "apis": [(load(f, provided), f.name) for f in files(*parts, "apis", suffixes=(".json",))],
               "applications": [load(f, provided) for f in files(*parts, "applications")],
               "subscriptions": [spec for f in files(*parts, "subscriptions") for spec in load(f, provided).get("subscriptions") or []]}
-    wanted[POLICY_GROUPS] = read_policy_groups(files(*parts, "shared-policy-groups", suffixes=(".json",)),
-                                               [(spec, f"{where}/apis/{name}") for spec, name in wanted["apis"]], provided)
+    wanted[POLICY_GROUPS] = read_policy_groups(where, files(*parts, "shared-policy-groups", suffixes=(".json",)), wanted["apis"], provided)
     check_environment(where, wanted)
     return wanted
 
@@ -1181,8 +1195,7 @@ def seed():
     applications, subscriptions = [load(path) for path in files("apim", "applications")], files("apim", "subscriptions")
     people = own_people()
     loaded = [(load(path), path.name) for path in apis]
-    policy_groups = read_policy_groups(files("apim", "shared-policy-groups", suffixes=(".json",)),
-                                      [(spec, f"seed/apim/apis/{name}") for spec, name in loaded])
+    policy_groups = read_policy_groups("seed/apim", files("apim", "shared-policy-groups", suffixes=(".json",)), loaded)
     categories = own_categories()
     # The groups an application of seed/apim/ would name are refused, not left out: only an environment of its own reads them
     named = [str(spec.get("name")) for spec in applications if spec.get("groups")]

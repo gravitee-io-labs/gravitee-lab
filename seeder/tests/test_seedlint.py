@@ -1046,3 +1046,19 @@ class SharedPolicyGroupFiles(Made):
                         self.assertTrue(problems[0].path.endswith(path))
                         self.assertIn("must have phase REQUEST", problems[0].message)
                         self.assertIn("::error", seedlint.render(problems, "github"))
+
+    def test_a_step_naming_a_group_the_platform_makes_is_left_to_it_and_a_group_file_names_its_create_fields(self):
+        # InitializeSharedPolicyGroupUseCase makes ai-rate-limit-and-request-token-limit in the platform's environments: no file has it
+        step = {"policy": "shared-policy-group-policy", "configuration": {"sharedPolicyGroupId": "ai-rate-limit-and-request-token-limit"}}
+        api = {"api": {"name": "Notices"}, "plans": [{"flows": [{"request": [step], "response": [step]}]}]}
+        for scope in ("apim", "environments/newt"):
+            for case, (group, said) in enumerate(((None, []), ({**POLICY_GROUP, "phase": "RESPONSE"}, []),
+                                ({"crossId": "subscriber-controls", "steps": []}, ["a shared policy group needs name, apiType, phase"]))):
+                with self.subTest(scope=scope, group=group):
+                    files = {f"seed/{scope}/apis/notices.json": json.dumps(api)}
+                    if group is not None:
+                        files[f"seed/{scope}/shared-policy-groups/controls.json"] = json.dumps(group)
+                    if scope.startswith("environments/"):
+                        files[f"seed/{scope}/environment.yaml"] = "id: newt\nname: Newt\n"
+                    problems = seedlint.problems(self.playground(files, name=f"platform-group-{scope.replace('/', '-')}-{case}"))
+                    self.assertEqual([p.message for p in problems], said)

@@ -456,8 +456,8 @@ def _people(folder, given, rendered, says, specs):
 
 def _own_findings(folder, variables, found=None):
     """[(path under the folder, what is wrong)] in seed/apim, the platform's own environment: its users.yaml and groups/,
-    checked as those of a folder of seed/environments are, and its categories/ (apim.category_problem, two of one name).
-    Its APIs name groups by name, as an import reads them, which may be groups the platform holds already, so they are not
+    checked as those of a folder of seed/environments are, its categories/ (apim.category_problem, two of one name) and
+    its shared-policy-groups/ (_policy_groups). Its APIs name groups by name, as an import reads them, which may be groups the platform holds already, so they are not
     checked against the folder. `found` is as for _environment_findings."""
     found = [] if found is None else found
     rendered, says, specs = _reader(folder, variables, found)
@@ -478,6 +478,8 @@ def _own_findings(folder, variables, found=None):
 
 
 def _policy_groups(given, rendered, says, specs, definitions=None):
+    """The shared-policy-groups/ of a folder, checked as the seed checks them (apim.policy_group_problems) against its API
+    exports (`definitions`, [(definition, path)], read here when the caller has not read them)."""
     groups = [(rendered(path, given), path) for path in specs("shared-policy-groups", suffixes=(".json",))]
     if definitions is None:
         definitions = [(rendered(path, given), path) for path in specs("apis", suffixes=(".json",))]
