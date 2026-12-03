@@ -34,8 +34,8 @@ and the engine's `${ENV_ID}` and `${ENV_NAME}`; the platform's own expressions a
 refuses a text whose expression it cannot evaluate. The Overview pages are recorded with the listing and go with its items.
 
 An API that has a file in api-docs/ gets, next to its Overview page, an AsyncAPI page, or an OpenAPI page for an OpenAPI document
-(published, after the Overview): the portal's
-viewer shows the document as it is, with its channels, the direction of each (receive or send) and its messages with their schema
+(published, after the Overview). An OpenAPI page is shown with Swagger and Try it out, its servers rewritten to the API's
+gateway entrypoints and context path; for an AsyncAPI document, the portal's viewer shows it as it is, with its channels, the direction of each (receive or send) and its messages with their schema
 and example. The platform renders no template and checks nothing in an AsyncAPI text, and the viewer shows an error in place of a
 document that is wrong or that is of a version it does not know, so the seed reads the document first (ASYNCAPI_VERSIONS).
 
@@ -81,6 +81,16 @@ ASYNCAPI_ORDER = 1   # after the Overview page, which the platform makes first
 OPENAPI_TITLE = "OpenAPI"   # the same for an API whose document is an OpenAPI one
 # What each kind of document becomes: the title of its page, the type of that page in the navigation, the type of the API's own page
 DOC_KINDS = {"asyncapi": (ASYNCAPI_TITLE, "ASYNCAPI", "ASYNCAPI"), "openapi": (OPENAPI_TITLE, "OPENAPI", "SWAGGER")}
+# The new portal renders an OpenAPI page as Redoc until this is set. Swagger is the viewer that runs Try it out,
+# the entrypoints make that call go to the gateway rather than the server URL written in the document, and the
+# context path is part of that server so the call includes it.
+OPENAPI_VIEWER = {"viewer": "SWAGGER", "tryIt": True, "tryItAnonymous": False,
+                  "entrypointsAsServers": True, "contextPathAsServerPath": True, "tryItURL": ""}
+# The API's own Swagger page keeps the same choice as strings, which is how that page stores a switch.
+SWAGGER_VIEWER = {
+    "viewer": "Swagger", "tryIt": "true", "tryItAnonymous": "false",
+    "entrypointsAsServers": "true", "entrypointAsBasePath": "true", "tryItURL": "",
+}
 # The versions the portal's viewer reads (its parser holds a schema of each): any other is an error shown in place of the page
 ASYNCAPI_VERSIONS = ("2.0.0", "2.1.0", "2.2.0", "2.3.0", "2.4.0", "2.5.0", "2.6.0", "3.0.0", "3.1.0")
 API_PAGE_VISIBILITY = "PUBLIC"   # of a page of the API itself: the visibility of the API says who may open the API and so its pages
@@ -752,20 +762,24 @@ class Portals:
                 "contentType": kind, "order": ASYNCAPI_ORDER}).json()
             tree.items[page["id"]] = page
         changed |= self.page_text(env, f"{title} page of {api['name']} in {env} ({folder.sources[api['crossId']]})", page, kind,
-                                  doc, "the platform refuses it")   # before it is published: the platform's sample is never shown
+                                  doc, "the platform refuses it", viewer=OPENAPI_VIEWER if kind == "OPENAPI" else None)
         if not (page.get("published") and page.get("visibility") == want["visibility"] and page.get("order") == ASYNCAPI_ORDER):
             self.put(env, what, page, {"published": True, "visibility": want["visibility"], "order": ASYNCAPI_ORDER})
             changed = True
         return page["id"], changed
 
-    def page_text(self, env, what, page, kind, text, refusal):
-        """The text of a page of the navigation, written when it is not the stored one. True when it was. The platform renders a text
-        of Gravitee Markdown before it keeps it and refuses one whose expression it cannot evaluate: that stops the seed, with its message."""
+    def page_text(self, env, what, page, kind, text, refusal, viewer=None):
+        """Write changed navigation text and viewer settings. The platform refuses a Gravitee Markdown expression it cannot
+        evaluate: that stops the seed, with its message."""
         address = f"{self.v2(env)}/portal-page-contents/{page['portalPageContentId']}"
         stored = self.ask(what, self.console, "GET", address).json()
-        if stored.get("type") == kind and stored.get("content") == text:
+        configuration = stored.get("configuration")
+        if stored.get("type") == kind and stored.get("content") == text and (viewer is None or contains(configuration, viewer)):
             return False
-        answer = self.ask(what, self.console, "PUT", address, json={"type": kind, "content": text}, passed=(400,))
+        body = {"type": kind, "content": text}
+        if viewer is not None:
+            body["configuration"] = {**(configuration or {}), **viewer}
+        answer = self.ask(what, self.console, "PUT", address, json=body, passed=(400,))
         if answer.status_code == 400:
             raise SeedError(f"{what}: {refusal}: {excerpt(reason(answer), 250)}")
         return True
@@ -793,6 +807,9 @@ class Portals:
             for kind, title, content, homepage, label in asked:
                 page = next((p for p in live if p.get("type") == kind and p.get("name") == title), None)
                 body = {"type": kind, "name": title, "visibility": API_PAGE_VISIBILITY, "homepage": homepage, "content": content}
+                if kind == "SWAGGER":
+                    configuration = (page or {}).get("configuration")
+                    body["configuration"] = {**(configuration or {}), **SWAGGER_VIEWER}
                 if page and page["id"] not in mine and not claimed(SECTION, "portal-api-page", label):
                     raise SeedError(f"{label}: the page is taken by one the seed did not create")
                 if not page:
@@ -808,7 +825,10 @@ class Portals:
                     if page["id"] not in mine:   # claimed: in the listing's record at once, as a page just made
                         mine.add(page["id"])
                         note(own)
-                    if (page.get("content"), page.get("visibility"), bool(page.get("homepage"))) != (content, API_PAGE_VISIBILITY, homepage):
+                    same = (page.get("content"), page.get("visibility"), bool(page.get("homepage"))) == (content, API_PAGE_VISIBILITY, homepage)
+                    if kind == "SWAGGER":
+                        same = same and contains(page.get("configuration"), SWAGGER_VIEWER)
+                    if not same:
                         page = self.refusable(label, "PUT", f"{address}/{page['id']}", {**body, "order": page.get("order", 0)})
                         changed = True
                 if not page.get("published"):
