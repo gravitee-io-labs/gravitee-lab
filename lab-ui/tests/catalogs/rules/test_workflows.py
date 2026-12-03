@@ -23,7 +23,7 @@ from lab_ui.catalogs.rules import workflows as wf
 HERE = Path(__file__).resolve().parents[2]
 MANAGED = HERE.parent / "templates" / "catalog" / "managed"
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
-PYTHON = "actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97"
+PYTHON = "actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0"
 SCRIPT = "actions/github-script@" + "a" * 40
 DOWNLOAD = "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333"
 
