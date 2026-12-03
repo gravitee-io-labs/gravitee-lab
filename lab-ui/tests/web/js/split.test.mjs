@@ -3,25 +3,27 @@
 // them, and the terminal under the UIs (its height, its divider, when the guide may run a block at its prompt). No DOM.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { actionOf, bytesOf, commandOf, edge, frameName, windowName, guideWidth, isReady, limits, linkTarget, located, looksAt, nudge, opening, originOf, termHeight, termLimits, termNudge, terminalReason } from "../../../web/js/workspace/split.js";
+import { actionOf, bytesOf, commandOf, edge, frameName, windowName, guideWidth, inTab, isReady, limits, linkTarget, located, looksAt, nudge, opening, originOf, termHeight, termLimits, termNudge, terminalReason } from "../../../web/js/workspace/split.js";
 
 const BANK = { id: "bakery-web", label: "Acme Bakery", url: "http://localhost:8110" };
 const GAMMA = { id: "gamma-ui", label: "Gamma Console", url: "http://localhost:8086" };
 const TABS = [BANK, GAMMA];
 const PLAIN = { button: 0, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false };
 
-test("the guide is never narrower than 600 px, the UIs never than 480", () => {
-  assert.deepEqual(limits(1388), { min: 600, max: 900 });
-  assert.deepEqual(limits(1238), { min: 600, max: 750 });
-  assert.deepEqual(limits(900), { min: 600, max: 600 });   // narrower than both: the minimum still stands
+test("the guide is never narrower than 320 px, the UIs never than 480", () => {
+  assert.deepEqual(limits(1388), { min: 320, max: 900 });
+  assert.deepEqual(limits(1238), { min: 320, max: 750 });
+  assert.deepEqual(limits(700), { min: 320, max: 320 });   // narrower than both: the minimum still stands
 });
 
-test("the guide starts at its minimum, 600 px, whatever the room, and stays within the limits of its container", () => {
+test("the guide starts at 600 px whatever the room, and stays within the limits of its container", () => {
   for (const none of [null, "", undefined, "wide", NaN]) assert.equal(guideWidth(none, 1388), 600, String(none));
   for (const room of [1088, 1100, 1250, 1388, 1800, 3000]) assert.equal(guideWidth(null, room), 600, `${room} px of room`);
   assert.equal(guideWidth("820", 1388), 820);   // what the browser kept is text
   assert.equal(guideWidth(820.4, 1388), 820);
-  assert.equal(guideWidth(300, 1388), 600);
+  assert.equal(guideWidth(300, 1388), 320);
+  assert.equal(guideWidth(320, 1388), 320);
+  assert.equal(guideWidth(null, 1090), 600, "the least room in which the panels are columns still holds the guide's start");
   assert.equal(guideWidth(5000, 1388), 900);   // the divider still goes up to what leaves the UIs their 480 px
   assert.equal(guideWidth(5000, 1664 - 228 - 24), 924);   // a 1664 px window with the menu open: the UIs keep 480 px
   assert.equal(guideWidth(900, 1200), 712);
@@ -37,22 +39,23 @@ test("an arrow moves the divider by 16 px, with Shift by 64, and it stops at bot
   assert.equal(nudge("ArrowLeft", false, 800, 1388), 784);
   assert.equal(nudge("ArrowRight", true, 800, 1388), 864);
   assert.equal(nudge("ArrowLeft", true, 800, 1388), 736);
-  assert.equal(nudge("ArrowLeft", true, 620, 1388), 600);
+  assert.equal(nudge("ArrowLeft", true, 620, 1388), 556);
+  assert.equal(nudge("ArrowLeft", true, 360, 1388), 320);
   assert.equal(nudge("ArrowRight", true, 880, 1388), 900);
-  assert.equal(nudge("ArrowLeft", false, 600, 1388), 600);
+  assert.equal(nudge("ArrowLeft", false, 320, 1388), 320);
 });
 
 test("Home and End take the divider to its limits; any other key is not its own", () => {
-  assert.equal(nudge("Home", false, 900, 1388), 600);
+  assert.equal(nudge("Home", false, 900, 1388), 320);
   assert.equal(nudge("End", false, 800, 1388), 900);
   for (const key of ["Tab", "Enter", " ", "ArrowUp", "ArrowDown", "a"]) assert.equal(nudge(key, false, 800, 1388), null, key);
 });
 
 test("the divider knows which end of its travel it is at", () => {
-  assert.equal(edge(600, limits(1388)), "min");
+  assert.equal(edge(320, limits(1388)), "min");
   assert.equal(edge(900, limits(1388)), "max");
-  assert.equal(edge(750, limits(1388)), "");
-  assert.equal(edge(600, limits(1000)), "min");   // no room to move: the minimum is also the maximum, and the minimum says so
+  assert.equal(edge(600, limits(1388)), "");
+  assert.equal(edge(320, limits(700)), "min");   // no room to move: the minimum is also the maximum, and the minimum says so
 });
 
 test("a UI is looked at once its tab shows, and again while it shows a notice", () => {
@@ -92,6 +95,12 @@ test("only a web address is ever loaded in a tab: blob, data, file and websocket
   for (const url of others) {
     assert.equal(opening(TABS, "http://localhost:8110", { type: "gravitee-lab:open", url }), null, url);
     assert.equal(linkTarget(TABS, url, PLAIN), null, url);
+    assert.equal(inTab(TABS, url), false, `${url} is drawn as a link, not as a page of a UI`);
+  }
+  // The guide draws with an eye what a click loads in a tab: an address under the origin of one, whatever its path
+  assert.equal(inTab(TABS, "http://localhost:8086/environments/default/aim/llm-proxies?q=x"), true);
+  for (const url of ["http://localhost:8087/", "https://localhost:8086/", "#/playgrounds/acme-bakery/2", "relative/page", "", null]) {
+    assert.equal(inTab(TABS, url), false, String(url));
   }
   // Nor from them
   for (const origin of ["blob:http://localhost:8110", "ws://localhost:8110", "file://"]) {

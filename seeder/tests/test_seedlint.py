@@ -181,6 +181,17 @@ class Problems(Made):
             "environment", str(folder / "seed/environments/newt/groups/g.yaml"), 0,
             "nobody is no user of users.yaml: add it there, or flag the member `external: true`")])
 
+    def test_the_users_and_groups_of_the_platforms_own_environment_are_checked_as_an_environments_are(self):
+        files = {"seed/apim/users.yaml": "users:\n  - {source: memory, sourceId: astrid.holm}\n",
+                 "seed/apim/groups/quality.yaml": ("hrid: quality\nname: Quality\nmembers:\n  - {source: memory, sourceId: astrid.holm}\n"
+                                                   "  - {source: memory, sourceId: nobody}\n  - {source: memory, sourceId: admin, external: true}\n"),
+                 "seed/apim/groups/support.yaml": "hrid: support\n",
+                 "seed/apim/apis/open.json": '{"api": {"name": "Open", "groups": ["Support"]}}'}   # a group by name, which the platform may hold
+        folder = self.playground(files)
+        self.assertEqual([(p.path, p.message) for p in seedlint.problems(folder)], [
+            (str(folder / "seed/apim/groups/quality.yaml"), "nobody is no user of users.yaml: add it there, or flag the member `external: true`"),
+            (str(folder / "seed/apim/groups/support.yaml"), "a group needs a hrid and a name")])
+
     def test_an_environment_folder_without_its_file_says_so(self):
         folder = self.playground({"seed/environments/newt/users.yaml": "users: []\n"})
         self.assertEqual(self.found(folder), [("environment", "seed/environments/newt/environment.yaml", 0)])
@@ -273,6 +284,27 @@ class Studios(Made):
     def test_a_file_of_another_folder_is_not_read_as_a_studio(self):
         folder = self.playground({**GOOD, "seed/aim/mcp-proxies/desk.yaml": STUDIO + "subscriptions: [{plan: 3}]\n"})
         self.assertEqual(seedlint.problems(folder), [])
+
+
+class Agents(Made):
+    """An agent's identity and access fields are checked the same way offline and by the seed."""
+
+    def test_identity_and_access(self):
+        for text, message in (
+                ("access: [{api: Models, plan: Agents, apiKye: key}]\n", "access: unknown keys apiKye"),
+                ("access: [{api: Models, plan: Agents, apiKey: ${NUMBER}}]\n",
+                 "access: the apiKey is read as int, not as text: quote the variable in the file, '${NAME}'"),
+                ("identity: {clientId: true}\n", "identity: the clientId is read as bool, not as text: quote the variable in the file, '${NAME}'"),
+                ("identity: {provider: Company SSO}\n", "identity needs a clientId"),
+                ("identity: {clientId: desk, provider: 42}\n",
+                 "the provider of the identity is the name of an Agent Identity Provider"),
+                ("identity: {clientId: desk, provider: Company SSO}\n", None),
+                ("access: [{mcpProxy: Helpdesk, plan: Agents}]\n", None)):
+            with self.subTest(text=text):
+                folder = self.playground({**GOOD, "seed/aim/agents/desk.yaml": "entityId: desk\n" + text},
+                                         compose=SERVICE + "      NUMBER: '1234'\n")
+                found = [(p.check, Path(p.path).name, p.message) for p in seedlint.problems(folder)]
+                self.assertEqual(found, [] if message is None else [("agent", "desk.yaml", "desk.yaml: " + message)])
 
 
 class Documents(Made):
@@ -947,7 +979,7 @@ class InTheEngine(unittest.TestCase):
 
 
 class StudioShapes(Made):
-    """The subscriptions of a studio's file, in a file of any shape: a finding or none, never a crash."""
+    """The subscriptions and upstream authentication of a studio's file, in a file of any shape."""
 
     def studio(self, text):
         return seedlint.problems(self.playground({**GOOD, "seed/aim/studios/desk.yaml": text}))
@@ -966,6 +998,19 @@ class StudioShapes(Made):
     def test_an_empty_list_of_subscriptions_is_what_the_seed_takes(self):
         self.assertEqual(aim_proxies.read_subscriptions({"subscriptions": None}, "Desk"), [])
         self.assertEqual(self.studio(STUDIO + "subscriptions:\n"), [])
+
+    def test_upstream_auth_that_yaml_reads_as_a_number_a_boolean_or_a_date_asks_for_text(self):
+        for value, read in (("123", "int"), ("1.5", "float"), ("true", "bool"), ("2026-01-01", "date")):
+            with self.subTest(value=value):
+                problems = self.studio(STUDIO + f"upstreamAuth: [{{api: Test, type: api-key, apiKey: {value}}}]\n")
+                [problem] = problems
+                self.assertIn(f"upstreamAuth: a value is read as {read}, not as text: quote the variable", problem.message)
+                self.assertIn("::error", seedlint.render(problems, "github"))
+
+    def test_upstream_auth_accepts_null_and_platform_specific_values(self):
+        for auth in ("null", "[{api: Test, type: bearer, token: tool-token}, {api: Test, type: elicitation-oauth, scopes: [read]}]"):
+            with self.subTest(auth=auth):
+                self.assertEqual(self.studio(STUDIO + f"upstreamAuth: {auth}\n"), [])
 
 
 class PrimaryOwners(Made):

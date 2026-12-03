@@ -741,8 +741,11 @@ def classify(stderr: str, address: Optional[Address]) -> CatalogError:
 _SHA = re.compile(r"[0-9a-f]{40}")
 
 
-# The options of a question asked as a stranger: no credential helper and no stored header
-STRANGER = ["-c", "credential.helper=", "-c", "http.extraHeader="]
+def stranger(home: str) -> Tuple[List[str], Dict[str, str]]:
+    """Git options and environment for an anonymous HTTPS request, with an empty home and no Git configuration."""
+    return ["-c", "credential.helper=", "-c", "http.extraHeader="], {
+        "HOME": home, "XDG_CONFIG_HOME": home, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+    }
 
 
 def ls_remote(address: Address, branch: Optional[str] = None, anonymous: bool = False, timeout: float = 20) -> dict:
@@ -763,9 +766,8 @@ def ls_remote(address: Address, branch: Optional[str] = None, anonymous: bool = 
         return _ls_remote(address, branch, timeout, [], {})
     network = network_options()   # read with the person's and the system's configuration, before both are left behind
     with tempfile.TemporaryDirectory(prefix="gravitee-lab-stranger-") as empty:
-        alone = {"HOME": empty, "XDG_CONFIG_HOME": empty, "GIT_CONFIG_NOSYSTEM": "1",
-                 "GIT_CONFIG_GLOBAL": os.path.join(empty, "gitconfig"), **_config_env(network)}
-        return _ls_remote(address, branch, timeout, STRANGER, alone)
+        options, alone = stranger(empty)
+        return _ls_remote(address, branch, timeout, options, {**alone, **_config_env(network)})
 
 
 # The settings of the person's Git that only say how to reach a host (a proxy, the certificates to trust), which a stranger's

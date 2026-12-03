@@ -379,6 +379,12 @@ class Build(AsOwn):
             {"key": "KAZOO_DESK_THEME", "default": None, "required": True, "comment": "Light or dark",
              "secret": False}])
         self.assertEqual(self.project["addons"]["kazoo"]["settings"], [])   # KAZOO_VERSION belongs to Images
+        # A personal access token is a secret, a name with PAT inside a word is not
+        given, secret = inputs(), {"AZURE_ARTIFACTS_PAT": True, "GITHUB_PAT_READ": True, "GH_PAT": True, "PAT": True, "KAZOO_PATH": False,
+                                   "ID_PATTERN": False, "NGROK_AM_PATHS": False, "X_PATCH": False, "COMPAT_MODE": False}
+        given["variables"][CONSOLE] = [variable(name, "") for name in secret]
+        settings = project.build(given)["addons"]["kazoo-desk"]["settings"]
+        self.assertEqual({setting["key"]: setting["secret"] for setting in settings}, secret)
 
     def test_setups(self):
         setups = self.project["setups"]
@@ -554,6 +560,38 @@ class Degraded(AsOwn):
         with mock.patch.object(compose, "raw", side_effect=refused):
             self.assertEqual(project._raw(INSPECTOR),
                              (None, {"file": INSPECTOR, "message": "services.x additional properties 'imgae'"}))
+
+    def test_a_unit_that_does_not_load_with_this_machine_s_values_is_said_on_its_file(self):
+        # Compose 5.8.1 refuses a bind mount whose source is a setting left empty: the others are still resolved
+        good, bad = paths.unit_file("addon", "good"), paths.unit_file("addon", "bad")
+        raw = {CORE: {}, good: {}, bad: {}}
+
+        def resolved(files):   # the files on the core, as all_files is given them
+            if bad in files:
+                raise compose.ComposeError("services.x.volumes.[]: field Source must not be empty")
+            return {"core": {}}
+        with mock.patch.object(compose, "all_files", side_effect=list), \
+                mock.patch.object(compose, "resolved", side_effect=resolved):
+            problems = []
+            self.assertEqual(project._resolved(raw, problems, {good, bad}), {"core": {}})
+        self.assertEqual(problems, [{"file": bad, "message": "services.x.volumes.[]: field Source must not be empty",
+                                     "with_core": True}])
+
+    def test_a_core_that_does_not_load_is_said_once_on_the_core(self):
+        unit = paths.unit_file("addon", "good")
+        with mock.patch.object(compose, "resolved", side_effect=compose.ComposeError("yaml: line 3")) as resolved:
+            problems = []
+            self.assertEqual(project._resolved({CORE: {}, unit: {}}, problems, {unit}), {})
+        self.assertEqual(problems, [{"file": CORE, "message": "yaml: line 3"}])
+        self.assertEqual(resolved.call_count, 2)   # together, then the core alone: no unit is blamed for it
+
+    def test_units_that_load_alone_and_not_together_are_said_on_the_core(self):
+        units = [paths.unit_file("addon", "one"), paths.unit_file("addon", "two")]
+        conflict = compose.ComposeError("services.x conflicts with an imported resource")
+        with mock.patch.object(compose, "resolved", side_effect=[conflict, {}, {}, {}]):
+            problems = []
+            self.assertEqual(project._resolved({CORE: {}, **dict.fromkeys(units, {})}, problems, set(units)), {})
+        self.assertEqual(problems, [{"file": CORE, "message": str(conflict)}])
 
     def test_a_service_outside_the_declared_groups(self):
         given = inputs()
@@ -797,6 +835,7 @@ class Platforms(AsOwn):
 
 
 NOTHING, MORE = "Nothing to deploy", "Seeds more than API Management and Access Management"
+PEOPLE = "Seeds users of this machine's Management API"
 GAMMA, LATER = "Needs Gamma", "Needs API Management 4.13"
 PLUGINS = "Needs plugins on the gateway"
 CHANGES, USES = "Changes this machine's Management API", "Its apps use this machine's Management API"
@@ -867,7 +906,7 @@ class Deployable(AsOwn):
         self.assertEqual(self.why(), [])
         self.assertEqual(playground["asks"], {"deploys": True, "products": ["API Management"], "versions": [],
                                               "fills": ["API Management"], "plugins": False, "changes": False,
-                                              "uses": False, "more": False, "features": [],
+                                              "uses": False, "more": False, "people": False, "features": [],
                                               "needs": {"entrypoint": [], "endpoint": [], "policy": [], "resource": []}})
 
     # --- What its APIs need of the Management API ------------------------------------------------------------------
@@ -964,12 +1003,15 @@ class Deployable(AsOwn):
         # management API creates an environment, and what else a seed holds only this machine reads
         for names, wanted in ((("apim",), []), (("am", "apim"), []), (("am",), []), (("apim", "openfga"), []),
                               (("apim", "am", "openfga"), []),
-                              (("aim", "apim"), [GAMMA, MORE]), (("apim", "authz"), [GAMMA, MORE]),
+                              (("aim", "apim"), [GAMMA, MORE]), (("edge", "apim"), [GAMMA, MORE]), (("apim", "authz"), [GAMMA, MORE]),
                               (("aim", "apim", "authz"), [GAMMA, MORE]),   # one reason for a product
                               (("authz", "am", "apim", "aim"), [GAMMA, MORE]),
                               (("apim", "controls.yaml"), [MORE]), (("apim", "notes.txt"), [MORE]),
                               (("am", "apim", "refills.yaml"), [MORE]), (("apim", "environments"), [MORE]),
-                              (("environments",), [MORE]), (("am", "apim", "environments", "openfga"), [MORE])):
+                              (("environments",), [MORE]), (("am", "apim", "environments", "openfga"), [MORE]),
+                              # The users and groups of the platform's own environment are this machine's memory users
+                              (("apim", "apim/users.yaml"), [PEOPLE]), (("am", "apim", "apim/groups"), [PEOPLE]),
+                              (("aim", "apim", "apim/groups"), [GAMMA, MORE, PEOPLE])):
             with self.subTest(seed=names):
                 self.seed(*names)
                 self.assertEqual(self.why(), wanted)
@@ -1456,9 +1498,10 @@ class Gathered(AsOwn):
             ".lab/catalogs/fixture/playgrounds/welcome/seed/apim/apis/one.json": "{}", ".lab/catalogs/fixture/playgrounds/welcome/seed/am/domain.yaml": "",
             ".lab/catalogs/fixture/playgrounds/welcome/seed/controls.yaml": "", ".lab/catalogs/fixture/playgrounds/welcome/seed/.DS_Store": "",
             ".lab/catalogs/local/playgrounds/sandbox/seed/aim/agents/one.yaml": "", ".lab/catalogs/fixture/playgrounds/empty/seed/.gitkeep": "",
-            ".lab/catalogs/fixture/playgrounds/none/compose.yml": "", ".lab/catalogs/fixture/playgrounds/file/seed": "not a folder"})
+            ".lab/catalogs/fixture/playgrounds/none/compose.yml": "", ".lab/catalogs/fixture/playgrounds/file/seed": "not a folder",
+            ".lab/catalogs/local/playgrounds/sandbox/seed/apim/users.yaml": "", ".lab/catalogs/local/playgrounds/sandbox/seed/apim/groups/g.yaml": ""})
         self.assertEqual([project._seed_names(uid) for uid in ("welcome", "local/sandbox", "empty", "none", "file")],
-                         [["am", "apim", "controls.yaml"], ["aim"], [], [], []])
+                         [["am", "apim", "controls.yaml"], ["aim", "apim", "apim/groups", "apim/users.yaml"], [], [], []])
 
     def test_what_the_apis_of_a_seed_use_is_read_in_the_platforms_folder_and_in_each_environment(self):
         def api(entrypoint, endpoint=None):
@@ -1606,7 +1649,12 @@ class Saved(AsOwn):
         self.addCleanup(compose.CACHE.drop, "config-hash:")
         self.hashes = self.patch(compose, "config_hashes", return_value={"mongodb": "h1", "redis": "h2"})
         self.held = self.patch(compose, "image_ids", return_value={"mongo:8.0.29": "sha256:m",
-                                                                   "acmecontainer/kazoo:3.9": "sha256:k"})
+                                                                   "acmecontainer/kazoo:3.9": "sha256:k",
+                                                                   "ghcr.io/acme/kazoo:3.9": "sha256:g"})
+        # What is on, as Compose reads it: a service built here with no image of its own names none
+        self.resolved = self.patch(compose, "resolved", return_value={
+            "mongodb": {"image": "mongo:8.0.29"}, "redis": {"image": "redis:8"},
+            "kazoo": {"image": "docker.io/acmecontainer/kazoo:3.9"}, "app": {"build": {"context": "./app"}}})
         self.project = {"core_loaded": True, "services": {
             "mongodb": {"image": "mongo:8.0.29"}, "redis": {"image": "redis:8"},
             "kazoo": {"image": "docker.io/acmecontainer/kazoo:3.9"}, "app": {"image": ""}}}
@@ -1614,6 +1662,12 @@ class Saved(AsOwn):
     def test_hashes_and_images(self):
         self.assertEqual(project.saved(self.project), {"hashes": {"mongodb": "h1", "redis": "h2"},
                                                        "images": {"mongodb": "sha256:m", "kazoo": "sha256:k"}})
+
+    def test_the_images_are_those_of_what_is_on(self):
+        # Twins define kazoo and app, and the project holds the one that is off: its images are not the ones that run
+        twin = {**self.project, "services": {**self.project["services"], "kazoo": {"image": "ghcr.io/acme/kazoo:3.9"},
+                                             "app": {"image": "ghcr.io/acme/kazoo:3.9"}}}
+        self.assertEqual(project.saved(twin)["images"], {"mongodb": "sha256:m", "kazoo": "sha256:k"})
 
     def test_the_hashes_are_asked_again_when_a_file_or_the_on_file_changes(self):
         project.saved(self.project)
@@ -1623,7 +1677,7 @@ class Saved(AsOwn):
         project.saved(self.project)
         self.write(KAZOO, "services: {}\n")
         project.saved(self.project)
-        self.assertEqual(self.hashes.call_count, 3)
+        self.assertEqual((self.hashes.call_count, self.resolved.call_count), (3, 3))
         # What could not be had is asked again at the next ask, not minutes later: meanwhile what runs behind is not
         # known
         compose.CACHE.drop("config-hash:")
@@ -2359,6 +2413,11 @@ class Own(Case):
         self.assertEqual(inputs["seed_references"][found["file"]], ["APIM_TOKEN", "SANDBOX_BACKEND_URL"])
         self.assertEqual((found["verdict"]["notes"], found["blocked"]), ([trust.line("N02")], None))
         self.assertEqual(places.seed_refused(found), trust.SEED_TOKEN)
+        # A personal access token is one too, a name with PAT inside a word is not
+        for name, notes in (("GH_PAT", [trust.line("N02")]), ("PAT", [trust.line("N02")]), ("SANDBOX_PATTERN", [])):
+            with self.subTest(name):
+                inputs, found = self.sandbox(seed={"apim/token.txt": "token=${%s}\n" % name})
+                self.assertEqual(found["verdict"]["notes"], notes)
 
     def test_a_seed_the_screen_cannot_read_whole_is_a_seed_that_may_read_the_token(self):
         for name, make in (("a link", lambda folder, outside: (folder / "seed" / "apim" / "link").symlink_to(outside)),

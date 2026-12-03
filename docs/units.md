@@ -91,9 +91,10 @@ services:
   adds nothing to it, and `always` pulls what CI published. A remote build context pins a commit. See
   [built here, or pulled](configuration.md#built-here-or-pulled).
 - **Secrets and settings**: each is described by a comment on its line or heading its block; the settings form shows
-  it, and puts a name with `TOKEN`, `SECRET`, `PASSWORD`, `LICENSE` or `_KEY` under Secrets
+  it, and puts a name with `TOKEN`, `SECRET`, `PASSWORD`, `LICENSE` or `_KEY`, or with the word `PAT` (`GH_PAT`, not
+  `_PATH`), under Secrets
   ([settings and secrets](configuration.md#settings-and-secrets)). Their names follow
-  [the naming rule](../AGENTS.md#rules). `${VAR}` with no default is required: the add-on's Start waits and says which
+  [the naming rule](../AGENTS.md#rules). `${VAR}` with no default is required: the add-on's Start (a playground's too) waits and says which
   until its `.env` gives it a value, and its key button opens them. An optional one carries an empty default, `${VAR:-}`. The core's
   `GRAVITEE_LICENSE`, `INTERNAL_API_PASSWORD` and `REDIS_PASSWORD` come from the core's `.env`: reference them with the
   core's defaults and never copy their values. A setting is never written into a `CMD-SHELL` test or a `command` written
@@ -238,8 +239,8 @@ x-gravitee:
       apim-reporter-tcp: Lesson 4
     host:                                   # checked from this machine before Start, with the fix
       - name: Ollama with qwen3:0.6b
-        check: http://localhost:11434/api/tags
-        expect: qwen3:0.6b                  # text the answer must hold
+        check: http://localhost:11434/api/tags  # opened as written: a setting in it is never read
+        expect: qwen3:0.6b                  # text the answer must hold; name, expect and help may name a setting, read as it is now
         help: Install Ollama, then run `ollama pull qwen3:0.6b`
   consoles: [shop-api, gamma-ui]            # its UIs next to the guide, a tab each, in this order
   accounts:                                 # shown on its page with copy buttons, with the settings as they are now

@@ -224,9 +224,12 @@ def render_json(text, path, provided=None):
 
 
 # The loader of YAML copies the pairs of a mapping into each mapping that merges it with a `<<` key, and each of those may have
-# merged others before: a file of twenty such keys, each merging the one before it twice, makes it copy a million pairs
-# (about 0.3 s), and thirty fill the memory of the machine. A catalog's seed is a stranger's file, and the seed container
-# would hang on it. The real files need a few hundred pairs; the limit is thousands of times that.
+# merged others before: a file of twenty such keys, each merging the one before it twice, makes PyYAML before 6.0.4 copy a
+# million pairs (about 0.3 s), and thirty fill the memory of the machine. 6.0.4 copies a pair it already merged once only,
+# but a chain or a fan of mappings that merge others still makes it copy the square or the product of their pairs. A
+# catalog's seed is a stranger's file, and the seed container would hang on it. The count is what a loader that copies a
+# pair each time it is merged does, so it holds for both. The real files need a few hundred pairs; the limit is thousands
+# of times that.
 COPIED = 1_000_000
 MERGE = "tag:yaml.org,2002:merge"
 MERGES = ("merges mappings with << keys so that the loader of YAML would copy millions of pairs, which takes minutes or all "
