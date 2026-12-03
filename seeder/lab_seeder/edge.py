@@ -8,7 +8,7 @@ import copy
 import re
 
 from .apim import merge
-from .common import Gone, contains, created, forget, load, log, owned, record, seed_file
+from .common import contains, created, forget, load, log, owned, record, seed_file
 from .gamma import Gamma
 
 SECTION = "edge"
@@ -60,13 +60,9 @@ def remove(records):
         return
     gamma = Gamma()
     api = gamma.edge
-    try:
-        # A record means the seed wrote a configuration, and Edge serves no route that deletes one: a 404 is the route
-        # not served yet, as Gamma's routes answer a moment after the management API is healthy.
-        gamma.connect(SECTION, lambda: api.get(PATH), "Edge Management")
-    except Gone as e:
-        log(SECTION, f"! Edge configuration kept in the record, for a later removal to restore: {e}")
-        return
+    # A record means the seed wrote a configuration, and Edge serves no route that deletes one: a 404 is the route not
+    # served yet, as Gamma's routes answer a moment after the management API is healthy.
+    gamma.connect(SECTION, lambda: api.get(PATH), "Edge Management")
     for saved in mine:
         if configuration(api) != saved["wrote"]:
             log(SECTION, "! Edge configuration changed since the seed saved it: left as it is")

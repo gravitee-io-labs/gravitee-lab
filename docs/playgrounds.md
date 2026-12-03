@@ -821,7 +821,7 @@ replaces or deletes only what that record says it created:
 - The seed records the previous approval settings and Edge configuration. Removal restores them if they still match
   what the seed wrote. If the playground first set up Edge, removal warns that interception still points at its APIs.
   Edge has no route that deletes its configuration, so a removal waits while its route answers 404, as Gamma's routes do
-  right after the platform starts; a 404 that lasts keeps the record for a later removal to restore.
+  right after the platform starts; a 404 that lasts stops the removal, as for every Gamma module, and the record stays.
 - The entities of an `entities:` list are recorded once for their source, with their ids in the order they were saved.
 - An [environment of its own](#environments-of-its-own) is never created, changed or deleted. A group, a portal, its theme
   or a page with the hrid of one of its own, that it did not create, is an error, and so is a page of an API itself with

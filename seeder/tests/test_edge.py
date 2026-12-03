@@ -117,15 +117,15 @@ class Configuration(Seed):
         self.assertEqual(common.created(), [])
         self.assertIn("✓ Edge Management ready", self.output())
 
-    def test_removal_keeps_the_record_while_the_route_is_not_served_and_restores_later(self):
+    def test_removal_stops_like_every_gamma_module_while_the_route_is_not_served_and_restores_later(self):
         self.seeded_over(CONFIGURATION)
         self.unserved = 1000
-        edge.remove(common.created())
+        with self.assertRaisesRegex(common.Gone, "Edge Management is not available on this platform"):
+            edge.remove(common.created())
         self.assertEqual(self.platform.changes(), [])
         self.assertGreaterEqual(self.clock.elapsed, gamma.UNSERVED)
         self.assertEqual(len(common.created()), 1)
-        self.assertIn("! Edge configuration kept in the record, for a later removal to restore: Edge Management is not "
-                      "available on this platform", self.output())
+        self.assertNotIn("kept in the record", self.output())
         self.unserved = 0
         edge.remove(common.created())
         self.assertEqual(self.live, CONFIGURATION)
