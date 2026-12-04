@@ -5,7 +5,7 @@
 import { api, store, router } from "../core.js";
 import { toast, confirmEffects, planRows, accepted } from "../components/ui.js";
 import { runJob, busy, runAction } from "../activity/jobs.js";
-import { environmentStatus, addonOf, hybrid, runs, stopOf } from "./environments.js";
+import { environmentStatus, addonOf, hybrid, runs, stopOf, unlicensed } from "./environments.js";
 import { License } from "../dialogs/license.js";
 import { openSettings } from "../dialogs/editor.js";
 import { openConnect, openCreateGateway, openCloudToken, openUseEnvironment } from "../dialogs/platform.js";
@@ -47,7 +47,7 @@ async function stopGateway(platform, done) {
 async function started(platform, last, id, again) {
   await again();
   const gateway = id && last().gateways.find((found) => found.id === id);
-  if (gateway && !addonOf(platform)?.note_file) startGateway(platform, gateway, again);
+  if (gateway && !unlicensed(addonOf(platform))) startGateway(platform, gateway, again);
 }
 
 // The form or the job of an environment's action (`what`: set-up, create-gateway, add-token, replace-token, add-license, settings (of the

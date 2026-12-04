@@ -11,7 +11,7 @@ import { toast, effectsDialog, paintActions, paintBusy, actionButton, openMenu, 
 import { busy } from "../activity/jobs.js";
 import { selectLogs, hasLogs } from "./logs.js";
 import { seeded } from "./playground.js";
-import { environmentStatus, splitEnvironments, gatewayList, gatewayCount, addonOf, hybrid, runs, stopOf, TERMS, gatewayCell, deployCell } from "../platform/environments.js";
+import { environmentStatus, splitEnvironments, gatewayList, gatewayCount, addonOf, hybrid, runs, stopOf, unlicensed, TERMS, gatewayCell, deployCell } from "../platform/environments.js";
 import { holder, startGateway, connectAccount, perform as act } from "../platform/environment-actions.js";
 import { KINDS, openReplaceToken, openRename } from "../dialogs/platform.js";
 import { runsControl, environmentControl, chooseCore, pickEnvironment } from "../platform/core-choice.js";
@@ -168,9 +168,8 @@ function gatewayAction(p, g) {
     return actionButton({ key: `addon:${addon.id}`, verb: ["stop", "start"], label: "Stop gateway", cls: "plat-primary", attrs: `data-busy="name" ${data("stop", "Stop gateway")} ${off}` });
   }
   if (!(g.here || g.kept)) return "";
-  const unlicensed = !!addon.note_file && ["warn", "err"].includes(addon.note_tone);
   const swap = !g.here ? holder(p, checks.get(p.id), g.env?.id) : "";
-  const said = unlicensed ? `aria-disabled="true" data-why="${esc(addon.note)}"` : swap ? `data-tip="${esc(`Stops the gateway of ${swap}`)}"` : "";
+  const said = unlicensed(addon) ? `aria-disabled="true" data-why="${esc(addon.note)}"` : swap ? `data-tip="${esc(`Stops the gateway of ${swap}`)}"` : "";
   return actionButton({ key: `addon:${addon.id}`, verb: ["stop", "start"], label: "Start gateway", cls: "plat-primary", attrs: `data-busy ${data("start", "Start gateway")} ${said}` });
 }
 

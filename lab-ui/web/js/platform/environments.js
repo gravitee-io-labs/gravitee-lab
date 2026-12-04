@@ -69,7 +69,7 @@ const lines = (gateway, ...more) => [gateway.name, ...more].filter(Boolean);
 
 // Whether the add-on cannot start for want of a license: its own warn or error note leads to the form that takes one. No gateway of the
 // platform can start then, whichever it is.
-const unlicensed = (addon) => !!addon?.note && ["warn", "err"].includes(addon.note_tone) && !!addon.note_file;
+export const unlicensed = (addon) => !!addon?.note && ["warn", "err"].includes(addon.note_tone) && !!addon.note_file;
 
 // The address a person calls on this machine: the first domain of a gateway that is not the name of its container, which only the
 // other containers of the lab know
