@@ -2,8 +2,8 @@
 every rule has planted violations (a mutation test) and each violation is tried in five spellings of the same file (as it is, the
 indentation doubled, sequences at the column of their key, Windows line ends, a byte order mark), because the rules read by
 indentation and must not depend on how a file is laid out. Hostile text is the other half: a line of 1 MB and every kind of
-unreadable file. The aggregator of `ci.yml` is run with bash on blank, empty, skipped and canceled answers (a visible skip
-without bash). No network, no Docker."""
+unreadable file. The aggregator of `ci.yml` is run with bash on blank, empty, skipped and canceled answers, and the report of
+`versions.yml` on a run that did not finish (a visible skip without bash). No network, no Docker."""
 
 import ast
 import os
@@ -705,7 +705,8 @@ class Readers(unittest.TestCase):
 
 
 class Aggregator(unittest.TestCase):
-    """The `run:` block of the job `result` is run with bash. A skipped, an empty or a canceled answer is red."""
+    """The `run:` block of the job `result` is run with bash. A skipped, an empty or a canceled answer is red. The report of
+    `versions.yml` is run the same way, with a `gh` that only writes down what it is asked."""
 
     @classmethod
     def setUpClass(cls):
@@ -724,8 +725,8 @@ class Aggregator(unittest.TestCase):
         self.assertTrue(lines, "the job %s has a script" % job)
         return textwrap.dedent("\n".join(lines)) + "\n"
 
-    def run_it(self, name, **env):
-        done = subprocess.run([self.bash, "-c", self.script(name)], env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C", **env},
+    def run_it(self, name, job="result", **env):
+        done = subprocess.run([self.bash, "-c", self.script(name, job)], env={"PATH": os.environ.get("PATH", "/usr/bin:/bin"), "LC_ALL": "C", **env},
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=60, check=False, universal_newlines=True)
         return done.returncode, done.stdout
 
@@ -797,6 +798,28 @@ class Aggregator(unittest.TestCase):
             with self.subTest(label):
                 code, output = self.run_it("e2e", **{**sane, **changes})
                 self.assertEqual(code, 1, output)
+
+    def test_a_run_of_gravitee_versions_that_did_not_finish_still_opens_the_issues_of_its_failing_sets(self):
+        if shutil.which("jq") is None:
+            self.skipTest("jq is not installed")
+        failing = '[{"title":"Shop does not work on Gravitee 4.9","body":"b"}]'
+        unfinished = "The workflow Gravitee versions did not finish"
+        for label, changes, titles in (
+                ("a record that failed after it wrote its results", {"BROKEN": "true", "FAILING": failing},
+                 ["Shop does not work on Gravitee 4.9", unfinished]),
+                ("a plan that failed", {"BROKEN": "true"}, [unfinished]),
+                ("a run that finished", {"BROKEN": "false", "FAILING": failing}, ["Shop does not work on Gravitee 4.9"])):
+            with self.subTest(label), tempfile.TemporaryDirectory() as folder:
+                log = Path(folder) / "gh.log"
+                gh = Path(folder) / "gh"
+                gh.write_text('#!/bin/sh\nprintf "%%s\\n" "$*" >> %s\n[ "$1 $2" != "issue list" ] || echo "[]"\n' % log)
+                gh.chmod(0o755)
+                code, output = self.run_it("versions", job="report", PATH=folder + os.pathsep + os.environ.get("PATH", "/usr/bin:/bin"),
+                                           GITHUB_REPOSITORY="o/c", RUN="https://run", **changes)
+                self.assertEqual(code, 0, output)
+                created = [line.split("--title ", 1)[1].split(" --body ")[0] for line in log.read_text().splitlines()
+                           if line.startswith("issue create")]
+                self.assertEqual(created, titles)
 
 
 class Trees(unittest.TestCase):
