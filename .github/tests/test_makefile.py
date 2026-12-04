@@ -101,6 +101,11 @@ class MakefileTest(unittest.TestCase):
         self.assertEqual(["am", "apim"], sorted(path.name for path in (self.folder / "plugins").iterdir()))
         self.assertEqual((0, ""), self.make("init", PYTHON="python3"))
 
+    def test_explain_says_more_about_the_code_a_check_names_as_its_verdict_says(self):
+        code, out = self.make("-n", "explain", "CODE=ST05")
+        self.assertEqual(0, code, out)
+        self.assertIn("lab-ui/catalog.py explain ST05", out)
+
     def test_update_pulls_fast_forward_only_and_then_downloads_the_catalogs(self):
         code, out = self.make("-n", "update")
         self.assertEqual(0, code, out)
