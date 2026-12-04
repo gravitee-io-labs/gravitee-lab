@@ -922,8 +922,7 @@ def movable(ns: str, frm: str, to: str, label: str) -> dict:
     them (an update that stopped half way has taken its file already). Docker is not asked when nothing would move."""
     found, base = _moving(ns, registry.store_dir(ns), frm, to, label)
     moving = sorted(old for old in found["items"] if old.partition(":")[0] != "setup"
-                    and (paths.ROOT / paths.CATALOG_FILES[old.partition(":")[0]].format(
-                        ns=ns, name=old.partition(":")[2])).parent.is_dir())
+                    and (paths.ROOT / renames.file_of(ns, old)).parent.is_dir())
     if CONTAINERS is not None and moving:
         units = {key: _unit_at(ns, key, base) for key in moving}
         busy = sorted(CONTAINERS(ns, {key: unit["services"] for key, unit in units.items()}))
@@ -937,8 +936,7 @@ def movable(ns: str, frm: str, to: str, label: str) -> dict:
 def _unit_at(ns, key, commit) -> dict:
     """A unit (`kind:name`) in the version `commit` of its catalog: {services: those it runs itself (`compose.own_services`:
     not the core's nor those of what it includes, which it may extend), name: what it is called, None when not said}."""
-    kind, _, name = key.partition(":")
-    file, inside = paths.CATALOG_FILES[kind].format(ns=ns, name=name), f"{paths.CATALOGS_DIR}/{ns}/"
+    file, inside = renames.file_of(ns, key), f"{paths.CATALOGS_DIR}/{ns}/"
 
     def text(path):   # a file of the catalog as that version has it, any other as it is on disk
         try:

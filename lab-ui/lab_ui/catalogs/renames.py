@@ -396,10 +396,15 @@ def follow(ns: str, found: Dict[str, Dict[str, str]], step=_quiet) -> List[dict]
     return done
 
 
+def file_of(ns, key) -> str:
+    """The file of the item `key` (kind:name) of catalog `ns`, relative to the project."""
+    kind, _, name = key.partition(":")
+    return paths.CATALOG_FILES[kind].format(ns=ns, name=name)
+
+
 def files(ns, renamed) -> Dict[str, str]:
     """{old file: new file} of the items `renamed` ({kind:old: kind:new}) of catalog `ns`, relative to the project."""
-    return {paths.CATALOG_FILES[old.partition(":")[0]].format(ns=ns, name=old.partition(":")[2]):
-            paths.CATALOG_FILES[new.partition(":")[0]].format(ns=ns, name=new.partition(":")[2]) for old, new in renamed.items()}
+    return {file_of(ns, old): file_of(ns, new) for old, new in renamed.items()}
 
 
 def follows(file, moved) -> bool:

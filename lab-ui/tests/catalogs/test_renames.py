@@ -276,6 +276,7 @@ class Following(Case):
 
     def test_a_file_follows_when_no_path_to_the_old_place_is_left_once_repoint_wrote_it(self):
         moved = {OLD_FILE: NEW_FILE}
+        self.assertEqual(renames.files("partner", {"addon:books": "addon:ledger"}), moved)
         mine = ".lab/catalogs/local/addons/mine/compose.yml"
         for text, follows in (("include:\n  - ../../../partner/addons/books/compose.yml\n", True),
                               ("include: [../../../partner/addons/books/compose.yml]\n", False),
