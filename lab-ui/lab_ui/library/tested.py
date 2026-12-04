@@ -89,12 +89,12 @@ def _write(held):
     paths.write_atomic(target, json.dumps(held, indent=2, sort_keys=True), mode=0o600)
 
 
-def moved(kind, old):
+def deleted(kind, uid):
     """A playground deleted loses its sets. Only a playground has tested sets: any other kind is no business of this file."""
     if kind != "playground":
         return
     with moves.RECORDS:
         held = read()
-        if old in held:
-            del held[old]
+        if uid in held:
+            del held[uid]
             _write(held)

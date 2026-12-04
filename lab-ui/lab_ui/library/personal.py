@@ -386,7 +386,7 @@ def delete(project, kind, uid, deployed=()):
     else:
         shutil.rmtree(target.parent)
     starred.moved(kind, uid)
-    tested.moved(kind, uid)
+    tested.deleted(kind, uid)
     return {}
 
 
