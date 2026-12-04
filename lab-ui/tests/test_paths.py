@@ -766,7 +766,7 @@ class Contained(Case):
         self.assertFalse(paths.contained(secret, "unit"))
 
 
-class Under(unittest.TestCase):
+class Under(Case):
     """By name alone: nothing is resolved, so a link is never followed."""
 
     def test_the_root_and_what_is_below_it_are_under_it(self):

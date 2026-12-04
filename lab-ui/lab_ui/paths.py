@@ -299,8 +299,8 @@ def contained(path, root):
 
 
 def under(path, root):
-    """Whether `path` is `root` or below it, by name: no link is followed, as contained() follows them. False for a
-    blank path or root."""
+    """Whether `path` is `root` or below it, by name alone: no link is followed, where contained() follows them. False
+    for a blank path or root."""
     return bool(path) and bool(root) and (path == root or path.startswith(root.rstrip("/") + "/"))
 
 
