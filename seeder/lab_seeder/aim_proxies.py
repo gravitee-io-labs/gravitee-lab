@@ -570,7 +570,7 @@ class McpProxies:
         """What these steps wrote reaches the gateway with a deployment, which is asked for once, and only when something
         was written or the API says it waits for one."""
         if changed or self.g.v2.get(f"/apis/{api_id}").json()["deploymentState"] != "DEPLOYED":
-            self.g.v2.post(f"/apis/{api_id}/deployments", json=DEPLOYMENT)
+            self.g.v2.post(f"/apis/{api_id}/deployments", json=DEPLOYMENT, idempotent=True)
             controls.touched()
             log(SECTION, "  ✓ Deployed")
 
