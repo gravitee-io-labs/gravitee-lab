@@ -201,6 +201,9 @@ class Following(Case):
         renames.follow("partner", FOUND)
         self.assertEqual(starred.read()["addon"], {"@partner/ledger", "echo"})
         self.assertEqual(json.loads(self.text(renames.SHARED)), {"addon:@partner/ledger": {"MINE_X": "PARTNER_X"}})
+        (self.root / renames.SHARED).write_text("not json")   # an edit gone wrong: kept aside (paths.read_record)
+        renames.follow("partner", FOUND)
+        self.assertEqual(len(list(self.root.glob(renames.SHARED + ".bad-*"))), 1)
 
     def test_the_release_before_a_rename_is_the_greatest_version_tag_that_leads_to_it(self):
         repo = self.root / PARTNER   # a working copy: its git is the history

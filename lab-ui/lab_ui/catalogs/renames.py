@@ -39,7 +39,7 @@ from .registry import CatalogError
 
 PARTS = manifest.PARTS["renamed"]
 NONE = {part: {} for part in PARTS}
-SHARED = f"{paths.LAB_DIR}/renames.json"   # {"kind:id in the catalog": {old: new}}: what a share renamed, until used
+SHARED = f"{paths.LAB_DIR}/renames.json"   # {"kind:id in the catalog": {old: new}}: the settings a share renamed, until the item is used
 # A setting's line in a .env: the name, after `export` and spaces
 _LINE = r"(?m)^(\s*(?:export\s+)?){}(?==)"
 _COPY_OF = r"""(copy_of:\s*)(["']?){}\2(?=\s*(?:[,}}#]|$))"""
