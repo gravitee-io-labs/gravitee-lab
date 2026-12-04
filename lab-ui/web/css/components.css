@@ -890,6 +890,9 @@ dialog:has(> .dialog-x) form > h2 { padding-right: calc(var(--sp-5) + 12px); }
 dialog::backdrop { background: var(--backdrop, rgb(10 12 16 / .45)); backdrop-filter: blur(2px); }   /* a browser whose backdrop inherits nothing takes the light one */
 #confirm-text { margin: 8px 0 14px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.dialog-actions > .grow { flex: 1; }   /* what pushes the buttons after it to the end of the line */
+/* A large dialog is a column: its head, then what fills it */
+:is(.editor-dialog, .license-dialog, .welcome-dialog, .lab-dialog, .platform-wizard)[open] { display: flex; flex-direction: column; }
 /* The head of a large dialog and of the drawer: its title first, the cross that closes it last */
 .dialog-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px var(--pad); border-bottom: 1px solid var(--border); }
 .dialog-head > :last-child { margin-left: auto; }
@@ -1023,7 +1026,6 @@ dialog.catalog-sheet .choice-list { gap: 16px; }
   --pad: var(--sp-5);
   width: min(1200px, 96vw); height: min(720px, calc(100dvh - 48px)); max-width: none; max-height: none; padding: 0; overflow: hidden;
 }
-.platform-wizard[open] { display: flex; flex-direction: column; }
 /* Its steps in the middle of the dialog: the head's sides are even, its cross keeps its place at the edge */
 .platform-wizard > .dialog-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding-right: var(--pad); }
 .platform-wizard > .dialog-head > .icon-btn { grid-column: 3; justify-self: end; margin-right: calc(10px - var(--pad)); }

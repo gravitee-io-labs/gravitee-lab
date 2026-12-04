@@ -950,8 +950,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 }
 /* The license is a column of facts and a list of packs, as long as the window is high and wide enough for 1360 px */
 .license-dialog { width: min(1360px, calc(100vw - 48px)); }
-/* A large dialog is a column: its head, then what fills it */
-:is(.editor-dialog, .license-dialog, .welcome-dialog)[open] { display: flex; flex-direction: column; }
 .compose { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
 
 .compose-files { display: flex; flex-direction: column; overflow: hidden auto; border-right: 1px solid var(--border); background: var(--bg); }
@@ -1150,7 +1148,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .welcome-panel > h2 { margin: 0 0 6px; text-wrap: balance; font-size: var(--fs-5); line-height: var(--lh-5); font-weight: var(--fw-3); color: var(--text); padding-right: 40px; }
 .welcome-panel > .welcome-lead { margin: 0 0 var(--sp-5); max-width: 640px; text-wrap: balance; }
 .welcome-panel .machine-summary { margin-bottom: var(--sp-3); }
-.welcome-actions .grow { flex: 1; }
 /* The start: the platform, a playground, a console, numbered */
 .start-list { list-style: none; margin: var(--sp-5) 0 0; padding: 0; display: grid; gap: var(--sp-2); }
 .start-item { display: flex; align-items: center; gap: 14px; padding: 14px var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-pop); background: var(--surface); }
@@ -1235,7 +1232,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
   width: min(calc(100vw - 48px), max(560px, 40vw), 800px); max-height: min(calc(100dvh - 48px), 900px); padding: 0; overflow: hidden;
   --lab-pad: clamp(24px, 5%, 40px);
 }
-.lab-dialog[open] { display: flex; flex-direction: column; }
 /* One column, one gap between its parts: the Lab, where it stands, what the versions change */
 .lab-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--lab-pad); }
 .lab-hero { display: flex; align-items: center; gap: var(--sp-4); }
@@ -1272,7 +1268,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .lab-version li { overflow-wrap: anywhere; }
 .lab-version li > a { margin-left: 6px; }
 .lab-actions { margin-top: 0; padding: 12px var(--lab-pad); border-top: 1px solid var(--border); align-items: center; }
-.lab-actions .grow { flex: 1; }
 #lab-all .text-link { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-2); }
 #lab-all .text-link > svg { width: 12px; height: 12px; }
 
