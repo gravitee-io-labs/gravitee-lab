@@ -11,7 +11,7 @@ import { FIRST, catalog, content } from "./fixtures.mjs";
 
 const dom = installDom();
 const { store } = await import("../../../web/js/core.js");
-const { environmentStatus, gatewayList, addonOf, gatewayGap, gatewayCell, runs, stopOf } = await import("../../../web/js/platform/environments.js");
+const { environmentStatus, gatewayList, addonOf, gatewayGap, gatewayCell, runs, stopOf, preferred } = await import("../../../web/js/platform/environments.js");
 const { gatewayWhy, runsControl, chooseCore } = await import("../../../web/js/platform/core-choice.js");
 
 const PLATFORM = { id: "cloud-eu", name: "My Account", kind: "cloud" };
@@ -62,6 +62,14 @@ test("the gateway of an environment is the one that runs here, else one the Lab 
   assert.equal(status([seen, idle]).gateway.name, "seen");
   assert.equal(status([other, hosted]).gateway.key, "none");
   assert.equal(status([other, hosted]).used, false);
+});
+
+test("of several environments Development comes first, else the first, whether a list holds environments or places", () => {
+  const envs = (...names) => names.map((name) => ({ name }));
+  assert.equal(preferred(envs("Production", "Dev", "Development")).name, "Dev");
+  assert.equal(preferred(envs("Production", "Test")).name, "Production");
+  const places = [{ environment: { name: "Production" } }, { environment: null }, { environment: { name: "development" } }];
+  assert.equal(preferred(places, (place) => place.environment?.name), places[2]);
 });
 
 test("an account not read yet lists no gateway", () => {

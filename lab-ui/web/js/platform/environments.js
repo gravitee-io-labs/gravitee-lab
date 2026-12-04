@@ -8,6 +8,9 @@ import { dockerDown, statusHtml, noteCard, contentLead } from "../components/ui.
 
 export const hybrid = (gateway) => gateway.type === "HYBRID";
 
+// Of several environments, Development first, as Connect proposes it, else the first. `nameOf`: where an item keeps its environment's name.
+export const preferred = (list, nameOf = (env) => env.name) => list.find((item) => /^dev/i.test(nameOf(item) || "")) || list[0];
+
 // The add-on that runs the hybrid gateways of a platform here. The server chooses it (`state.platform.gateways`, an add-on id by kind of
 // platform, null when none can: one that is blocked, needs a catalog or is not compatible is not a candidate), so that the page never
 // scans.
