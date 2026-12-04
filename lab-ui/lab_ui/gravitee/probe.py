@@ -1,7 +1,7 @@
 """What a UI of a playground answers when the Lab UI's page asks, and whether that page may frame it: the
 X-Frame-Options and frame-ancestors of what it answers, judged against the page for what the lab's UIs write: the browser
 still enforces the header, and this only picks the frame or the notice. Only the addresses a playground declares (frames.py)
-are ever asked for."""
+are ever asked for, and a redirect is followed only to the same origin or to this machine."""
 
 import http.client
 import socket
@@ -9,6 +9,7 @@ import ssl
 from urllib.parse import urljoin, urlsplit
 
 from . import frames
+from ..catalogs import trust
 
 TIMEOUT = 3        # seconds a UI has to answer
 REDIRECTS = 2      # a UI that sends the page further than this does not answer
@@ -17,6 +18,10 @@ NOT_ANSWERING = (502, 503, 504)   # what a proxy says while what is behind it is
 # What a look says of a UI that does not answer, besides the words of the network (_why)
 TOO_FAR, NOWHERE = "Too many redirects", "Sends the page to what is no web address"
 UNTRUSTED = "Its certificate is not trusted"
+ELSEWHERE = "Sends the page to an address it does not declare"
+# The hosts the page's own frame-src lets it frame (server/api.py builds its POLICY from it): a UI anywhere else is refused
+# by the browser whatever its headers say, so it takes the notice
+FRAMED = ("localhost", "127.0.0.1")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -54,6 +59,8 @@ def can_frame(url, page, csp=(), options=()):
     framed, ancestor = frames.origin(url), frames.origin(page)
     if not framed or not ancestor:
         return False, "Not an address a frame can show"
+    if framed[1] not in FRAMED:
+        return False, f"The Lab UI frames only {' and '.join(FRAMED)}"
     policies = _policies(csp)
     for sources in policies:
         if not any(_matches(source, framed, ancestor) for source in sources):
@@ -71,11 +78,15 @@ def can_frame(url, page, csp=(), options=()):
 # What it answers
 # ---------------------------------------------------------------------------------------------------------------------
 
+class _Elsewhere(Exception):
+    """A redirect to an origin that is neither the declared one nor on this machine: it is not asked."""
+
+
 def _get(url):
     """(status, the address that answered, its headers) of a GET, at most REDIRECTS redirects followed; a UI that sends
-    the page further does not answer. The body is never read. What cannot be asked, or does not answer in time, raises
-    OSError."""
-    hops = 0
+    the page further does not answer, and one to another origin that is not on this machine (trust.local_address) raises
+    _Elsewhere. The body is never read. What cannot be asked, or does not answer in time, raises OSError."""
+    declared, hops = frames.origin(url), 0
     while True:
         try:
             parts = urlsplit(url)
@@ -93,6 +104,9 @@ def _get(url):
             status, headers = response.status, response.msg
         except http.client.HTTPException as error:   # what is not HTTP at all: not a UI that answers
             raise OSError(str(error)) from error
+        # A host name that is none, as in "a..b". Not every ValueError: an untrusted certificate is one, and look() reads it
+        except UnicodeError as error:
+            raise OSError(NOWHERE) from error
         finally:
             connection.close()
         if status in MOVED and headers.get("Location"):
@@ -102,6 +116,8 @@ def _get(url):
                 url = urljoin(url, headers["Location"])
             except ValueError as error:   # an address that is none: a bracket left open
                 raise OSError(NOWHERE) from error
+            if frames.origin(url) not in (None, declared) and not trust.local_address(url):   # None: NOWHERE, above
+                raise _Elsewhere
             hops += 1
             continue
         return status, url, headers
@@ -124,6 +140,8 @@ def look(url, page):
         status, final, headers = _get(url)
     except ssl.SSLCertVerificationError:
         return {"answers": True, "frameable": False, "reason": UNTRUSTED}
+    except _Elsewhere:   # it answers, and the person decides in a new tab
+        return {"answers": True, "frameable": False, "reason": ELSEWHERE}
     except OSError as error:
         return {"answers": False, "frameable": False, "reason": _why(error)}
     if status in NOT_ANSWERING:
