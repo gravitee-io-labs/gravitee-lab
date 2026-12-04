@@ -1,4 +1,4 @@
-"""The pure helpers of the resolver: the closure of a unit, the order in which names are claimed and who
+"""The pure helpers of the resolver: the units of a loaded project, the closure of a unit and a unit's name, the order in which names are claimed and who
 loses a clash, the audience rule, what a unit needs from other catalogs, the add-on that runs the gateway of a platform,
 and whether a personal unit and a catalog unit are the same item. Nothing here reads a disk, runs a command or knows a
 product: `project.build` hands in what `gather` read and gets answers back.
@@ -70,6 +70,24 @@ def closure(units, kind, uid):
                 seen.add(other)
                 todo.append(other)
     return [start] + sorted(seen - {start}, key=lambda node: (ORDER.get(node[0], len(ORDER)), node[1]))
+
+
+def units(found):
+    """The units of a loaded project as the resolver takes them: {kind: {id: unit}}."""
+    return {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
+
+
+def reach(found, kind, uid):
+    """[(kind, id)] of an item of a loaded project and everything it includes, directly or not, the item first: those the
+    project has, in the order the on file turns them on in."""
+    grouped = units(found)
+    return [node for node in closure(grouped, kind, uid) if node[1] in (grouped.get(node[0]) or {})]
+
+
+def name_of(units, node):
+    """The name of a unit for a person: its own, else the last part of its id."""
+    unit = (units.get(node[0]) or {}).get(node[1]) or {}
+    return unit.get("name") or node[1].rsplit("/", 1)[-1]
 
 
 def precedence_order(units, catalogs):

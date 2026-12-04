@@ -105,8 +105,8 @@ def _gather(pid):
     default = paths.default_ns()
     if default is not None and paths.origin(pid) == default:
         raise CatalogError("export_default", f"{unit['name']} comes with every Lab: share its name, there is nothing to export.", 409)
-    units = {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
-    nodes = [node for node in resolve.closure(units, "playground", pid) if node[1] in (units.get(node[0]) or {})]
+    units = resolve.units(found)
+    nodes = resolve.reach(found, "playground", pid)
     carried = [node for node in nodes if paths.origin(node[1]) != default]
     needs = [default] if any(paths.origin(uid) == default for _, uid in nodes) else []
     slugs = {}

@@ -71,8 +71,8 @@ def _gather(pid):
     unit = found["playgrounds"].get(pid)
     if unit is None:
         raise paths.NotFound(f"No playground {pid}")
-    units = {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
-    nodes = [node for node in resolve.closure(units, "playground", pid) if node[1] in (units.get(node[0]) or {})]
+    units = resolve.units(found)
+    nodes = resolve.reach(found, "playground", pid)
     return {"found": found, "unit": unit, "folder": paths.ROOT / Path(unit["file"]).parent, "nodes": nodes, "units": units,
             "reach": inputs.get("reach") or {}}
 
