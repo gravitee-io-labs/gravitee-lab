@@ -137,9 +137,10 @@ images follow its releases as soon as they are out. The defaults of the core's d
 reviewed by hand ([Pins to review by hand](#pins-to-review-by-hand)). The images of the Dockerfiles, the actions and the Python
 requirements wait a week (Dependabot's `cooldown`), the usual time a release published to do harm is withdrawn.
 
-Every morning, the workflow *Gravitee versions* compares the defaults of `docker-compose.yml` with the releases on Docker Hub. A
-newer one opens an issue with the label `gravitee-versions`, or updates the one that is open; the issue closes by itself once the
-defaults are the latest. To follow a release:
+Every morning, the workflow *Gravitee versions* compares the defaults of `docker-compose.yml` with the releases on Docker Hub
+that every image of a default's variable has, as the Images page offers them. A newer one opens an issue with the label
+`gravitee-versions`, or updates the one that is open; the issue closes by itself once the defaults are the latest. To follow a
+release:
 
 1. Raise the default in `docker-compose.yml`.
 2. Start the platform on it, then each playground of the catalogs, and move their `x-gravitee.tested` sets to it.

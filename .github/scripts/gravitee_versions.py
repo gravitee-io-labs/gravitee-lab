@@ -5,9 +5,11 @@ other images, the databases, are reviewed by hand: the header of .github/workflo
     python3 -I .github/scripts/gravitee_versions.py [--github-output]
 
 A default is a `${NAME_VERSION:-X.Y.Z}` of an image of Gravitee (`${NAME_REGISTRY:-graviteeio}/repository`) in
-docker-compose.yml; the newest is the highest X.Y.Z tag of its repository on Docker Hub, among the tags the Images page reads
-there (`lab_ui.docker.images`). Prints a line for each default with a newer release, nothing when there is none. With
---github-output it also writes them as `body` to the file GITHUB_OUTPUT names, for the next step to put in an issue."""
+docker-compose.yml; the newest is the highest X.Y.Z tag that every repository of that variable has on Docker Hub, among the tags
+the Images page reads there and as it offers them (`lab_ui.docker.images`): Gravitee publishes the images of a release one
+after the other, and a default that one of them lacks does not start. Prints a line for each default with a newer release,
+nothing when there is none. With --github-output it also writes them as `body` to the file GITHUB_OUTPUT names, for the next
+step to put in an issue."""
 
 import os
 import re
@@ -25,10 +27,10 @@ RELEASE = re.compile(r"\d+\.\d+\.\d+")
 
 
 def defaults(text):
-    """{version variable: (its default, the repository of the first image that names it)} of a compose file."""
+    """{version variable: (its default, the repositories of the images that name it, in the file's order)} of a compose file."""
     found = {}
     for _, repository, variable, version in IMAGE.findall(text):
-        found.setdefault(variable, (version, repository))
+        found.setdefault(variable, (version, []))[1].append(repository)
     return found
 
 
@@ -41,16 +43,17 @@ def newest(tags):
     return max((tag for tag in tags if RELEASE.fullmatch(tag)), key=number, default=None)
 
 
-def tags(repository):
-    """The names of the latest tags of a repository of graviteeio on Docker Hub: a release is among the last 300 pushed."""
-    return [tag["name"] for tag in images._hub_tags(f"graviteeio/{repository}")]
+def tags(repositories):
+    """The names of the latest tags that every one of these repositories of graviteeio has on Docker Hub: a release is among
+    the last 300 pushed of each."""
+    return [tag["name"] for tag in images.shared([images._hub_tags(f"graviteeio/{name}") for name in repositories])]
 
 
 def newer(found, read=tags):
     """[(variable, default, newest)] of the defaults that a newer release passes."""
     lines = []
-    for variable, (version, repository) in sorted(found.items()):
-        latest = newest(read(repository))
+    for variable, (version, repositories) in sorted(found.items()):
+        latest = newest(read(repositories))
         if latest and number(latest) > number(version):
             lines.append((variable, version, latest))
     return lines

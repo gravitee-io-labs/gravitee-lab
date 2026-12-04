@@ -434,18 +434,34 @@ def _azure_tags(host, repository):
 
 def tags(project, component, registry=None):
     """The tags a component can run: [{name, updated}], newest first when the registry tells. A Gravitee component
-    is listed on `registry`, the one it runs from when none is given. A registry that does not answer says why in
-    plain words (web_error)."""
+    is listed on `registry`, the one it runs from when none is given, and runs a tag only when each of its images has it
+    (`shared`): Gravitee publishes the images of a release one after the other. A registry that does not answer says why
+    in plain words (web_error)."""
     c = next((found for found in components(project) if found["id"] == component), None)
     if c is None:
         raise paths.NotFound(f"No such component: {component}")
-    host, repository = c["host"], c["repository"]
-    if c["registry_key"]:
-        registry = registry or project["services"][c["services"][0]]["registry"] or ""
-        if not REGISTRY.fullmatch(registry):
-            raise ValueError("Invalid registry")
-        host, repository = _locate(f"{registry}/{repository}")
+    if not c["registry_key"]:   # another image is listed in one place, where it is pulled from or where a label says
+        return _listed(c["host"], c["repository"])
+    registry = registry or project["services"][c["services"][0]]["registry"] or ""
+    if not REGISTRY.fullmatch(registry):
+        raise ValueError("Invalid registry")
+    where = []
+    for name in c["services"]:   # an image whose registry no variable chooses is listed where it is pulled from
+        chosen, repository, _ = _parts(project["services"][name]["raw_image"])
+        where.append(_locate(f"{registry}/{repository}" if chosen else repository))
+    return shared([_listed(host, repository) for host, repository in dict.fromkeys(where)])
 
+
+def shared(listings):
+    """The tags of the first listing that every other one has too, in its order: the versions that each image of a
+    component can run. Also what .github/scripts/gravitee_versions.py takes the newest release of."""
+    first, *others = listings
+    every = set.intersection(*({tag["name"] for tag in listing} for listing in others)) if others else None
+    return [tag for tag in first if every is None or tag["name"] in every]
+
+
+def _listed(host, repository):
+    """The tags of one repository, kept ten minutes."""
     def ask():
         try:
             if host is None:

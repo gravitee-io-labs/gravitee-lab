@@ -117,7 +117,8 @@ one component, and the Images page writes its version to the `.env` of each.
 ### The Images page
 
 The Images page picks the version of every component from the tags its registry lists, and the registry of the Gravitee
-ones. It writes the `.env` files for you.
+ones. It writes the `.env` files for you. A Gravitee component offers a tag once each of its images has it, as Gravitee
+publishes the images of a release one after the other: Access Management's management API, gateway and console.
 
 - The components are listed by product, the platform's first. The image of an add-on that runs a gateway of a product comes
   right after that product's own, with the product under its name: the Hybrid gateway's, *API Management*. Its version is

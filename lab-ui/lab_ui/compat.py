@@ -6,9 +6,9 @@ then the record.
 A playground says the versions it was tested with as sets of version variables (`APIM_VERSION`, `AM_VERSION`) and their
 registries; a minor version of Gravitee (4.13) is a line. Only the images of Gravitee are followed (`follow`, the variables whose
 image comes from Gravitee's registry): another version in a set is carried over as it is. What it is tried on is, for each of the
-MINORS newest lines that every image it follows publishes, the newest release of that line, and the newest pre-release of a line
-that has no release yet, above every release. A line below what its `requires.images` asks is left out, and so is a set that is not
-newer than the one it has for that line.
+MINORS newest lines that every image of the variables it follows publishes (`images.tags`), the newest release of that line, and
+the newest pre-release of a line that has no release yet, above every release. A line below what its `requires.images` asks is
+left out, and so is a set that is not newer than the one it has for that line.
 
 What passes replaces the set of its line, or adds one. A line that falls out of the MINORS newest goes, and so does a pre-release
 once a release of its line is there. A set of a build that is no version (amp-demo-latest), and a registry that is not Docker
@@ -180,9 +180,9 @@ def plan(built, ns=None, tags=None, warn=None, night=0, failed=None):
     """The jobs of a night: [{item, versions (a JSON object as text), name}] for each shared playground of the catalog `ns`
     (every catalog when None) and each set it is to be tried on, MAX_JOBS at most: the playgrounds are taken in turn from the
     one `night` (a day's number) points at, so that one whose sets keep failing never takes the place of the others for good.
-    `tags(built, variable, registry)` lists the tags of an image. A playground whose tags cannot be read is said to
-    `warn(sentence)` and left for the next night. `failed(uid, said)` is true of a set that failed on the files the playground
-    has now: it is not tried again until they change."""
+    `tags(built, variable, registry)` lists the tags of a version variable, those each of its images has (`images.tags`). A
+    playground whose tags cannot be read is said to `warn(sentence)` and left for the next night. `failed(uid, said)` is true of
+    a set that failed on the files the playground has now: it is not tried again until they change."""
     tags = tags or (lambda project, key, registry: [tag["name"] for tag in images.tags(project, key, registry)])
     follow = followed(built)
     jobs = []
