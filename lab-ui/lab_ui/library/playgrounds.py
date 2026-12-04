@@ -305,7 +305,7 @@ def _license_lines(project, containers, result, needed):
     if needed and result.get("expired"):
         return [_line(what, "warn", "License expired", file=ENV_FILE)]
     allowed = license.allowed(result)
-    if allowed is None:   # no product image to read the license model from: the other checks still show
+    if allowed is None and needed:   # no product image to read the license model from: the other checks still show
         return [_line("License", "warn", result["model_error"])]
     lacking = [(feature, users) for feature, users in sorted(needed.items()) if feature not in allowed]
     if lacking:

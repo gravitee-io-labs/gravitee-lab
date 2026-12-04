@@ -216,6 +216,9 @@ class Playgrounds(Case):
         read.update(present=False)
         status.return_value = {"status": "none", "digest": "x"}
         self.assertEqual(said(), [("Every feature used is included", None)])
+        # Nor is the license model: a valid license whose model is not known until an image is pulled leaves nothing to do
+        read.update({**usable, "features": None, "model_error": "Not known until apim-gateway is pulled"})
+        self.assertEqual(said(), [("Every feature used is included", None)])
 
     def test_the_license_features_of_the_apis_of_every_environment_of_a_seed_are_needed(self):
         welcome = self.project["playgrounds"]["welcome"]
