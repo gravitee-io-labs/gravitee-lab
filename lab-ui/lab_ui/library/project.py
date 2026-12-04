@@ -1193,10 +1193,10 @@ def _service(name, written, running, owner, project_name):
     image, raw_image = running.get("image") or "", written.get("image") or ""
     # Its own ports: the configuration of everything also holds the ones add-ons publish on a core service
     own = {p.get("target") for p in written.get("ports") or []}
-    ports = {str(p["published"]) for p in running.get("ports") or [] if p.get("published") and p.get("target") in own}
     # The port inside the container for each one it publishes: how another container of the lab reaches it
     targets = {str(p["published"]): str(p["target"]) for p in running.get("ports") or []
                if p.get("published") and p.get("target") in own}
+    ports = set(targets)
     restart = running.get("restart") or "no"
     command = running.get("command") or ""
     return {"label": labels.get("io.gravitee.name") or name, "description": labels.get("io.gravitee.description") or "",
