@@ -1655,8 +1655,7 @@ def _judge_units(inputs, raw, core, addons, setups, playgrounds):
         config = configs.get(file)
         owned[key] = {**resolve.owned_names(config or raw[file], core_config or core, own,
                                             [configs.get(t) or raw[t] for t in direct if t in raw]),
-                      "name": unit["name"], "id": uid, "kind": kind, "tier": "other" if tier == "other" else
-                      "default" if tier == "default" else "local",
+                      "name": unit["name"], "id": uid, "kind": kind, "tier": tier,
                       "copy_of": meta.get("copy_of") if tier == "local" and isinstance(meta.get("copy_of"), str) else None}
         context = {"ns": unit["catalog"], "host_ok": host_ok, "listed": listed, "local": tier == "local",
                    "requires": sorted(row.get("requires_catalogs") or ()),
