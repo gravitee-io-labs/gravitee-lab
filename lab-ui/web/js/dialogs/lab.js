@@ -3,7 +3,7 @@
 // again on its new code, the page reloads by itself, and says once what is new.
 
 import { $, esc, icon, api, store, recall, remember, setHTML, ago, compareVersions } from "../core.js";
-import { toast, actionButton, paintActions } from "../components/ui.js";
+import { toast, actionButton, paintActions, menuLogo } from "../components/ui.js";
 import { busy } from "../activity/jobs.js";
 
 const SEEN = "lab:version";       // the version this browser last showed: what is new is said once, after it changed
@@ -79,8 +79,7 @@ function draw() {
   const lab = store.state?.lab;
   if (!lab || !shown) return;
   const releases = shown.releases || {}, versions = releases.versions || [];
-  const logo = $(".lab-logo", dialog);
-  if (!logo.firstChild) logo.innerHTML = ($(".sidebar .logo")?.outerHTML || "").replace(/<defs>[\s\S]*?<\/defs>/, "");
+  menuLogo($(".lab-logo", dialog));
   // While an update runs, the Lab is still the version it is updated from, and what it brings stays said
   const going = updating(), from = going ? recall(SEEN) : null;
   const seen = from ? { ...lab, version: from, ahead: 0 } : lab;

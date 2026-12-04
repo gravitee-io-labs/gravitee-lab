@@ -2,8 +2,8 @@
 // dialog behind them, and its form that saves a license file or its text. What a row that needs a feature says of it
 // is the server's (`note`).
 
-import { $, $$, esc, icon, setHTML, loading, api, store, copyButton } from "../core.js";
-import { toast, emptyHtml, actionButton, paintActions, paintBusy, dockerDown, applyBadge } from "../components/ui.js";
+import { $, $$, esc, icon, setHTML, loading, api, store, copyButton, base64 } from "../core.js";
+import { toast, emptyHtml, actionButton, paintActions, paintBusy, dockerDown, applyBadge, fileDrop } from "../components/ui.js";
 import { runJob, busy } from "../activity/jobs.js";
 import { openFile } from "./editor.js";
 
@@ -291,12 +291,6 @@ function render() {
 // What the variable holds is the license in base64. A file is the license itself, or already its base64 (a key
 // kept as text): either way the variable gets base64. Pasted text is taken as base64 when it is, else encoded.
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-// In pieces, which a long argument list would not take whole
-export const base64 = (bytes) => {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-};
 function encode(bytes) {
   const text = new TextDecoder().decode(bytes).replace(/\s+/g, "");
   return text.length % 4 === 0 && BASE64.test(text) ? text : base64(bytes);
@@ -378,7 +372,7 @@ dialog.innerHTML = `
   </div>
   <form class="license-form" id="license-form" hidden>
     <div class="field"><span class="field-label">File</span>
-      <div class="license-drop" id="license-drop">${icon("file")}<span id="license-file-name"></span>
+      <div class="file-drop" id="license-drop">${icon("file")}<span id="license-file-name"></span>
         <button type="button" class="btn" id="license-choose">Choose</button>
         <input type="file" id="license-file" accept=".txt,.key" hidden></div></div>
     <div class="field top"><label for="license-text">Text</label>
@@ -418,25 +412,12 @@ dialog.addEventListener("click", (e) => {
 });
 $("#license-settings").addEventListener("click", () => openForm(true));
 $("#license-cancel").addEventListener("click", () => openForm(false));
-$("#license-choose").addEventListener("click", () => $("#license-file").click());
-$("#license-file").addEventListener("change", (e) => takeFile(e.target.files[0]));
 $("#license-text").addEventListener("input", () => {
   given = null;
   drawForm();
 });
 // A file dropped anywhere on the form
-$("#license-form").addEventListener("dragover", (e) => {
-  e.preventDefault();
-  $("#license-drop").classList.add("over");
-});
-$("#license-form").addEventListener("dragleave", (e) => {
-  if (!e.currentTarget.contains(e.relatedTarget)) $("#license-drop").classList.remove("over");
-});
-$("#license-form").addEventListener("drop", (e) => {
-  e.preventDefault();
-  $("#license-drop").classList.remove("over");
-  takeFile(e.dataTransfer.files[0]);
-});
+fileDrop($("#license-form"), $("#license-drop"), takeFile);
 $("#license-form").addEventListener("submit", (e) => e.preventDefault());
 $("#license-save-slot").addEventListener("click", (e) => {
   const button = e.target.closest("#license-save");

@@ -33,6 +33,22 @@ export function setHTML(el, html) {
   return true;
 }
 
+// A file made in the page, saved where the browser saves downloads
+export function download(name, blob) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// Bytes as base64, in pieces, which a long argument list would not take whole
+export const base64 = (bytes) => {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+};
+
 export function loading(text) {
   return `<span class="loading"><span class="spinner"></span>${esc(text)}</span>`;
 }

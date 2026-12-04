@@ -2,7 +2,8 @@
 // is not in the license may have every feature of it through others. Each pack says how many of its features the license includes,
 // a pack not in it whose features all are reads Covered, a feature of a pack not in it names the packs of the license that give it,
 // and Included and Not included sort the packs by what can be used: every feature of the pack, or not. A feature is a line that says
-// how many installed plugins need it, and shows them once it is opened, or while a search is typed.
+// how many installed plugins need it, and shows them once it is opened, or while a search is typed. Its form takes a license file chosen
+// or dropped anywhere on it.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
@@ -109,4 +110,43 @@ test("Included keeps the packs whose features all can be used, Not included thos
   assert.deepEqual(rows().map(([, name]) => name), ["Enterprise"]);
   filter("all");
   assert.equal(rows().length, 6);
+});
+
+test("Add license takes a file chosen or dropped anywhere on the form: the zone says a file is held over it, then names the file, which Save writes in base64", async () => {
+  const form = $("#license-form"), zone = $("#license-drop"), input = $("#license-file");
+  const file = (name, body) => ({ name, arrayBuffer: async () => new TextEncoder().encode(body).buffer });
+  $("#license-settings").click();
+  assert.deepEqual([text(zone), zone.classList.contains("chosen"), $("#license-save").getAttribute("aria-disabled")],
+    ["Drop a license file Choose", false, "true"]);
+  let opened = 0;
+  input.click = () => { opened += 1; };
+  $("#license-choose").click();
+  assert.equal(opened, 1, "Choose opens the file input");
+  // Held over the form, leaving a part of it for another is not leaving it
+  assert.equal(form.querySelector("textarea").dispatchEvent(new Ev("dragover")), false, "the browser does not open the file in place of the page");
+  assert.equal(zone.classList.contains("over"), true);
+  form.dispatchEvent(new Ev("dragleave", { relatedTarget: zone.querySelector("span") }));
+  assert.equal(zone.classList.contains("over"), true);
+  form.dispatchEvent(new Ev("dragleave", { relatedTarget: dialog }));
+  assert.equal(zone.classList.contains("over"), false);
+  form.dispatchEvent(new Ev("dragover"));
+  form.dispatchEvent(new Ev("drop", { dataTransfer: { files: [file("acme.key", "bGljZW5zZQ==")] } }));
+  await flush();
+  assert.deepEqual([text(zone), zone.classList.contains("chosen"), zone.classList.contains("over"), $("#license-save").getAttribute("aria-disabled")],
+    ["acme.key Choose", true, false, null]);
+  // One chosen replaces the one dropped; a license file that is not base64 yet is saved in base64
+  input.files = [file("other.key", "other")];
+  input.dispatchEvent(new Ev("change"));
+  await flush();
+  assert.equal(text(zone), "other.key Choose");
+  const posted = [], fetched = globalThis.fetch;
+  globalThis.fetch = async (path, init) => {
+    if (init?.body) posted.push([path, JSON.parse(init.body)]);
+    return path.startsWith("/api/env") ? reply({ version: "v1" }) : path.startsWith("/api/state") ? reply(store.state) : fetched(path, init);
+  };
+  $("#license-save").click();
+  for (let i = 0; i < 5; i++) await flush();
+  globalThis.fetch = fetched;
+  assert.deepEqual(posted, [["/api/env", { values: { GRAVITEE_LICENSE: "b3RoZXI=" }, version: "v1" }]]);
+  assert.deepEqual([form.hidden, zone.classList.contains("chosen")], [true, false], "saved, the form closes and forgets the file");
 });

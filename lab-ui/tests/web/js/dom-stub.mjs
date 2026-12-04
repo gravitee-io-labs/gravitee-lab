@@ -441,6 +441,21 @@ export const text = (node) => node.textContent.replace(/\s+/g, ' ').trim();
 // What a fetch answers
 export const reply = (body, status = 200) => ({ ok: status < 400, status, statusText: '', headers: { get: () => '' }, json: async () => body });
 export const flush = () => new Promise((resolve) => setImmediate(resolve));
+// What the browser would save of a download (core.js download): the name of each link clicked and the file it points to; `held` is how
+// many addresses of a file were made and not let go
+export function saving(doc) {
+  const saved = [], files = [], urls = new Map(), make = doc.createElement.bind(doc), { createObjectURL, revokeObjectURL } = URL;
+  let made = 0;
+  doc.createElement = (tag) => {
+    const el = make(tag);
+    if (tag === 'a') el.click = () => { saved.push(el.download); files.push(urls.get(el.href)); };
+    return el;
+  };
+  URL.createObjectURL = (blob) => { const url = `blob:${made += 1}`; urls.set(url, blob); return url; };
+  URL.revokeObjectURL = (url) => urls.delete(url);
+  return { saved, files, held: () => urls.size,
+    restore: () => { doc.createElement = make; Object.assign(URL, { createObjectURL, revokeObjectURL }); } };
+}
 // What the bubble of a tooltip or a popover says, a line each: a tooltip's line; a popover's title, its sentence, then each line of
 // its rows (a row's subject is a line of its own), then its foot
 export function bubble(tip) {

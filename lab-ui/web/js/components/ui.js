@@ -3,7 +3,7 @@
 // tooltip, where a link to the license leads, the button of an action that shows it at work, the keys of a segmented control, rows kept from one refresh to the next, the
 // pager and what an empty list says, the keys of the search, the focus given back after a
 // redraw, copy buttons, stars, the link to the catalog an item comes from, what the lists say while their content is on its way
-// or missing, and the dot of the Catalogs entry of the menu
+// or missing, the dot of the Catalogs entry of the menu, the zone a file is chosen or dropped on, and the menu's logo in a dialog
 
 import { $, $$, esc, icon, setHTML, api, store, router, drafts, hrefOf, bareTag, catalogRows } from "../core.js";
 import { Popup } from "./popup.js";
@@ -244,6 +244,33 @@ router.guard((hash, again) => {
 
 // An address that a page opens as a link: a web address, else none (the server keeps only those; this is the page's own guard)
 export const safeHref = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
+
+// A zone a file is given on (.file-drop, with a Choose button and a hidden file input): Choose opens the input, and a file dropped
+// anywhere on `area`, the zone or what holds it, is taken as one chosen. The zone is `over` while a file is held over the area: leaving
+// a child of the area for another is not leaving it. `take` gets the file, or nothing.
+export function fileDrop(area, zone, take) {
+  const input = $("input", zone);
+  $("button", zone).addEventListener("click", () => input.click());
+  input.addEventListener("change", () => take(input.files[0]));
+  area.addEventListener("dragover", (e) => {
+    e.preventDefault();   // else the browser opens the file in place of the page
+    zone.classList.add("over");
+  });
+  area.addEventListener("dragleave", (e) => {
+    if (!area.contains(e.relatedTarget)) zone.classList.remove("over");
+  });
+  area.addEventListener("drop", (e) => {
+    e.preventDefault();
+    zone.classList.remove("over");
+    take(e.dataTransfer.files[0]);
+  });
+}
+
+// The menu's logo, drawn in a dialog's `el` the first time it shows. Without its gradient: the copy fills with the menu's, by its id,
+// which a second definition would repeat.
+export function menuLogo(el) {
+  if (!el.firstChild) el.innerHTML = ($(".sidebar .logo")?.outerHTML || "").replace(/<defs>[\s\S]*?<\/defs>/, "");
+}
 
 // --- Menu -------------------------------------------------------------------------
 

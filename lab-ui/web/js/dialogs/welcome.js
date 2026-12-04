@@ -5,7 +5,7 @@
 // your machine while a line of it is red; the notices about Docker on your machine. What it says follows the lab while it is open.
 
 import { $, esc, icon, setHTML, recall, remember, store } from "../core.js";
-import { paintBusy, LICENSE_FORM, contentLead, setOff, statusHtml, progressBar, paintProgress, safeHref } from "../components/ui.js";
+import { paintBusy, LICENSE_FORM, contentLead, setOff, statusHtml, progressBar, paintProgress, safeHref, menuLogo } from "../components/ui.js";
 import { runPlatform, showOutput } from "../activity/jobs.js";
 import { CHOICES, coreOf, onCloud, movable, linkedPlaces, chooseCore, environmentControl, pickEnvironment, runCore, gatewayWhy } from "../platform/core-choice.js";
 import { License } from "./license.js";
@@ -285,8 +285,7 @@ function paintLead(actions, state) {
 function render() {
   if (!steps().includes(current) && current !== "guide") current = "machine";
   if (current !== "machine" && current !== "guide" && stepOf(current).state === "locked") current = "machine";
-  const logo = $(".welcome-logo", dialog);
-  if (!logo.firstChild) logo.innerHTML = ($(".sidebar .logo")?.outerHTML || "").replace(/<defs>[\s\S]*?<\/defs>/, "");
+  menuLogo($(".welcome-logo", dialog));
   setHTML($(".welcome-rail-steps", dialog), railHtml());
   const panel = $(".welcome-panel", dialog), cards = () => $(".core-cards", panel);
   const focused = !!cards()?.contains(document.activeElement);

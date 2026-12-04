@@ -3,13 +3,13 @@
 // environment of the platform, a place chosen in its head. A playground of a catalog says which in its head, and what it lacks of the
 // catalogs and of this Lab before it can start; one of this machine has a More, with its Share and its Delete.
 
-import { $, $$, esc, icon, setHTML, loading, api, store, router, recall, remember, hrefOf, ID_PATTERN, splitKey, credHtml, catalogRows } from "../core.js";
+import { $, $$, esc, icon, setHTML, loading, api, store, router, recall, remember, hrefOf, ID_PATTERN, splitKey, credHtml, catalogRows, download } from "../core.js";
 import { effectsDialog, paintLinks, platformLinks, progressBar, dockerDown, stateDot, toast, openMenu, originLink, catalogNeed,
   actionButton, paintActions, planRows, accepted, itemLink, openButton, noteHtml, LICENSE_FORM, starButton, toggleStar, pluginWords,
   GAP, applyBadge, TURNS, fileButtons, settingsButton } from "../components/ui.js";
 import { runJob, busy, showOutput, cancelJob, jobTitle } from "../activity/jobs.js";
 import { openFile, openSettings } from "../dialogs/editor.js";
-import { share, home } from "../dialogs/create.js";
+import { share } from "../dialogs/create.js";
 import { addCatalog, tryAgain } from "../dialogs/catalog.js";
 import { MACHINE, THIS_MACHINE, registered, goes, whyNot, entry, keepPlace, chosenPlace, chosenId, holding, barred, placesOf,
   recordName, deployTo, startPlayground, fixPlace } from "../platform/places.js";
@@ -195,14 +195,12 @@ const menuOf = (x) => [...itemEntries(x), ...(x.personal ? [{ separator: true },
 
 // A file the server made, as base64, saved where the browser saves downloads
 function save(name, data) {
-  const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(a.href);
+  download(name, new Blob([Uint8Array.from(atob(data), (c) => c.charCodeAt(0))], { type: "application/zip" }));
 }
 export const deleteEntry = (x) => ({ label: "Delete", danger: true, ...held(x.held?.delete), onSelect: () => deleteItem(x) });
+
+// What an item is on disk: the file of a setup, the folder of an add-on or a playground
+const home = (kind, file) => (kind === "setup" ? file : file.replace(/[^/]+$/, ""));
 
 // A personal item goes with its folder. What a playground's seed created stays in Gravitee: the dialog says so. The menu of a row and of
 // a playground's page do it alike.

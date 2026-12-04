@@ -1,6 +1,6 @@
 // Logs: what the chosen services write, followed live, through their restarts, filtered by level and by text
 
-import { $, $$, esc, icon, setHTML, loading, store, router } from "../core.js";
+import { $, $$, esc, icon, setHTML, loading, store, router, download } from "../core.js";
 import { emptyHtml, dockerDown, actionButton, paintActions, paintBusy, setOff } from "../components/ui.js";
 import { runPlatform } from "../activity/jobs.js";
 import { Combo } from "../components/combo.js";
@@ -427,11 +427,7 @@ function init(section) {
   $("#log-download").addEventListener("click", () => {
     const { keep } = shownBy();
     const text = buffer.filter((e) => !e.mark && keep(e)).map((e) => `${e.ts} ${e.svc} ${e.msg}`).join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = `gravitee-logs-${new Date().toISOString().slice(0, 19).replace(/:/g, "")}.log`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    download(`gravitee-logs-${new Date().toISOString().slice(0, 19).replace(/:/g, "")}.log`, new Blob([text], { type: "text/plain" }));
   });
 }
 
