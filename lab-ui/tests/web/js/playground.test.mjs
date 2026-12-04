@@ -1283,10 +1283,13 @@ test("an imported playground moves to Personal from its menu: with what it bring
     ["With its setups and add-ons", "What nothing else uses", [["Moves", ["Acme Hostels", "Kiosk"]], ["Uses this machine", ["Kiosk"]], ["Stays", ["Ledger: Used by Notes"]]]],
     ["Only the playground", "Its setups and add-ons stay in Imported", [["Moves", ["Acme Hostels"]], ["Replaces", ["Acme Hostels"]]]]]);
   assert.equal(effects().action, "Allow and move", "what takes more of this machine is allowed by the person, here");
+  const replace = router.replace, replaced = [];
+  router.replace = (hash) => replaced.push(hash);
   await answer(true);
   await flush();
   assert.deepEqual(server.calls.map((call) => [call.path, call.body]), [["/api/playgrounds/@hostels/hotels/move", { check: true }],
     ["/api/playgrounds/@hostels/hotels/move", { together: true, allow: true }]]);
+  assert.deepEqual(replaced, ["#/playgrounds/local/hotels"], "the page of the one in Personal takes its place in the history");
   await leave();
   // What the import could not delete is said once the move is done
   page.doc.querySelectorAll(".toast").forEach((t) => t.remove());
@@ -1298,6 +1301,7 @@ test("an imported playground moves to Personal from its menu: with what it bring
   assert.deepEqual(page.doc.querySelectorAll(".toast").map(text), ["Moved. Some files were created by Docker and could not be deleted. Remove "
     + "the folder .lab/imports/hostels with administrator rights."]);
   server.moveDone = undefined;
+  router.replace = replace;
   await leave();
 });
 
@@ -1313,9 +1317,13 @@ test("a playground of a catalog is copied to Personal from its menu: alone, or w
     ["Only Acme Hostels", "What uses it keeps the original", [["Copies", ["Acme Hostels"]]]],
     ["Acme Hostels and what uses it", "Copied too, so that it uses your copy", [["Copies", ["Acme Hostels", "Tour"]], ["Uses the copy", ["Notes"]]]]]);
   assert.equal(effects().action, "Copy");
+  const replace = router.replace, replaced = [];
+  router.replace = (hash) => replaced.push(hash);
   await answer(true);
   await flush();
+  router.replace = replace;
   assert.deepEqual(server.calls.at(-1).body, { users: false }, "the first choice: the copy alone");
+  assert.deepEqual(replaced, ["#/playgrounds/local/hotels"], "the page of the copy takes its place in the history");
   await leave();
 });
 

@@ -139,6 +139,16 @@ const exportStandalone = (x) => planned(x, "export", `/api/playgrounds/${x.id}/s
   return askExport(plan, `Export ${x.name} for Docker Compose`, { rows });
 }, saveExport);
 
+// One choice of a Move or Copy to Personal: what it does, as rows, held when the server says so
+const optionOf = (rows, p, value, label, sub) => ({ value, label, sub, rows: rows(p), disabled: !!p.held, reason: p.held });
+
+// Once moved or copied, the page of the item in Personal takes the place of this one in the history (an imported one is gone)
+const landed = (x, word) => async (made) => {
+  toast(made.warning ? `${word}. ${made.warning}` : word, !!made.warning);
+  await store.refresh();
+  router.replace(hrefOf({ kind: x.kind, id: made.id }));
+};
+
 // An item imported from a file and kept as a catalog of its own becomes the person's own: alone, or with what it brings from the file that
 // nothing else uses. What it moves, what stays and why, and what it replaces in Personal are said first, as the server plans them.
 const movable = (x) => x?.origin?.id === "imported";
@@ -152,18 +162,12 @@ const moveToPersonal = (x) => planned(x, "move", `/api/${x.kind}s/${x.id}/move`,
     { label: "Stays", items: p.stays.map((one) => `${one.name}: ${one.why}`), note: true }];
   const planOf = (value) => (value === "together" ? plan.together : plan.alone) || plan.alone;
   const allows = (value) => (planOf(value).uses_machine || []).length > 0;
-  const option = (p, value, label, sub) => ({ value, label, sub, rows: rows(p), disabled: !!p.held, reason: p.held });
   const options = plan.together
-    ? [option(plan.together, "together", "With its setups and add-ons", "What nothing else uses"), option(plan.alone, "alone", `Only the ${x.kind === "playground" ? "playground" : "item"}`, "Its setups and add-ons stay in Imported")]
-    : [option(plan.alone, "alone", "")];
+    ? [optionOf(rows, plan.together, "together", "With its setups and add-ons", "What nothing else uses"), optionOf(rows, plan.alone, "alone", `Only the ${x.kind === "playground" ? "playground" : "item"}`, "Its setups and add-ons stay in Imported")]
+    : [optionOf(rows, plan.alone, "alone", "")];
   const chosen = await effectsDialog({ title: `Move ${x.name} to Personal`, options, action: (value) => (allows(value) ? "Allow and move" : "Move") });
   return chosen && { together: chosen === "together", ...(allows(chosen) ? { allow: true } : {}) };
-}, async (moved) => {
-  toast(moved.warning ? `Moved. ${moved.warning}` : "Moved", !!moved.warning);
-  await store.refresh();
-  // The page of what was imported is gone: the one of the item in Personal takes its place in the history
-  router.replace(x.kind === "playground" ? `#/playgrounds/${moved.id}` : `#/${x.kind}s/${moved.id}`);
-});
+}, landed(x, "Moved"));
 
 // The person's own version of an item of a catalog, to change as they like: alone, or with what uses it in the catalogs, which is then
 // copied too and uses the copy. What it copies, what of Personal then uses the copy, and what takes more of this machine are said first.
@@ -173,18 +177,13 @@ const copyEntry = (x) => ({ label: "Copy to Personal", ...held(""), onSelect: ()
 const copyToPersonal = (x) => planned(x, "copy", `/api/${x.kind}s/${x.id}/copy`, async (plan) => {
   const rows = (p) => [{ label: "Copies", items: p.copies }, { label: "Uses the copy", items: p.switches, note: true },
     { label: "Uses this machine", items: p.uses_machine || [], note: true }];
-  const option = (p, value, label, sub) => ({ value, label, sub, rows: rows(p), disabled: !!p.held, reason: p.held });
   const options = plan.with_users
-    ? [option(plan.alone, "alone", `Only ${x.name}`, "What uses it keeps the original"), option(plan.with_users, "users", `${x.name} and what uses it`, "Copied too, so that it uses your copy")]
-    : [option(plan.alone, "alone", "")];
+    ? [optionOf(rows, plan.alone, "alone", `Only ${x.name}`, "What uses it keeps the original"), optionOf(rows, plan.with_users, "users", `${x.name} and what uses it`, "Copied too, so that it uses your copy")]
+    : [optionOf(rows, plan.alone, "alone", "")];
   const allows = (value) => (((value === "users" ? plan.with_users : plan.alone) || plan.alone).uses_machine || []).length > 0;
   const chosen = await effectsDialog({ title: `Copy ${x.name} to Personal`, options, action: (value) => (allows(value) ? "Allow and copy" : "Copy") });
   return chosen && { users: chosen === "users", ...(allows(chosen) ? { allow: true } : {}) };
-}, async (copied) => {
-  toast(copied.warning ? `Copied. ${copied.warning}` : "Copied", !!copied.warning);
-  await store.refresh();
-  router.replace(x.kind === "playground" ? `#/playgrounds/${copied.id}` : `#/${x.kind}s/${copied.id}`);
-});
+}, landed(x, "Copied"));
 
 // What an item offers to share or take as its own, on its page and on its row: Export when it can be, Export for Docker Compose for a
 // playground, Move to Personal for an imported one, Copy to Personal for one of a catalog, Share for one of this machine
