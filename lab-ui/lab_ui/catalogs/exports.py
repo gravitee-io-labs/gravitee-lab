@@ -61,7 +61,7 @@ from .registry import CatalogError
 
 IMPORTS_DIR = paths.IMPORTS_DIR   # where an imported playground's catalog is kept: the Lab's own folder
 VERSION = "1.0.0"
-NS = re.compile(r"[a-z][a-z0-9-]{0,22}[a-z0-9]")   # what a catalog id is (registry.check_namespace has the rest)
+NS = re.compile(paths.NS)   # what a catalog id is (registry.check_namespace has the rest)
 MAX_ARCHIVE = 64 << 20   # the largest file an import reads: a catalog keeps at most 100 MB, compressed it is far less
 MAX_FILES = 10000
 MAX_BYTES = 100 << 20
