@@ -810,8 +810,11 @@ test("Import to Personal of what uses this machine is the person's allowance: th
   server.answers["/api/catalogs/import"] = IMPORTED({ rows: { uses_machine: [{ id: "@contoso/kiosk", name: "kiosk", service: "kiosk", what: ["runs privileged"], why: "Runs a service manager" }] } });
   await drop();
   assert.equal(face(primary()), "Allow and import");
+  assert.ok(primary().classList.contains("danger"), "the allowance is in the danger tone");
+  assert.equal(page.doc.activeElement, adding().querySelector("[data-cancel]"), "the keyboard starts on Cancel, so that Enter never grants it");
   click(adding().querySelector('[data-dest="imported"]'));
   assert.equal(face(primary()), "Import", "Imported asks with its own choice");
+  assert.equal(primary().classList.contains("danger"), false);
   click(adding().querySelector('[data-dest="personal"]'));
   assert.equal(face(primary()), "Allow and import");
   server.answers["/api/catalogs/import/personal"] = { items: [], playground: "local/contoso" };

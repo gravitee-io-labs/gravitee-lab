@@ -101,9 +101,11 @@ const usesRow = (uses) => ({ label: "Uses this machine", items: uses.length
 // that keeps it judged. What cannot run cannot go to Personal: Imported is then the one choice
 let dest = "personal";
 const toPersonal = (p) => !!p.imported && dest === "personal";
-// What would run in Personal, judged by nothing, that takes more of this machine: going there is the person's allowance
+// What would run in Personal, judged by nothing, that takes more of this machine: going there is the person's allowance, so its button
+// is in the danger tone and the keyboard starts on Cancel, as for every allowance
 const allowsPersonal = (p) => toPersonal(p) && (p.rows?.uses_machine || []).length > 0;
-const importButton = (p) => actionButton({ key: `catalog-op:${p.catalog.id}`, verb: "import", label: allowsPersonal(p) ? "Allow and import" : "Import" });
+const importButton = (p) => actionButton({ key: `catalog-op:${p.catalog.id}`, verb: "import", label: allowsPersonal(p) ? "Allow and import" : "Import",
+  cls: allowsPersonal(p) ? "danger" : "" });
 function destinationHtml(p) {
   const blocked = (p.blocked || []).length > 0;
   const option = (value, label, why = "") => `<button type="button" role="radio" data-dest="${value}" aria-checked="${dest === value}"${
@@ -492,7 +494,7 @@ async function importFile(file) {
     drawRows();
     slot("secondary", "");
     slot("primary", importButton(preview));
-    ($$("input", choiceEl).find((el) => el.checked) || $("#catalog-primary button", dialog))?.focus();
+    ($$("input", choiceEl).find((el) => el.checked) || $(allowsPersonal(preview) ? "[data-cancel]" : "#catalog-primary button", dialog))?.focus();
   } catch (err) {
     if (mine !== seq) return;
     fileScreen();
