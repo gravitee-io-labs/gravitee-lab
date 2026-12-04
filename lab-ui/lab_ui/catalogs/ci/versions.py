@@ -202,8 +202,8 @@ def record_matrix(folder, built, planned, results, err, lab):
     fixed = {title: issue for title, issue in fixed.items() if title not in failing}
     if said or fixed:
         (folder / MATRIX).parent.mkdir(exist_ok=True)
-        (folder / MATRIX).write_text(json.dumps(matrix, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        (folder / PAGE).write_text(page(matrix), encoding="utf-8")
+        paths.write_atomic(folder / MATRIX, json.dumps(matrix, indent=2, sort_keys=True) + "\n")
+        paths.write_atomic(folder / PAGE, page(matrix))
     return said, list(failing.values()), list(fixed.values())
 
 
@@ -249,7 +249,7 @@ def record_main(argv, out, err, **seams) -> int:
                 left_out += 1
                 continue
             written[path] = text
-            path.write_bytes(changed.encode("utf-8"))
+            paths.write_atomic(path, changed, path.stat().st_mode & 0o777)
             meant[uid] = (unit, tested)
             kept = [one for one in sets if one in tested]
             keys = compat.variables(unit, follow) or sorted(key for one in kept for key in one if compat.VERSION_KEY.fullmatch(key))
@@ -259,7 +259,7 @@ def record_main(argv, out, err, **seams) -> int:
             _check(meant, seams.get("reload") or _reload)
     except RuntimeError as error:
         for path, text in written.items():
-            path.write_bytes(text.encode("utf-8"))
+            paths.write_atomic(path, text, path.stat().st_mode & 0o777)
         err.write(f"{error}\n")
         return 1
     lines, failing, fixed = record_matrix(folder, built, planned, results, err, seams.get("lab", lab_commit()))
