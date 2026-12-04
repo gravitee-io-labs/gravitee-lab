@@ -11,6 +11,7 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from . import compose, envfiles
 from .. import paths
@@ -513,7 +514,6 @@ def private_images(images):
     """{registry: [images]} of the images, among `images`, that a person with no login cannot pull: the registry as the page
     names it (its host, or "Docker Hub"). An image a registry does not answer about is left out: nothing is said that is not
     known. Each image is asked once an hour, all at once."""
-    from concurrent.futures import ThreadPoolExecutor
     asked = {}
     for image in dict.fromkeys(images):
         if image:
