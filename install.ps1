@@ -204,18 +204,18 @@
         return 'Ubuntu'
     }
 
+    function DesktopApp($cli) { Join-Path (Split-Path (Split-Path (Split-Path $cli))) 'Docker Desktop.exe' }
+
     # Docker Desktop's command for Windows, where it installs it or on the PATH; $null without Docker Desktop
     function DesktopCli {
         $installed = Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
         if (Test-Path $installed) { return $installed }
         $onPath = Get-Command docker.exe -ErrorAction SilentlyContinue
-        if ($onPath -and (Test-Path (Join-Path (Split-Path (Split-Path (Split-Path $onPath.Source))) 'Docker Desktop.exe'))) {
+        if ($onPath -and (Test-Path (DesktopApp $onPath.Source))) {
             return $onPath.Source
         }
         return $null
     }
-
-    function DesktopApp($cli) { Join-Path (Split-Path (Split-Path (Split-Path $cli))) 'Docker Desktop.exe' }
 
     # Docker Desktop's settings, in the person's Roaming folder: among them, the distributions it serves
     $desktopSettings = Join-Path $env:APPDATA 'Docker\settings-store.json'
@@ -239,11 +239,17 @@
 
     function LinuxDocker { Linux 'docker info >/dev/null 2>&1' | Out-Null; return $LASTEXITCODE -eq 0 }
 
+    # The first user of the distribution, the one its setup makes; empty when it has none yet
+    function FirstUser { Linux 'getent passwd | awk -F: ''$3 >= 1000 && $3 < 65534 { print $1; exit }''' 'root' }
+
     # A program whose error output is not wanted: Windows PowerShell 5.1 shows it as its own red error even when it is
     # redirected, unless errors are silent while the program runs
     function Silently([scriptblock]$run) { $ErrorActionPreference = 'SilentlyContinue'; & $run }
 
     function WindowsDocker($cli) { Silently { & $cli info *> $null }; return $LASTEXITCODE -eq 0 }
+
+    # How many containers Docker Desktop runs now, which a restart of it stops
+    function Running($cli) { @(Silently { & $cli ps -q 2> $null }).Count }
 
     # Whether the distribution resolves the names of sites: without, apt and git wait minutes before they fail
     function Resolves { [bool](Linux 'timeout 20 getent hosts github.com >/dev/null && echo yes') }
@@ -335,7 +341,7 @@
         $done = Run $distro "Moving $distro to WSL 2" 'wsl.exe' @('--set-version', $distro, '2')
         if ($done.Code -ne 0) { return Halt $distro "$distro could not move to WSL 2: wsl.exe says why above." '' $done.Said }
     }
-    $user = Linux 'getent passwd | awk -F: ''$3 >= 1000 && $3 < 65534 { print $1; exit }''' 'root'
+    $user = FirstUser
     if (-not $user) {
         Note "$distro asks for a user name and a password for Linux. They are not your Windows ones: sudo asks for this password."
         if (Linux 'test -x /usr/lib/wsl/wsl-setup && echo yes' 'root') {
@@ -355,7 +361,7 @@
             & wsl.exe -d $distro -u root -- adduser '--gecos=' $name
             if ($LASTEXITCODE -eq 0) { Linux "usermod -aG sudo $name 2>/dev/null; printf '\n[user]\ndefault=$name\n' >> /etc/wsl.conf" 'root' | Out-Null }
         }
-        $user = Linux 'getent passwd | awk -F: ''$3 >= 1000 && $3 < 65534 { print $1; exit }''' 'root'
+        $user = FirstUser
         if (-not $user) { return Halt $distro "$distro has no Linux user yet. Run this command again to create one." }
     }
     # The user that /etc/wsl.conf names is the default one only once the distribution restarts, which would make Docker
@@ -409,7 +415,7 @@
         # Docker Desktop serves the distributions its settings name, and a new one serves no other: it is turned on in its
         # settings, read once Docker Desktop stops. A Docker Desktop that was here is the person's: asked first
         if (-not $served -and -not (Integrated $distro)) {
-            $running = @(Silently { & $cli ps -q 2> $null }).Count
+            $running = Running $cli
             if (-not $fresh) {
                 Warned 'Docker' "Docker Desktop does not serve $distro$(if ($running) { ", and turning it on stops the $running containers that run now" })"
                 if (-not (Yes "Turn on $distro in Docker Desktop's WSL integration? Docker Desktop restarts")) {
@@ -428,7 +434,7 @@
         # It served the distribution and lost it (a link of its integration is left), which it does each time the distribution
         # restarts: a restart of Docker Desktop serves it again
         if (-not $served -and (Linux 'test -L /usr/bin/docker && echo yes')) {
-            $running = @(Silently { & $cli ps -q 2> $null }).Count
+            $running = Running $cli
             if ($running) {
                 Warned 'Docker' "Docker Desktop must restart to reach $distro, which stops the $running containers that run now"
                 if (-not (Yes 'Restart Docker Desktop now?')) {
