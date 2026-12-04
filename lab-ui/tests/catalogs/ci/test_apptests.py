@@ -18,7 +18,7 @@ from tests import Case
 from tests.fakedocker import FakeDocker, option
 from tests.catalogs.ci.test_build import Disk
 
-REPO = Path(__file__).resolve().parents[3]
+REPO = Path(__file__).resolve().parents[4]
 NODE = "node:24-alpine@sha256:" + "ab" * 32
 HARDENING = ("--pull never --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 "
              "--read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m").split()
