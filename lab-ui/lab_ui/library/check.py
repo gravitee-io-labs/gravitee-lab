@@ -75,6 +75,10 @@ RUN_BLOCK = re.compile(r"^(?:```|~~~)[ \t]*run\b", re.M)   # a guide's block tha
 # Where a depth mistake in an anchor shows: a unit's folder sits five folders under the project
 SEEDER_FROM_A_UNIT, PLUGINS_FROM_A_UNIT = "../../../../../seeder", "../../../../../plugins/{}"
 SEED_ENTRIES = understood.SEED_ENTRIES   # as many entries of a seed folder as the screen reads
+# How a unit writes an include list the Lab follows, told when it wrote one the Lab does not
+INCLUDE_RULE = ("an include is a list under include: of plain file names, one on each line (- ../../addons/other/compose.yml), "
+                "each the file of a unit of this catalog or of one it declares: no absolute path, address, ~ or variable, "
+                "no list in braces and no other file")
 
 
 class Unavailable(Exception):
@@ -789,9 +793,7 @@ def _screen_notes(text, file):
                "Compose reads that file into the environment, where the Lab cannot see it. Write the settings under "
                "environment: instead")
     if "include" in spelled and include in reasons:
-        yield ("an include is a list under include: of plain file names, one on each line (- ../../addons/other/compose.yml), "
-               "each the file of a unit of this catalog or of one it declares: no absolute path, address, ~ or variable, "
-               "no list in braces and no other file")
+        yield INCLUDE_RULE
     if "extends" in spelled:
         yield "extends of another file is refused: include the unit that has the service, or write the service out"
     yield ("the screen reads words, not YAML: include:, extends:, env_file: and label_file: are read as the keys they spell "
@@ -803,16 +805,13 @@ def _unsafe_notes(file, reach, shown):
     """What an author is told when a unit is refused for what its closure reaches (T19, T25): the file that the Lab does not
     follow, and why. A unit that is itself the file (its own include list is not one the Lab can follow) or whose own .env is
     no plain file is told so; an included unit that is blocked is told by T25."""
-    include = ("an include is a list under include: of plain file names, one on each line (- ../../addons/other/compose.yml), "
-               "each the file of a unit of this catalog or of one it declares: no absolute path, address, ~ or variable, "
-               "no list in braces and no other file")
     for found in (reach or {}).get("unsafe") or ():
         name = shown(found)
         mine = posixpath.dirname(found) == posixpath.dirname(file)
         if found == (reach or {}).get("bomb"):
             yield f"its includes reach more than {REACH_LIMIT} files in all, which is taken for a bomb: include fewer"
         elif found == file:
-            yield include
+            yield INCLUDE_RULE
         elif found.endswith("/.env"):
             yield ("its .env is a link or a pipe: make it a plain file" if mine else
                    f"includes a unit whose .env ({name}) is a link or a pipe: make it a plain file")
