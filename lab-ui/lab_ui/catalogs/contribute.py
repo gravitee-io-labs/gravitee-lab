@@ -1507,10 +1507,10 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         raise ValueError(problems[0])
     shared = [(kind, uid, slug), *[(k, one, s) for k, one, s, _ in along]]
     needed = _needed(project, [(k, one) for k, one, _ in shared])
+    files = dict(copy.files)   # every path is under its own item's folder: the union of what is shared
+    for _, _, _, other in along:
+        files.update(other.files)
     if address is not None:
-        files = dict(copy.files)
-        for _, _, _, other in along:
-            files.update(other.files)
         done = _publish(to, row["name"], name, kind, slug, address, branch, who, copy._replace(files=files),
                         also=[(k, s) for k, _, s, _ in along], needed=needed)
         _remember_renames(to, shared, renames)
@@ -1519,9 +1519,7 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         for k, one, s, other in along:
             _copy_into(to, row["name"], named(k, one), k, s, other)
         _copy_into(to, row["name"], name, kind, slug, copy)
-        for one in [copy, *(other for *_, other in along)]:
-            needed = files_lab(one.files, needed)   # the label is in the files copied, not in the person's: older Labs count it
-        warning = _raise_lab(to, needed)
+        warning = _raise_lab(to, files_lab(files, needed))   # the label is in the files copied, not in the person's: older Labs count it
     _remember_renames(to, shared, renames)
     return {"copied": row["name"], **({"warning": warning} if warning else {})}
 
