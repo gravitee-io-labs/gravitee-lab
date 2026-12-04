@@ -973,10 +973,7 @@ def requirement():
         if str(error) == compose.NO_DOCKER:
             return f"docker not found: install Docker with Compose 5.0 or later {README}"
         found = ""
-    version = tuple(int(number) for number in re.findall(r"\d+", found)[:2])
-    # An add-on or a playground changes core services from an included file: Compose merges them from 5.0 on, earlier
-    # versions refuse them ("conflicts with imported resource")
-    if len(version) < 2 or version < (5, 0):
+    if compose.too_old(found):
         return f"Docker Compose 5.0 or later is needed, found: {found or 'none'} {README}"
     return ""
 

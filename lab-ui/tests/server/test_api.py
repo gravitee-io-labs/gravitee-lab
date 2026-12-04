@@ -1664,6 +1664,7 @@ class CommandLine(LabUI):
         old = "Docker Compose 5.0 or later is needed, found: {} (see Prerequisites in docs/installation.md)"
         for answer, expected in [((0, "2.40.3\n", ""), old.format("2.40.3")),
                                  ((0, "v4.9.1\n", ""), old.format("4.9.1")),
+                                 ((0, "4.99.0\n", ""), old.format("4.99.0")),
                                  ((0, "dev\n", ""), old.format("dev")),
                                  ((0, "5.0.0-desktop.1\n", ""), ""), ((0, "v5.4.0\n", ""), ""),
                                  ((1, "", "docker: 'compose' is not a docker command"), old.format("none")),

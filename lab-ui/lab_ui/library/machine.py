@@ -1,6 +1,6 @@
 """What this machine needs to run the lab, each need with its state and the one fix that answers it: Docker with Compose 5.0
-or later, the memory Docker has, the free disk where Docker keeps its images, the ports the platform publishes, and Git for
-the catalogs. The page asks again every few seconds while it shows them, so that a line turns right by itself once it is
+or later, the memory Docker has, the free disk where Docker keeps its images, the ports the platform publishes, and Git 2.25
+or later for the catalogs. The page asks again every few seconds while it shows them, so that a line turns right by itself once it is
 fixed. A fix is a link to open, a command to copy, or, on a Mac and in WSL, Docker Desktop to start, which is run here.
 
     report()        {checks: [{id, state, title, detail, actions}], ready}
@@ -20,11 +20,11 @@ import time
 from pathlib import Path
 
 from .. import paths
+from ..catalogs import gitx
 from ..catalogs.registry import CatalogError
 from ..docker import compose
 from . import project
 
-COMPOSE_MIN = (5, 0)
 DISK_MIN_GB = 15.0
 DOCKER_DESKTOP_MAC = {"arm64": "https://desktop.docker.com/mac/main/arm64/Docker.dmg",
                       "x86_64": "https://desktop.docker.com/mac/main/amd64/Docker.dmg"}
@@ -210,15 +210,16 @@ def _docker():
             actions = []
         return _check("docker", "error", title, f"{name} is not running", actions), None
     try:
-        found = _version(compose.compose_version())
+        text = compose.compose_version()
     except compose.ComposeError:
-        found = None
+        text = ""
+    found = _version(text)
     engine = ("Docker Desktop" if "Docker Desktop" in (info["os"] or "") else "OrbStack" if info["os"] == "OrbStack"
               else "Docker Engine")
     if found is None and Path(BREW_COMPOSE).is_file():
         return _check("docker", "error", title, "Compose is installed, and Docker does not find it",
                       [_action("link-compose", "Copy the command", True, copy=LINK_COMPOSE)]), info
-    if found is None or found[:2] < COMPOSE_MIN:
+    if found is None or compose.too_old(text):
         app = docker_app()
         said = f"Compose {_dotted(found)} is too old" if found else "Compose is missing"
         actions = [_action("open-docker", f"Open {app[1]}", True)] if app else \
@@ -359,10 +360,11 @@ def _folder():
 
 def _git():
     title = "Git"
-    clt_stub = system() == "mac" and shutil.which("git") == "/usr/bin/git" and \
-        compose.run(["/usr/bin/xcode-select", "-p"], timeout=5)[0] != 0
-    found = None if clt_stub else compose.run(["git", "--version"], timeout=10)
-    version = _version(found[1]) if found and found[0] == 0 else None
+    version = gitx.version()   # None without git, or with only the macOS shim and no Command Line Tools (never run then)
+    if version and version < gitx.MINIMUM:
+        # No command to copy: the Git a distribution's own packages install is the one already there
+        return _check("git", "error", title,
+                      f"Git {_dotted(version)} is too old: the catalogs need Git {_dotted(gitx.MINIMUM)} or later")
     if version:
         return _check("git", "ok", title, f"Git {_dotted(version)}")
     if system() == "mac":

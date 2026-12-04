@@ -485,7 +485,7 @@ class ComposeTest(unittest.TestCase):
 
     def test_the_compose_ci_installs_is_the_oldest_the_lab_accepts(self):
         pinned = re.search(r"default:\s*v(\d+)\.(\d+)\.\d+", (ROOT / ".github/actions/compose/action.yml").read_text())
-        minimum = re.search(r"^COMPOSE_MIN = \((\d+), (\d+)\)", (ROOT / "lab-ui/lab_ui/library/machine.py").read_text(), re.M)
+        minimum = re.search(r"^COMPOSE_MIN = \((\d+), (\d+)\)", (ROOT / "lab-ui/lab_ui/docker/compose.py").read_text(), re.M)
         self.assertTrue(pinned and minimum)
         self.assertEqual(pinned.groups(), minimum.groups(), "the release CI installs is the Lab's minimum")
 

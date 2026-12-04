@@ -90,8 +90,8 @@ Gravitee Cloud needs little of the core.
 
 What this machine needs to run the lab, one line each: Docker with Compose 5.0 or later, the memory Docker has (8 GB), the free
 disk where Docker keeps its images (15 GB for the first start), the ports the platform publishes (one held by another program is
-named with its service), and Git for the catalogs. A lab folder in iCloud Drive, Google Drive, OneDrive, Dropbox or Box adds a line:
-the sync can lock the files the containers write, and the line gives the clone to run outside it. In WSL, so does a lab folder on a
+named with its service), and Git 2.25 or later for the catalogs. A lab folder in iCloud Drive, Google Drive, OneDrive, Dropbox or Box
+adds a line: the sync can lock the files the containers write, and the line gives the clone to run outside it. In WSL, so does a lab folder on a
 disk of Windows (`/mnt/c`), which the containers read slowly. Each line says its state and has the one fix that answers it: a download, a
 command to copy, or one the Lab UI runs: on a Mac, *Open Docker Desktop* and Apple's installer of Git; in WSL, *Start Docker Desktop*,
 *Reconnect* when Docker Desktop lost the distribution (it does each time the distribution restarts), and *Open Docker Desktop* to turn
