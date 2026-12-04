@@ -52,7 +52,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from ... import paths
-from .. import gitx, report, settings, tree as trees
+from .. import gitx, release as releases, report, settings, tree as trees
 from ..report import ERROR, Problem
 from ..rules import catalog_meta, commits, images as image_rules, say
 from . import (Unavailable, Usage, build, conclude, docker_ready, entry, json_line, load, parsed, parser, plan as planning, problem,
@@ -68,7 +68,6 @@ LIMIT = 1800         # seconds the plan waits for it
 RUNS = 30            # successful runs read, newest first
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
-VERSION = re.compile(r"(\d{1,6})\.(\d{1,6})\.(\d{1,6})")
 TAG = re.compile(r"refs/tags/(v[^\s]{1,100})")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
 LICENSE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]{0,63}")
@@ -338,7 +337,7 @@ def tag_gates(root: str, meta: dict, ref: Ref, sha: str) -> List[Problem]:
     """PB01, PB02 and PB05 for a tag: what needs no network."""
     problems: List[Problem] = []
     have = meta.get("version", "")
-    if have != ref.version or not VERSION.fullmatch(ref.version):
+    if have != ref.version or not releases.VERSION.fullmatch(ref.version):
         problems.append(problem("PB01", "catalog.yml", a=report.printable(have or "none"), b=report.printable(ref.version)))
     on_main = is_ancestor(root, sha, "origin/main")
     if on_main is not True:
@@ -606,7 +605,7 @@ def main(argv, out, err, **seams) -> int:
     if prefix and (not prefix.startswith(HOST + "/") or not REPOSITORY.fullmatch(prefix[len(HOST) + 1:])):
         problems.append(problem("PB05", "catalog.yml", x=report.printable(prefix), y=f"{HOST}/<owner>/<repository>"))
     if ref.kind == "tag":
-        if not VERSION.fullmatch(ref.version):
+        if not releases.VERSION.fullmatch(ref.version):
             raise Usage(f"{report.printable(ref.ref)} is not a version tag: vX.Y.Z")
     platforms, standard = platforms_of(tree)
     problems += standard

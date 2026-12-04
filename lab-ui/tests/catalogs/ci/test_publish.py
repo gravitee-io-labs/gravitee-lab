@@ -565,6 +565,13 @@ class Tag(Fixture):
                 self.assertEqual(self.tagged(ref=tag), 1)
                 self.assertIn("PB01", self.out.getvalue())
 
+    def test_pb01_a_version_the_release_would_refuse_is_refused_even_when_catalog_yml_says_it(self):
+        sha = self.commit({"catalog.yml": catalog_yml("01.4.0")}, "Release 01.4.0")
+        self.tag("v01.4.0")
+        self.github.passed(sha)
+        self.assertEqual(self.tagged(ref="refs/tags/v01.4.0", sha=sha), 1)
+        self.assertIn("PB01", self.out.getvalue())
+
     def test_pb02_the_commit_has_to_be_on_main(self):
         self.git(self.repo, "update-ref", "refs/remotes/origin/main", self.first)   # (the tag's commit is past main)
         self.github.passed(self.sha)
