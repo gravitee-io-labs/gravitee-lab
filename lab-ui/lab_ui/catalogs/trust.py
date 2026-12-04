@@ -960,7 +960,7 @@ def reads(texts, raw=None, merged=()):
     name that no text says is a read too. `merged` are the texts of the files that Compose merged into `raw` besides the
     unit's own (the units it includes): they say how a name is written and are not read for ${NAME}, which is those
     units' own, judged on their own and through the closure (T25)."""
-    from ..docker import compose
+    from ..docker import compose   # here and not above: importing it registers an exit hook, and this module is pure
     names = {key for text in texts for key, _, _ in compose.references(text)}
     written = None
     for service in _dict(_dict(raw).get("services")).values():

@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import quote
 
+from . import gitx
 from .standard import LEVEL
 
 ACTIONS_APP_ID = 15368            # the integration id of GitHub Actions: only a workflow can pass the required check
@@ -1440,14 +1441,12 @@ def render_applied(applied: List[Applied]) -> str:
 # ---------------------------------------------------------------- the command line
 
 def _default_git(args, cwd=None):
-    from . import gitx
     return gitx.run(args, cwd=cwd, timeout=20)
 
 
 def repo_of_address(text: str) -> str:
     """OWNER/REPO of an address of github.com (https, ssh or the scp form), else Unusable with one line. The address is
     never shown: it could hold a credential."""
-    from . import gitx
     try:
         address = gitx.parse_address(text)
     except gitx.CatalogError as error:
@@ -1515,7 +1514,7 @@ def main(argv: Optional[List[str]] = None, runner: Optional[Callable] = None, gi
         options = {"as": args.visibility, "effective_only": args.effective_only}
         runner = runner or Gh()
         if args.fleet is not None:
-            from . import fleet
+            from . import fleet   # here and not above: fleet imports this module
             rows = fleet.audit_fleet(args.fleet, runner, options)
             print(fleet.render_audit(rows), file=out)
             return fleet.exit_code(rows)
