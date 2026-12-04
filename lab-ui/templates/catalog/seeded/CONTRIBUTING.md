@@ -12,7 +12,7 @@ You do not need to ask first. Open a pull request.
 
 ## What review looks like
 
-A maintainer reads the change (Compose files, Dockerfiles, seeds, guides) before anything with a license or a registry login runs. A change to `.github/`, `catalog.yml` or `Makefile` is read by a maintainer only. Merges are squash merges.
+A maintainer reads the change (Compose files, Dockerfiles, seeds, guides) before anything with a license or a registry login runs. A change to `.github/`, `.catalog/`, `catalog.yml` or `Makefile` is read by a maintainer only. Merges are squash merges.
 
 ## Licensing and sign-off
 
