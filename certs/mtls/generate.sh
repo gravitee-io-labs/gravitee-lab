@@ -9,10 +9,15 @@ cd "$(dirname "$0")"
 DAYS=3650
 
 # The keystores' password is the setting MTLS_KEYSTORE_PASSWORD, which docker-compose.yml gives the gateway: from the
-# environment, else from the .env of the project, else the demo default
+# environment, else from the .env of the project as Compose reads it (single quotes as written, double quotes without
+# their escapes of \, " and $, else cut at a comment), else the demo default
 PASSWORD=${MTLS_KEYSTORE_PASSWORD:-}
 if [ -z "$PASSWORD" ] && [ -f ../../.env ]; then
-    PASSWORD=$(sed -n 's/^MTLS_KEYSTORE_PASSWORD=//p' ../../.env | tail -1 | sed -e "s/^[\"']//" -e "s/[\"']\$//")
+    PASSWORD=$(sed -n 's/^MTLS_KEYSTORE_PASSWORD=//p' ../../.env | tail -1 | sed -E \
+        -e "s/^[[:space:]]*'([^']*)'.*/\1/" -e 't' \
+        -e 's/^[[:space:]]*"(([^"\\]|\\.)*)".*/\1/' -e 't unescape' \
+        -e 's/[[:space:]]+#.*//' -e 's/^[[:space:]]+//' -e 's/[[:space:]]+$//' -e 'b' \
+        -e ':unescape' -e 's/\\(["\\$])/\1/g')
 fi
 PASSWORD=${PASSWORD:-gravitee}
 
