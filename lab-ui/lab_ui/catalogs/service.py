@@ -122,13 +122,13 @@ def _expired():
 def _keep(ticket, kind, **data):
     """Remembers what a check showed under its ticket. Another ticket of the same kind for the same catalog is dropped (its
     store goes, its staged tree is the one this ticket stands on), and so are the oldest past MAX_TICKETS and those that
-    expired, with what they held."""
+    expired, with what they held. The same catalog's are taken first, even expired: their staged tree is this one's now."""
     gone, replaced = [], []
     with _lock:
-        gone += _expired()
         for other, old in list(TICKETS.items()):
             if old["kind"] == kind and old.get("ns") == data.get("ns"):
                 replaced.append(TICKETS.pop(other))
+        gone += _expired()
         TICKETS[ticket] = {"kind": kind, "made": _now(), **data}
         while len(TICKETS) > MAX_TICKETS:
             gone.append(TICKETS.pop(min(TICKETS, key=lambda name: TICKETS[name]["made"])))
