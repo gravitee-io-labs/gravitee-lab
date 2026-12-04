@@ -834,14 +834,14 @@ def _fold(parts: List[Tuple[int, str]]) -> List[Tuple[int, str]]:
     """The rows of a folded block (`>`) as YAML folds them: two text rows next to each other at the block's indentation are one
     line. An empty row or a more indented one keeps the line break."""
     indent = next((len(text) - len(text.lstrip(" ")) for _, text in parts if text.strip()), 0)
-    out: List[Tuple[int, str, bool]] = []
+    out: List[Tuple[int, List[str], bool]] = []     # each line's rows, joined once: a block of one long line stays linear
     for number, text in parts:
         flat = bool(text.strip()) and text[indent:indent + 1] not in (" ", "\t")
         if flat and out and out[-1][2]:
-            out[-1] = (out[-1][0], out[-1][1].rstrip() + " " + text.strip(), True)
+            out[-1][1].append(text.strip())
         else:
-            out.append((number, text, flat))
-    return [(number, text) for number, text, _ in out]
+            out.append((number, [text.rstrip() if flat else text], flat))
+    return [(number, " ".join(rows)) for number, rows, _ in out]
 
 
 def _logical_lines(node: _Node) -> List[Tuple[int, str]]:

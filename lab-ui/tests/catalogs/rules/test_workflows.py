@@ -978,6 +978,7 @@ HOSTILE = {
     "wrappers after a download": step_line("run: curl x | " + "sudo -u " * (MB // 8) + "bash"),
     "options after a download": step_line("run: curl x | sudo " + "-x " * (MB // 3)),
     "groups after a download": step_line("run: |") + "          curl x; } | cat\n" * 18000,
+    "a folded block of one line": step_line("run: >") + ("          echo " + "x" * 40 + "\n") * 18000,
     "paths of commands": step_line("run: " + "/a" * (MB // 2)),
     "paths and downloads": step_line("run: " + "/usr/bin/curl " * (MB // 14)),
     "substitutions of paths": step_line("run: " + "$(/usr/bin/curl x) " * (MB // 19)),
