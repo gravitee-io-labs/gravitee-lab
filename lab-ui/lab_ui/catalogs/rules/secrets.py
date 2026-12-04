@@ -369,14 +369,12 @@ def scan_text(path: str, text: str) -> List[Problem]:
         add("SE07", offset)
     if _wants_env(path) or _compose_like(path, text):
         if basename(path) in _SECRET_FILES:
-            for number, line in enumerate(text.split("\n"), 1):
-                name = env_literal(line) if line.strip() and not line.lstrip().startswith("#") else None
-                if name and count.get("SE04", 0) < PER_FILE:
-                    count["SE04"] = count.get("SE04", 0) + 1
-                    found.append(problem(RULES, "SE04", path, number, name=name))
+            rows = [(number, env_literal(line)) for number, line in enumerate(text.split("\n"), 1)
+                    if line.strip() and not line.lstrip().startswith("#")]
+            rows = [(number, name) for number, name in rows if name]
         else:
-            for number, name in compose_literals(text)[:PER_FILE]:
-                found.append(problem(RULES, "SE04", path, number, name=name))
+            rows = compose_literals(text)
+        found += [problem(RULES, "SE04", path, number, name=name) for number, name in rows[:PER_FILE]]
     return found
 
 
@@ -387,29 +385,22 @@ def scan_added(added: Iterable, tree) -> List[Problem]:
     found: List[Problem] = []
     count: Dict[Tuple[str, str], int] = {}
     reported: Set[Tuple[str, str, int, str]] = set()
-    current: Dict[str, Set[str]] = {}
-    composes: Dict[str, bool] = {}
+    current: Dict[str, Tuple[Set[str], bool]] = {}
 
-    def lines_of(path: str) -> Set[str]:
+    def now(path: str) -> Tuple[Set[str], bool]:
         """The lines of the file as it is now, with no carriage return and no NUL, and whether it is a Compose file."""
         if path not in current:
             data = tree.read(path, read_limit(path))
             if len(current) >= 64:
                 current.clear()
-                composes.clear()
             text = text_of(data) if data is not None else ""
-            current[path] = {each.rstrip("\r") for each in text.split("\n")}
-            composes[path] = _compose_like(path, text)
+            current[path] = ({each.rstrip("\r") for each in text.split("\n")}, _compose_like(path, text))
         return current[path]
-
-    def compose_now(path: str) -> bool:
-        lines_of(path)
-        return composes[path]
 
     def still_there(path: str, text: str) -> bool:
         """Whether the scan of the tree sees this very line: a whole line of the file as it is now. A line that only contains
         the old one (a character added to a key that was public) is another line, and the old one is still public."""
-        return text.rstrip("\r") in lines_of(path)
+        return text.rstrip("\r") in now(path)[0]
 
     for line in added:
         text = line.text[:read_limit(line.path)].replace("\0", "")
@@ -419,7 +410,7 @@ def scan_added(added: Iterable, tree) -> List[Problem]:
         if allow_markers(text):
             hits.append(("SE07", "", ""))
         name = env_literal(text)
-        if name and (_wants_env(line.path) or (line.path.lower().endswith((".yml", ".yaml")) and compose_now(line.path))):
+        if name and (_wants_env(line.path) or (line.path.lower().endswith((".yml", ".yaml")) and now(line.path)[1])):
             hits.append(("SE04", "", name))
         if not hits or still_there(line.path, text):
             continue
