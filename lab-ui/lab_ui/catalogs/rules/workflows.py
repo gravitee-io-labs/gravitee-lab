@@ -34,8 +34,7 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from ..report import ERROR, Problem
 from ..tree import REGULAR
-from . import TEXT_LIMIT, say, table
-from .secrets import flow_items
+from . import TEXT_LIMIT, flow_items, say, table
 
 MAX_LINES = 20000       # a workflow longer than this is not read: WF21
 MAX_DEPTH = 40          # levels of nesting

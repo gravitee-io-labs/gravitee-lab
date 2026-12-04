@@ -13,6 +13,8 @@ This file holds what the families share:
   Lab's seeder), read once.
 - `outline(text)`: the block-style YAML of a Compose file as a tree of keys and values, with no YAML library and no
   recursion, for the rules that must know where in a file a key is (SE04, IM).
+- `flow_items(body)` and `flow_key(item)`: the items of a flow collection, and the key and value of an item of a flow
+  mapping (SE04, ST, WF).
 - The places of a catalog: its units, its Compose files and its seeds."""
 
 import bisect
@@ -261,6 +263,50 @@ def scalar(value: str) -> str:
         inner = value[1:-1]
         return inner.replace("''", "'") if value[0] == "'" else inner.replace('\\"', '"')
     return value
+
+
+def flow_items(body: str) -> List[str]:
+    """The items of the body of a flow collection (the text between its brackets): the text between its commas that are outside
+    quotes and brackets."""
+    items, depth, quote, start, at = [], 0, None, 0, 0
+    while at < len(body):
+        char = body[at]
+        if quote:
+            if char == "\\" and quote == '"':
+                at += 1
+            elif char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+        elif char == "," and depth <= 0:
+            items.append(body[start:at])
+            start = at + 1
+        at += 1
+    items.append(body[start:])
+    return items
+
+
+def flow_key(item: str) -> Tuple[str, str]:
+    """(key, value) of the `key: value` item of a flow mapping, or ("", "") for an item with no colon."""
+    if item[:1] in "\"'":
+        end = item.find(item[0], 1)
+        rest = item[end + 1:].lstrip() if end != -1 else ""
+        return (item[1:end], rest[1:].strip()) if rest.startswith(":") else ("", "")
+    depth, at = 0, 0
+    while at < len(item):
+        char = item[at]
+        if char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+        elif char == ":" and depth <= 0 and (at + 1 == len(item) or item[at + 1] in " \t"):
+            return item[:at].strip(), item[at + 1:].strip()
+        at += 1
+    return "", ""
 
 
 def _split(content: str) -> Optional[Tuple[str, str]]:

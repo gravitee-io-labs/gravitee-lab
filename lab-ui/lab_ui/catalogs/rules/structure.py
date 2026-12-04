@@ -22,9 +22,8 @@ from ... import paths
 from .. import store
 from ..report import ERROR, WARNING, Problem
 from ..tree import REGULAR
-from .secrets import flow_items, flow_key
-from . import TEXT_LIMIT, Context, basename, garbled, is_binary, is_seed, line_of, newlines, outline, problem, read_limit, \
-    scalar, table, text_of, unit_of
+from . import TEXT_LIMIT, Context, basename, flow_items, flow_key, garbled, is_binary, is_seed, line_of, newlines, outline, \
+    problem, read_limit, scalar, table, text_of, unit_of
 
 RULES = table([
     ("ST01", ERROR, "Symbolic link (git mode 120000)",
