@@ -205,7 +205,7 @@ def check_text(path: str, text: str) -> List[Problem]:
     parsed, directives = instructions(text)
     if "syntax" in directives and not _FRONTEND.fullmatch(directives["syntax"][1]):
         add("DF01", directives["syntax"][0])
-    known: Dict[str, int] = {}      # the stages so far, by name (lower case) and by number: the position of each
+    stages: Dict[str, int] = {}     # the stages so far, by name (lower case) and by number: the position of each
     users: List[str] = []           # the USER each stage ends with, "" while it has none
     args: Dict[str, str] = {}       # the ARG of the file before its first FROM: the base images are written with them
     variables: Dict[str, str] = {}  # every ARG and ENV with a value, as far as the instruction that reads it: an ADD source
@@ -225,7 +225,7 @@ def check_text(path: str, text: str) -> List[Problem]:
                 continue
             image = words[0]
             name = words[2].lower() if len(words) >= 3 and words[1].lower() == "as" else ""
-            parent = known.get(image.lower())
+            parent = stages.get(image.lower())
             resolved = _resolve(image, args) if "$" in image else image
             if parent is None and resolved not in (None, "scratch"):
                 tag, digest = _parts(resolved)
@@ -235,8 +235,8 @@ def check_text(path: str, text: str) -> List[Problem]:
                     add("DF22", line, image=resolved)
             users.append(users[parent] if parent is not None else "")
             if name:
-                known[name] = len(users) - 1
-            known[str(len(users) - 1)] = len(users) - 1
+                stages[name] = len(users) - 1
+            stages[str(len(users) - 1)] = len(users) - 1
             last = line
         elif keyword == "ADD":
             given, tail = flags(rest)
@@ -261,7 +261,7 @@ def check_text(path: str, text: str) -> List[Problem]:
                     add("DF05", line, name=name)
         elif keyword == "COPY":
             for name, value in flags(rest)[0]:
-                if name == "from" and value and value.lower() not in known:
+                if name == "from" and value and value.lower() not in stages:
                     add("DF24", line, image=value)
         elif keyword == "USER" and users:
             users[-1] = _user(rest)
