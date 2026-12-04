@@ -3355,6 +3355,9 @@ class Reading(Case):
             self.assertEqual(project._seed_scan("many")[1], ["Reads files outside its folder"])
         with mock.patch.object(project, "SEED_BYTES", 2):
             self.assertEqual(project._seed_scan("many")[1], ["Reads files outside its folder"])
+        with mock.patch.object(project, "SEED_BYTES", 4):   # bytes, not characters
+            self.write("wide/a.yaml", "ééé")
+            self.assertEqual(project._seed_scan("wide")[1], ["Reads files outside its folder"])
         with mock.patch.object(project, "SEED_DEPTH", 1):
             self.write("deep/a/b/c.yaml", "x")
             self.assertEqual(project._seed_scan("deep")[1], ["Reads files outside its folder"])

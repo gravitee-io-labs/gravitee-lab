@@ -379,7 +379,7 @@ def _seed_scan(folder):
         if not plain:
             continue
         text, why = _read(path, strict=False)
-        size += len(text or "")
+        size += len(text.encode()) if text else 0
         if why == "large" or size > SEED_BYTES:
             return texts, [trust.line("T19", 1)]
         if text is not None:
