@@ -462,8 +462,8 @@ def wanted(entry: dict, given: dict) -> bool:
     """Whether a file of the manifest belongs to a catalog with these parameters."""
     if entry["when"] == "images":
         return bool(given["images"])
-    if entry["when"] == "module:e2e":
-        return "e2e" in given["with"]
+    if entry["when"].startswith("module:"):
+        return entry["when"][len("module:"):] in given["with"]
     return True
 
 
@@ -536,6 +536,23 @@ def _issue(code: str, path: str, line: int = 0, **fields) -> Problem:
     return Problem(code, rule.severity, path, line, say(rule.message, path=path, **fields))
 
 
+def _managed(tree, images: bool, modules: Iterable[str]) -> Iterable[Tuple[dict, str, Optional[str]]]:
+    """(entry, state, text) of each managed file of the repository in `tree`, the state one of `missing`, `odd`, `owned` (no
+    marker), `current` or `differs` (as `comparable` makes them). A missing file of the registry when the catalog names none
+    (`images`), or of a module that is not in `modules`, is left out."""
+    for entry in entries():
+        if entry["class"] != "managed":
+            continue
+        when, (kind, text) = entry["when"], _file(tree, entry["path"])
+        if kind == "missing" and (when == "images" and not images
+                                  or when.startswith("module:") and when[len("module:"):] not in modules):
+            continue
+        if kind == "file":
+            kind = "owned" if marker_level(text, entry["path"]) is None \
+                else "current" if comparable(text) == comparable(_source("managed", entry["path"])) else "differs"
+        yield entry, kind, text
+
+
 def drift(tree) -> List[Problem]:
     """SD01 to SD05 and SD08 to SD10 of the repository in `tree`, against the Lab's render: the files are compared
     as `comparable` makes them, so a Dependabot bump of a pin and the number of the marker are no difference. Pure: it reads the tree
@@ -550,29 +567,15 @@ def drift(tree) -> List[Problem]:
         found.append(_issue("SD05", STANDARD, n=have, m=LEVEL))
         return found + _owned_checks(tree)
     asked = have if have is not None else LEVEL
-    for entry in entries():
-        if entry["class"] != "managed":
-            continue
+    for entry, kind, _ in _managed(tree, _images_set(tree), ()):
         path = entry["path"]
-        kind, text = _file(tree, path)
-        if entry["when"] == "images" and not _images_set(tree) and kind == "missing":
-            continue
-        if entry["when"] == "module:e2e" and kind == "missing":
-            continue
         if kind == "missing":
             found.append(_issue("SD03", path, have=asked, now=LEVEL) if asked < entry["since"] else _issue("SD01", path))
-            continue
-        if kind == "odd":
+        elif kind == "odd" or (kind == "differs" and asked >= LEVEL):
             found.append(_issue("SD02", path))
-            continue
-        if marker_level(text, path) is None:
+        elif kind == "owned":
             found.append(_issue("SD08", path))
-            continue
-        if comparable(text) == comparable(_source("managed", path)):
-            continue
-        if asked >= LEVEL:
-            found.append(_issue("SD02", path))
-        else:
+        elif kind == "differs":
             found.append(_issue("SD03", path, have=asked, now=LEVEL))
     return found + _owned_checks(tree)
 
@@ -820,24 +823,17 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
     extra = tuple(dict.fromkeys((*extra, *(entry["when"][len("module:"):] for entry in data["files"]
                                            if entry["when"].startswith("module:") and _file(tree, entry["path"])[0] != "missing"))))
     files: List[dict] = []
-    for entry in data["files"]:
-        if entry["class"] != "managed":
-            continue
+    for entry, kind, text in _managed(tree, images, extra):
         path = entry["path"]
-        kind, text = _file(tree, path)
-        if entry["when"] == "images" and not images and kind == "missing":
-            continue
-        if entry["when"] == "module:e2e" and kind == "missing" and "e2e" not in extra:
-            continue
         want = _source("managed", path)
         if kind == "missing":
             files.append(_entry(path, ADD, "managed", "missing", want.encode("utf-8")))
         elif kind == "odd":
             files.append(_entry(path, UPDATE, "managed", "it is not a file", want.encode("utf-8")))
-        elif marker_level(text, path) is None:
+        elif kind == "owned":
             plan["owned"].append(path)
             files.append(_entry(path, OWNED, "managed", "the catalog removed the marker"))
-        elif comparable(text) == comparable(want):
+        elif kind == "current":
             files.append(_entry(path, CURRENT, "managed"))
         else:
             files.append(_entry(path, UPDATE, "managed", "behind" if (state.level or LEVEL) < LEVEL else "differs",
