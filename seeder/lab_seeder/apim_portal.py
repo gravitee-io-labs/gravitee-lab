@@ -65,7 +65,8 @@ from pathlib import Path
 import yaml
 
 from . import common
-from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, claimed, contains, created, excerpt, files, items, load, log, making, owned,
+from .apim import every
+from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, claimed, contains, created, excerpt, files, load, log, making, owned,
                      parallel, record, recorded, seed_file, setting, text, unmade, wait_until)
 
 SECTION = "apim-portal"
@@ -604,13 +605,7 @@ class Portals:
 
     def apis(self, env):
         """The APIs of the environment by crossId."""
-        out, page = {}, 1
-        while True:
-            body = self.ask(f"APIs of {env}", self.console, "GET", f"{self.v2(env)}/apis", params={"page": page, "perPage": 100}).json()
-            out.update({api["crossId"]: api for api in items(body) if api.get("crossId")})
-            if page >= body.get("pagination", {}).get("pageCount", 1):
-                return out
-            page += 1
+        return {api["crossId"]: api for api in every(self.console, f"{self.v2(env)}/apis", what=f"APIs of {env}") if api.get("crossId")}
 
     def navigation(self, env):
         listed = self.ask(f"Navigation of {env}", self.console, "GET", f"{self.v2(env)}/portal-navigation-items",

@@ -128,6 +128,17 @@ def users_named(api, source_id, path="/users"):
         page += 1
 
 
+def every(api, path, what=None):
+    """Every row of a v2 list of the management API, asked page by page."""
+    out, page = [], 1
+    while True:
+        body = api.get(path, params={"page": page, "perPage": 100}, what=what).json()
+        out += body.get("data", [])
+        if page >= body.get("pagination", {}).get("pageCount", 1):
+            return out
+        page += 1
+
+
 def user_of(value):
     """(name, source) of the user a seed file names, `{user: NAME}`, with its `source` where two have that name; None when
     the value names no user. user_id takes what it gives."""
@@ -609,13 +620,8 @@ class ApiManagement:
         (UpdateSharedPolicyGroup has neither)."""
         if not specs:
             return
-        path, live, page = f"{self.v2}/{POLICY_GROUPS}", {}, 1
-        while True:
-            body = self.api.get(path, params={"page": page, "perPage": 100}).json()
-            live.update((row["crossId"], row) for row in body.get("data", []))
-            if page >= body.get("pagination", {}).get("pageCount", 1):
-                break
-            page += 1
+        path = f"{self.v2}/{POLICY_GROUPS}"
+        live = {row["crossId"]: row for row in every(self.api, path)}
         for spec in specs:
             state = live.get(spec["crossId"])
             if not state:
@@ -651,13 +657,7 @@ class ApiManagement:
     # --- APIs -----------------------------------------------------------------------------
 
     def all_apis(self):
-        out, page = [], 1
-        while True:
-            body = self.api.get(f"{self.v2}/apis", params={"page": page, "perPage": 100}).json()
-            out += body.get("data", [])
-            if page >= body.get("pagination", {}).get("pageCount", 1):
-                return out
-            page += 1
+        return every(self.api, f"{self.v2}/apis")
 
     @staticmethod
     def first_path(api):
