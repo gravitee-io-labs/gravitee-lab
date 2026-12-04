@@ -341,7 +341,7 @@ def _change(args, action, verb):
     if action == "update" and plan.get("rewritten"):
         # The protection of a history that changed is not lifted by the word that applies any plan: a script that passes --yes
         # has not read this warning
-        if not getattr(args, "confirm_history", False):
+        if not args.confirm_history:
             complain(f"{args.id} was rewritten or moved: run it again with --yes --confirm-history if you expected that.")
             return 1
         extra = {"confirm_history": True}
@@ -388,7 +388,7 @@ def _progress(firstrun, ns, stop):
     """Says where a download is while `firstrun.provision` runs: a line, in words, when its phase changes."""
     last = None
     while not stop.wait(POLL):
-        found = (getattr(firstrun, "PROGRESS", None) or {}).get(ns)
+        found = firstrun.PROGRESS.get(ns)
         words = PHASE_WORDS.get(found.get("phase")) if isinstance(found, dict) else None
         if words and words != last:
             say(f"  {words}")
@@ -413,10 +413,10 @@ def provision(args):
         watcher.start()
         try:
             row = firstrun.provision(ns)
-            problem = (row or {}).get("error") if isinstance(row, dict) else None
+            problem = row.get("error")
             if problem:
                 raise CatalogError(str(problem), str((row.get("state") or {}).get("reason") or problem), 400)
-            say(f"Installed {(row or {}).get('name') or ns}")
+            say(f"Installed {row.get('name') or ns}")
         except CatalogError as error:   # the first start's line for Docker says it downloads later: nothing here does
             complain(f"{ns}: {NO_DOCKER if error.code == 'docker_missing' else error.message}")
             failed += 1
@@ -889,8 +889,7 @@ def _folder_index(path):
         for one in problems:
             complain(f"catalog.yml: {one.message}")
         if not problems:
-            complain("catalog.py: no index was made: " + re.sub(r"^the items: |, so the units were not read$", "", notes[-1]
-                                                                   if notes else "catalog.yml cannot be used"))
+            complain("catalog.py: no index was made: " + re.sub(r"^the items: |, so the units were not read$", "", notes[-1]))
         return None
     needs = _needs(ns, summary)
     with check.temporary_link(path, ns, needs), check.scrubbed():
