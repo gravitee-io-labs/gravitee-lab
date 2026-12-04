@@ -116,6 +116,12 @@ class Order(Fixture):
         self.assertRegex(self.out.getvalue(), r"- manifests\s+not asked: no unit changed")
         self.assertTrue(self.out.getvalue().endswith("All good\n"))   # (nothing was skipped: there was nothing to do)
 
+    def test_an_app_when_nothing_changed_in_a_unit_is_a_usage_error(self):
+        self.change({"docs/guide.md": "# Changed\n"})
+        self.assertEqual(self.run_ci("--app", "web"), 2)
+        self.assertEqual(self.recorder.names, [])
+        self.assertIn("no app named web in the units that changed", self.err.getvalue())
+
     def test_a_readme_alone_checks_the_images_and_builds_nothing_and_is_all_good(self):
         self.change({"addons/plain/README.md": "# Plain\n"})
         self.assertEqual(self.run_ci(), 0)

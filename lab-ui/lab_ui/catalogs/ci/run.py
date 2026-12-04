@@ -110,9 +110,9 @@ def main(argv, out, err, **seams) -> int:
         wanted = [unit.key for unit in loading.units]
         if args.app:
             wanted = units_with_app(loading.units, root, args.app, seams.get("lab"))
-            if not wanted:
-                raise Usage(f"no app named {report.printable(args.app)[:60]} in the units that changed (use --all for every unit)")
-    else:
+    if args.app and not wanted:
+        raise Usage(f"no app named {report.printable(args.app)[:60]} in the units that changed (use --all for every unit)")
+    if not plan.units:
         print("Nothing changed in a unit: there is nothing to check, build or start; the commits are still scanned.", file=out)
     units_json = json.dumps(wanted)
     stages = seams.pop("stages", None)
