@@ -1,7 +1,8 @@
 """What this machine needs to run the lab, each need with its state and the one fix that answers it: Docker with Compose 5.0
 or later, the memory Docker has, the free disk where Docker keeps its images, the ports the platform publishes, and Git 2.25
-or later for the catalogs. The page asks again every few seconds while it shows them, so that a line turns right by itself once it is
-fixed. A fix is a link to open, a command to copy, or, on a Mac and in WSL, Docker Desktop to start, which is run here.
+or later for the catalogs. The page asks again every few seconds while it shows them, so that a line turns right by itself
+once it is fixed. A fix is a link to open, a command to copy, or, on a Mac and in WSL, Docker Desktop to start, which is run
+here.
 
     report()        {checks: [{id, state, title, detail, actions}], ready}
     act(id)         runs a fix that runs here; CatalogError `machine_action` (400) for any other

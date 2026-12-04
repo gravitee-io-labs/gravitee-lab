@@ -1,7 +1,8 @@
 """library/machine.py: what this machine needs to run the lab, each need with its state and its fix, from what the commands
 answer (stood in for here): Docker not there, there and stopped, with a Compose older than 5.0, short of memory; the ports of
-the platform held by another program; Git missing or older than the catalogs accept; in WSL, Docker Desktop for Windows stopped, lost or never told to serve the
-distribution, and a lab on a disk of Windows. A fix runs here on a Mac and in WSL; a link or a command to copy otherwise."""
+the platform held by another program; Git missing or older than the catalogs accept; in WSL, Docker Desktop for Windows
+stopped, lost or never told to serve the distribution, and a lab on a disk of Windows. A fix runs here on a Mac and in WSL; a
+link or a command to copy otherwise."""
 
 import json
 import socket
