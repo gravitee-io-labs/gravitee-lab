@@ -1393,6 +1393,9 @@ def docker_memory():
 
 
 NO_DOCKER = "docker not found"   # what compose_version() raises when there is no `docker` to run
+# An add-on or a playground changes core services from an included file: Compose merges them from 5.0 on, earlier versions
+# refuse them ("conflicts with imported resource")
+COMPOSE_MIN = (5, 0)
 
 
 def compose_version():
@@ -1406,3 +1409,9 @@ def compose_version():
             raise ComposeError(_last_line(err))
         return out.strip().lstrip("v")
     return CACHE.get("docker:compose", DOCKER_TTL, ask)
+
+
+def too_old(text):
+    """Whether a version of Compose as `docker compose version --short` prints it ("5.6.1", "v2.40.3", "") is older than
+    COMPOSE_MIN, or no version at all."""
+    return tuple(int(number) for number in re.findall(r"\d+", text or "")[:2]) < COMPOSE_MIN

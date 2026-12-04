@@ -1251,8 +1251,7 @@ def compose_missing():
     if compose.plugin() is None:
         return NO_COMPOSE
     code, out, _ = compose.run([*compose.COMPOSE, "version", "--short"], timeout=20, environ=compose.scrubbed_environment())
-    found = re.match(r"v?(\d+)\.", out.strip()) if code == 0 else None
-    return None if found and int(found.group(1)) >= 5 else NO_COMPOSE
+    return NO_COMPOSE if code != 0 or compose.too_old(out.strip()) else None
 
 
 @contextlib.contextmanager

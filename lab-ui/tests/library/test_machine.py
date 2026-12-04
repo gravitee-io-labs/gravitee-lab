@@ -1,7 +1,8 @@
 """library/machine.py: what this machine needs to run the lab, each need with its state and its fix, from what the commands
 answer (stood in for here): Docker not there, there and stopped, with a Compose older than 5.0, short of memory; the ports of
-the platform held by another program; Git missing; in WSL, Docker Desktop for Windows stopped, lost or never told to serve the
-distribution, and a lab on a disk of Windows. A fix runs here on a Mac and in WSL; a link or a command to copy otherwise."""
+the platform held by another program; Git missing or older than the catalogs accept; in WSL, Docker Desktop for Windows
+stopped, lost or never told to serve the distribution, and a lab on a disk of Windows. A fix runs here on a Mac and in WSL; a
+link or a command to copy otherwise."""
 
 import json
 import socket
@@ -19,8 +20,6 @@ HEALTHY = {
                                         "DockerRootDir": "/var/lib/docker"}), ""),
     ("docker", "compose"): (0, "5.6.0\n", ""),
     ("docker", "ps"): (0, "127.0.0.1:9200->9200/tcp\n", ""),
-    ("git", "--version"): (0, "git version 2.43.2", ""),
-    ("/usr/bin/xcode-select", "-p"): (0, "/Library/Developer/CommandLineTools", ""),
     ("pgrep", "-f"): (1, "", ""),   # the app that runs Docker is not open
 }
 DESKTOP = "/mnt/c/Program Files/Docker/Docker/resources/bin/docker.exe"   # Docker Desktop's command for Windows, seen from WSL
@@ -57,6 +56,7 @@ class Machine(Case):
         self.patch(machine.paths, "ROOT", Path("/Users/me/gravitee-lab"))   # where the tests run is no sync client's
         self.patch(machine, "_taken", return_value=False)
         self.patch(machine.shutil, "which", side_effect=lambda name: f"/opt/homebrew/bin/{name}")
+        self.git = self.patch(machine.gitx, "version", return_value=(2, 43, 2))
         machine._asked.clear()
         machine._last.update(at=0.0, report=None)
         machine.compose.CACHE.drop("docker:")
@@ -72,6 +72,7 @@ class Machine(Case):
         self.assertEqual(found["checks"][0]["detail"], "Docker Desktop 29.8.2, Compose 5.6.0")
         self.assertEqual(found["checks"][1]["detail"], "8 GB", "8 GB set in Docker Desktop reads 7.75 GiB")
         self.assertEqual(found["checks"][3]["detail"], "No other program uses the 2 ports of the platform")
+        self.assertEqual(found["checks"][4]["detail"], "Git 2.43.2")
         self.assertTrue(found["ready"])
 
     def test_docker_not_installed_offers_its_download_and_a_mac_without_its_app_too(self):
@@ -310,12 +311,20 @@ class Machine(Case):
                 self.assertIsNone(machine.held({8082: "Gateway"}))
 
     def test_git_missing_on_a_mac_opens_apples_installer(self):
-        self.answers[("git", "--version")] = (127, "", "not found")
+        self.git.return_value = None   # no git, or only the shim of macOS without the Command Line Tools
         git = self.check("git")
         self.assertEqual((git["state"], git["actions"][0]["id"]), ("error", "install-clt"))
         machine.act("install-clt")
         self.assertIn(["/usr/bin/xcode-select", "--install"], self.ran)
         self.assertEqual(self.check("git")["state"], "working")
+
+    def test_a_git_older_than_the_catalogs_accept_is_an_error_with_nothing_to_copy(self):
+        # Debian 10's own Git: the catalogs refuse it (gitx.require), so the Setup does not call it ready
+        self.git.return_value = (2, 20, 1)
+        git = self.check("git")
+        self.assertEqual((git["state"], git["detail"], git["actions"]),
+                         ("error", "Git 2.20.1 is too old: the catalogs need Git 2.25 or later", []))
+        self.assertFalse(machine.report(fresh=True)["ready"])
 
     def test_a_fix_that_does_not_run_here_is_refused(self):
         with self.assertRaises(CatalogError) as refused:
