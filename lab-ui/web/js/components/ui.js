@@ -743,6 +743,7 @@ document.addEventListener("focusin", (e) => { const el = tipped(e); if (el) show
 document.addEventListener("mouseout", (e) => { const el = e.target.closest?.("[data-tip]"); if (el && !el.contains(e.relatedTarget)) hideFloat(); });
 document.addEventListener("focusout", (e) => { if (e.target.closest?.("[data-tip]")) hideFloat(); });
 const closeTips = (except) => { for (const tip of $$(".tip.open")) if (tip !== except) tip.classList.remove("open"); };
+const closeBubbles = () => { closeTips(); hideFloat(); };   // every bubble: the tips opened and the shared one
 for (const type of ["mouseover", "focusin"]) {
   document.addEventListener(type, (e) => { const tip = e.target.closest?.(".tip"); if (tip) placeTip(tip); });
 }
@@ -777,8 +778,7 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       e.stopPropagation();
     }
-    closeTips();
-    hideFloat();
+    closeBubbles();
     for (const tip of $$(".tip")) if (tip.matches(":hover") || tip.matches(":focus-within")) tip.classList.add("dismissed");
   } else if (e.target.closest?.(".tip") && (e.key === "Enter" || e.key === " ")) e.stopPropagation();   // the click it makes is the tip's
 }, true);
@@ -791,18 +791,11 @@ document.addEventListener("cancel", (e) => {
 // that changes size (a phone turned): the bubble would be left where the button was.
 window.addEventListener("scroll", (e) => {
   if (e.target.closest?.(".tip-card")) return;
-  closeTips();
-  hideFloat();
+  closeBubbles();
 }, true);
-window.addEventListener("resize", () => {
-  closeTips();
-  hideFloat();
-});
+window.addEventListener("resize", closeBubbles);
 // A page that is left closes what it had open, as a menu does
-router.onLeave(() => {
-  closeTips();
-  hideFloat();
-});
+router.onLeave(closeBubbles);
 
 // What the server says of a row (an item, a group, a container), in its tone, its tooltip the reason when it has one
 // ("Failed": the job's last line). One that names an item links to it ("via Kazoo Desk"); one that settings answer
