@@ -98,6 +98,9 @@ def _get(url):
             status, headers = response.status, response.msg
         except http.client.HTTPException as error:   # what is not HTTP at all: not a UI that answers
             raise OSError(str(error)) from error
+        # A host name that is none, as in "a..b". Not every ValueError: an untrusted certificate is one, and look() reads it
+        except UnicodeError as error:
+            raise OSError(NOWHERE) from error
         finally:
             connection.close()
         if status in MOVED and headers.get("Location"):

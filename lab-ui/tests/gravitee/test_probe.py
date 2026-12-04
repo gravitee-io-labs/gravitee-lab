@@ -223,8 +223,9 @@ class Probe(Case):
 
     def test_a_redirect_to_an_address_that_is_not_one_does_not_answer(self):
         self.patch(Ui, "ANSWERS", {**Ui.ANSWERS, "/port": (302, {"Location": "http://127.0.0.1:99999/"}),
-                                   "/bracket": (302, {"Location": "http://[::1/"})})
-        for path in ("/port", "/bracket", "/away"):
+                                   "/bracket": (302, {"Location": "http://[::1/"}),
+                                   "/dots": (302, {"Location": "http://a..b/"})})
+        for path in ("/port", "/bracket", "/dots", "/away"):
             self.assertEqual(self.look(path), {"answers": False, "frameable": False,
                                                "reason": "Sends the page to what is no web address"}, path)
 
