@@ -582,10 +582,13 @@ class Portals:
         verb = "created"
         extra = {"portal": portal} if kind == "portal-page" else {}
         if found.status_code == 200:
-            if not recorded(SECTION, kind, found.json().get("id")) and not adopted(SECTION, kind, f"{env}: {hrid}", found.json().get("id"),
-                                                                                  env=env, hrid=hrid, **extra):
+            live = found.json()
+            if not recorded(SECTION, kind, live.get("id")) and not adopted(SECTION, kind, f"{env}: {hrid}", live.get("id"),
+                                                                          env=env, hrid=hrid, **extra):
                 raise SeedError(f"{what}: the hrid is taken by one the seed did not create")
-            if contains(found.json(), body):
+            # A portal with no activeThemeHrid shows no theme of its own: the theme it showed is deleted next, which the platform
+            # refuses while a portal shows it
+            if contains(live, body) and (kind != "portal" or live.get("activeThemeHrid") == body.get("activeThemeHrid")):
                 log(SECTION, f"{one.capitalize()} exists: {env}: {hrid}")
                 return
             verb = "updated"

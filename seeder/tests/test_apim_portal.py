@@ -158,6 +158,8 @@ class World:
             return 404, {"httpStatus": 404, "message": f"HRID [{rest[1]}] cannot be found.", "technicalCode": "hrid.notFound"}
         if call.method == "GET":
             return 200, self.store[key]
+        if kind == "theme" and self.active.get(env) == rest[1]:
+            return 400, {"httpStatus": 400, "message": "Theme cannot be deleted as it is still referenced by portal(s)."}
         self.drop(key)
         return 204
 
@@ -494,6 +496,15 @@ class Creation(Portals):
         self.run_seed()
         self.assertNotIn("activeThemeHrid", self.sent("PUT", "/portals")[0])
         self.assertEqual(self.sent("PUT", "/portal-themes"), [])
+
+    def test_a_theme_whose_file_is_gone_is_shown_no_more_then_deleted(self):
+        self.run_seed()
+        os.remove(common.SEED_DIR / MALLARD / "portal" / "theme.yaml")
+        self.file("portal/portal.yaml", PORTAL.replace("activeThemeHrid: mallard-theme\n", ""))
+        self.assertEqual(self.run_seed(), [("PUT", f"{AUTO}/mallard/portals"), ("DELETE", f"{AUTO}/mallard/portal-themes/mallard-theme")])
+        self.assertIsNone(self.world.active.get("mallard"))
+        self.assertEqual([x for x in common.created() if x["kind"] == "portal-theme"], [])
+        self.assertEqual(self.run_seed(), [])
 
     def test_a_page_is_rendered_with_the_variables_of_the_seed_and_of_its_environment(self):
         self.run_seed()
