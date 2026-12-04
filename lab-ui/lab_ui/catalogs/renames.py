@@ -271,25 +271,32 @@ def _compose_files():
     return found
 
 
+def _rewrite(file, change, label, step) -> bool:
+    """`file` written again with `change` of its text when that changes it, after `step(label)`. A link and a file that is not
+    there or cannot be read are left. Answers whether it was written."""
+    if file.is_symlink() or not file.is_file():
+        return False
+    try:
+        text = file.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    written = change(text)
+    if written == text:
+        return False
+    step(label)
+    moves._replaced(file, written)
+    return True
+
+
 def _includes(old, new, step):
     """The includes of the item, and the other paths to it on their own lines, in the files `_compose_files` names, lead to its
     new place (`moves.repoint`). A path to it that is still there after that (a list on one line, a path in a command) is the
     person's to change: the Lab says it as a problem (`layers`). Answers the files written, relative to the project."""
     written_files = []
     for file in _compose_files():
-        if file.is_symlink() or not file.is_file():
-            continue
-        try:
-            text = file.read_text(encoding="utf-8")
-        except (OSError, ValueError):
-            continue
         folder = os.path.relpath(file.parent, paths.ROOT).replace(os.sep, "/")
-        rel = os.path.relpath(file, paths.ROOT).replace(os.sep, "/")
-        written = moves.repoint(text, folder, folder, [(old, new)])
-        if written != text:
-            step("rename:include")
-            moves._replaced(file, written)
-            written_files.append(rel)
+        if _rewrite(file, lambda text: moves.repoint(text, folder, folder, [(old, new)]), "rename:include", step):
+            written_files.append(os.path.relpath(file, paths.ROOT).replace(os.sep, "/"))
     return written_files
 
 
@@ -312,16 +319,8 @@ def _copies(old_uid, new_uid, step):
     """The person's copies of the item say whose copy they are by its new id (`x-gravitee.copy_of`)."""
     pattern = re.compile(_COPY_OF.format(re.escape(old_uid)), re.M)
     for file in (paths.ROOT / one for one in moves._personal_files()):
-        if file.is_symlink():
-            continue
-        try:
-            text = file.read_text(encoding="utf-8")
-        except (OSError, ValueError):
-            continue
-        written = pattern.sub(lambda hit: f"{hit.group(1)}{hit.group(2)}{new_uid}{hit.group(2)}", text)
-        if written != text:
-            step("rename:copy")
-            moves._replaced(file, written)
+        _rewrite(file, lambda text: pattern.sub(lambda hit: f"{hit.group(1)}{hit.group(2)}{new_uid}{hit.group(2)}", text),
+                 "rename:copy", step)
 
 
 def _shared(kind, old_uid, new_uid):
@@ -353,17 +352,8 @@ def _settings(ns, units, settings, step):
         return
     for kind in ("addon", "playground"):
         for name in units.get(kind, ()):
-            file = paths.ROOT / _where(ns, kind, name) / ".env"
-            if file.is_symlink() or not file.is_file():
-                continue
-            try:
-                text = file.read_text(encoding="utf-8")
-            except (OSError, ValueError):
-                continue
-            written = rename_settings(text, settings)
-            if written != text:
-                step("rename:settings")
-                moves._replaced(file, written)
+            _rewrite(paths.ROOT / _where(ns, kind, name) / ".env", lambda text: rename_settings(text, settings),
+                     "rename:settings", step)
 
 
 def _quiet(label):
