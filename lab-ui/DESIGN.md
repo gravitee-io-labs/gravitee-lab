@@ -1578,11 +1578,10 @@ dark, at 1440 and 900 px wide.
 2. **The three lists.** Search (`/` focuses it), categories (several, then All), the toggle chips Running and Starred (kept
    at the next visit), the catalog picker, a star on a row (S on its toggle) and on a playground's page, the pager,
    "Clear filters". Under 900 px of card, the hollow star of a row with no other mark: always shown on a touch screen (375 px),
-   with a mouse under the pointer and the focus only, and no gap after the name at rest. A row opened and closed (a click on
+   with a mouse only under the pointer or the focus, and no gap after the name at rest. A row opened and closed (a click on
    it, Enter or Space on its toggle, which says expanded or collapsed), its detail with what uses it, the setup of a playground
-   opened on its add-ons, the
-   file and key buttons of a row and of what its detail lists. A name in a detail and a "via" note lead to that row
-   (`#/addons/<id>`, in view and focused), Back returns.
+   opened on its add-ons, the file and key buttons of a row and of what its detail lists. A name in a detail and a "via" note
+   lead to that row (`#/addons/<id>`, in view and focused), Back returns.
 3. **Start and stop an add-on.** Its button says so at the click and fills, the activity chip too, the drawer has
    its bar. Once the job ended the button stays at work until the add-on runs, then says "✓ Start" and gives its face
    back, "Stop", after 100% for a moment when the job got all the way (not while a gateway it restarts still passes its health
