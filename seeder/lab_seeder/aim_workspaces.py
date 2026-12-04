@@ -43,6 +43,11 @@ def budget_body(spec):
             "requestRate": spec.get("requestRate")}
 
 
+def governance(spec):
+    """The `modelGovernance` of a component, with the prefix policy its file gives."""
+    return {"aliasOnly": False, "modelPattern": "", "prefixPolicy": {"policy": spec.get("prefixPolicy", "PREFIXED_BOTH")}}
+
+
 def step(spec):
     """A step of the router. The API wants its configuration as a JSON string."""
     return {"policy": spec["policy"], "name": spec.get("name", spec["policy"]), "enabled": spec.get("enabled", True),
@@ -89,23 +94,20 @@ class AiWorkspaces:
         """Creates the workspace with its first budget, or updates its details. Its gateway path comes from its name
         when it is created and never changes."""
         name, version, description = spec["name"], str(spec.get("version", "1.0")), spec.get("description")
+        described = {"description": description} if description else {}
         found = next((w for w in self.aim.rows("/ai-workspaces", gamma.WORKSPACES, q=name) if w["name"] == name), None)
         if found and not recorded(SECTION, "workspace", found["id"]) and not adopted(SECTION, "workspace", name, found["id"]):
             raise SeedError(f"AI workspace {name} exists and the seed did not create it")
         if found is None:
-            body = {"name": name, "version": version, "defaultBudget": budget_body(spec["budgets"][0])}
-            if description:
-                body["description"] = description
+            body = {"name": name, "version": version, "defaultBudget": budget_body(spec["budgets"][0]), **described}
             with making(SECTION, "workspace", "AI workspaces", name, missing=True):
                 found = self.aim.post("/ai-workspaces", json=body).json()
                 record(SECTION, "workspace", "AI workspaces", name, found["id"])
             controls.touched()
             log(SECTION, f"✓ AI workspace created: {name}")
         elif (found.get("version"), found.get("description")) != (version, description):
-            body = {"name": name, "version": version, "tags": found.get("tags", [])}
-            if description:
-                body["description"] = description
-            self.aim.put(f"/ai-workspaces/{found['id']}", json=body)
+            self.aim.put(f"/ai-workspaces/{found['id']}",
+                         json={"name": name, "version": version, "tags": found.get("tags", []), **described})
             controls.touched()
             log(SECTION, f"✓ AI workspace updated: {name}")
         return found
@@ -152,8 +154,7 @@ class AiWorkspaces:
                 continue
             wanted = {"kind": "managed", "providerId": self.provider_id(spec["provider"]),
                       "models": [{"name": m["name"], "aliases": m.get("aliases", [])} for m in spec["models"]],
-                      "modelGovernance": {"aliasOnly": False, "modelPattern": "",
-                                          "prefixPolicy": {"policy": spec.get("prefixPolicy", "PREFIXED_BOTH")}}}
+                      "modelGovernance": governance(spec)}
             found = next((c for c in live if c["kind"] == "managed" and c["providerId"] == wanted["providerId"]), None)
             if found is None:
                 self.aim.post(f"{base}/models/_bulk", json=[wanted])
@@ -171,8 +172,7 @@ class AiWorkspaces:
                   "authentication": spec.get("authentication", {"type": "NONE"}),
                   "models": [{"name": m["name"], "aliases": m.get("aliases", []), "inputPrice": float(m["inputPrice"]),
                               "outputPrice": float(m["outputPrice"])} for m in spec["models"]],
-                  "modelGovernance": {"aliasOnly": False, "modelPattern": "",
-                                      "prefixPolicy": {"policy": spec.get("prefixPolicy", "PREFIXED_BOTH")}}}
+                  "modelGovernance": governance(spec)}
         found = next((c for c in live if c.get("kind") == "inline" and c.get("name") == spec["name"]), None)
         if found is not None and contains(found, wanted):
             return
@@ -202,7 +202,7 @@ class AiWorkspaces:
 
     # --- Router and reporter settings ---------------------------------------------------------
 
-    def router(self, base, spec, found=()):
+    def router(self, base, spec, found):
         """The steps are checked against their policy's schema when saved: a wrong one is a 400 with its JSON path. The
         steps a control names are written enabled or not, as the mode says, in both modes: one someone switched is put back."""
         wanted = {"request": [step(s) for s in spec.get("request", [])], "response": [step(s) for s in spec.get("response", [])]}

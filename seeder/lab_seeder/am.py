@@ -217,10 +217,10 @@ class AccessManagement:
             log(SECTION, f"✓ Application '{name}' created")
             # What AM made of it, which the file is compared with: a kind of agent brings settings of its own
             found = self.api.get(f"{self.domain_url}/applications/{app_id}").json()
-        current, patched, settings = found, False, {}
+        patched, settings = False, {}
         wanted = self._oauth(spec) if spec.get("oauth") or spec.get("kind") else {}
         if wanted:
-            held = (current.get("settings") or {}).get("oauth") or {}
+            held = (found.get("settings") or {}).get("oauth") or {}
             if spec.get("kind"):
                 # An agent is saved only where it differs: what its kind gives it is not the file's to say
                 wanted = {key: value for key, value in wanted.items() if not holds(key, held.get(key), value)}
@@ -230,7 +230,7 @@ class AccessManagement:
                 settings["oauth"] = wanted
         if "skipConsent" in spec:
             advanced = {"skipConsent": spec["skipConsent"]}
-            if not contains((current.get("settings") or {}).get("advanced"), advanced):
+            if not contains((found.get("settings") or {}).get("advanced"), advanced):
                 settings["advanced"] = advanced
         if settings:
             self.api.patch(f"{self.domain_url}/applications/{app_id}", json={"settings": settings})
@@ -239,7 +239,7 @@ class AccessManagement:
         system = next((i for i in self.api.get(f"{self.domain_url}/identities").json() if i.get("system")), None)
         if system:
             providers = [{"identity": system["id"], "selectionRule": "", "priority": 0}]
-            if not contains(current.get("identityProviders"), providers):
+            if not contains(found.get("identityProviders"), providers):
                 self.api.patch(f"{self.domain_url}/applications/{app_id}", json={"identityProviders": providers})
                 patched = True
         log(SECTION, "  ✓ OAuth settings and identity provider" if patched else "  OAuth settings and identity provider as the file says")
