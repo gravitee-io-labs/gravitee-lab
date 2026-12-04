@@ -378,7 +378,7 @@ class Folder:
         docs = files(*self.parts, "portal", DOCS, suffixes=(".yaml", ".yml"))
         for path in sorted((folder / DOCS).iterdir()) if (folder / DOCS).is_dir() else []:
             if path.is_file() and not path.name.startswith(".") and path not in docs:
-                raise SeedError(f"{shown(path)}: {DOCS}/ holds the AsyncAPI document of an API, <feed>.yaml")
+                raise SeedError(f"{shown(path)}: {DOCS}/ holds the AsyncAPI or OpenAPI document of an API, <feed>.yaml")
         if not (theme or portal or overview or details or pages or listings or docs):
             return self
         if not portal:

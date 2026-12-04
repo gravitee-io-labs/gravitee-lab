@@ -1535,7 +1535,7 @@ class Documented(Portals):
                 (r"api-docs/mallard-batch-status\.yaml: mallard-mallard-batch-status is no API", {"portal/api-docs/mallard-batch-status.yaml": DOC}),   # named for the feed, not for the crossId
                 (r"api-docs/batch-status\.yml: mallard-batch-status has its document in environments/mallard/portal/api-docs/batch-status\.yaml already",
                  {"portal/api-docs/batch-status.yaml": DOC, "portal/api-docs/batch-status.yml": DOC}),
-                (r"api-docs/notes\.txt: api-docs/ holds the AsyncAPI document of an API, <feed>\.yaml", {"portal/api-docs/notes.txt": "x"}),
+                (r"api-docs/notes\.txt: api-docs/ holds the AsyncAPI or OpenAPI document of an API, <feed>\.yaml", {"portal/api-docs/notes.txt": "x"}),
                 (r"api-docs/batch-status\.yaml: UNSET_URL not set", {"portal/api-docs/batch-status.yaml": DOC + "# ${UNSET_URL}\n"}),
                 (r"portal/api-details\.md: UNSET_URL not set", {"portal/api-details.md": "${UNSET_URL}\n"}),
                 (r"^environments/mallard/portal/api-docs/batch-status\.yaml: it is not valid YAML once its variables are replaced \(line \d+\)$", {"portal/api-docs/batch-status.yaml": "asyncapi: [unclosed\nx: {\n"}),
