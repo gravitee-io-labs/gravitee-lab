@@ -25,7 +25,7 @@ import shutil
 import stat
 import sys
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 
 from ..docker import compose, images
@@ -1317,12 +1317,28 @@ def _lay_out(project_folder, lab):
     (project_folder / paths.CATALOGS_DIR).mkdir(parents=True)
 
 
+def _copy_install(installed, inside, files):
+    """The install `installed` copied to `inside` as its manifest lists it: the files `files` names and the manifest, and not
+    what this machine wrote beside its units (a `.env`, a `.state`, which can hold keys). A link is copied as a link, so that it
+    is refused there as the Lab refuses it."""
+    wanted = {*files, paths.MANIFEST}
+    wanted |= {str(parent) for one in wanted for parent in PurePosixPath(one).parents}
+
+    def left_out(top, names):
+        here = Path(top).relative_to(installed).as_posix()
+        return [name for name in names if posixpath.normpath(posixpath.join(here, name)) not in wanted]
+
+    shutil.copytree(installed, inside, symlinks=True, ignore=left_out)
+
+
 @contextlib.contextmanager
 def temporary_link(folder, ns, needs=(), audiences=None):
     """Reads the folder of a catalog as the Lab does, without linking it into the Lab. A copy of the Lab's project is made
     in a temporary folder of this process (`_lay_out`); in it `.lab/catalogs/<ns>` is a link to the folder, `catalogs.json` lists
-    it as a catalog linked from there, and the catalogs it needs (`requires.catalogs`) are the Lab's own, installed or linked (a
-    link to each), with the settings the Lab holds of them. Nothing of the personal area is in it, nor any other catalog. For
+    it as a catalog linked from there, and the catalogs it needs (`requires.catalogs`) are the Lab's own, with the entries,
+    the settings and the lock entries the Lab holds of them: a linked one is a link to its folder, and an install is a copy of
+    the files its manifest lists (`_copy_install`; the registry reads a manifest only in a real folder), when that manifest is
+    valid for the pin. Nothing of the personal area is in it, nor any other catalog. For
     the length of the block every module reads that folder as its project; the Lab's own folder, its `.lab/` and its
     `catalogs.json` are not touched, the folder is not written, and the temporary folder is removed at the end, links and all,
     without following one. `audiences`: {namespace: public or private}, what the lock says of a catalog for the policy (T24),
@@ -1334,14 +1350,17 @@ def temporary_link(folder, ns, needs=(), audiences=None):
     config, lock = registry.read_config() or {"catalogs": []}, registry.read_lock()
     entries = [dict(one) for one in config["catalogs"] if one["id"] in needs and one["id"] not in (ns, paths.LOCAL)]
     locks = {one["id"]: lock["catalogs"][one["id"]] for one in entries if one["id"] in lock["catalogs"]}
+    manifests = {one["id"]: registry.manifest(one["id"]) for one in entries if one["kind"] == "git"}
     holder = Path(tempfile.mkdtemp(prefix="gravitee-lab-check-")).resolve()
     try:
         _lay_out(holder, lab)
         with _root_is(holder):
             for one in entries:
-                installed = lab / paths.CATALOGS_DIR / one["id"]
-                if os.path.lexists(installed):
-                    os.symlink(os.path.realpath(installed), holder / paths.CATALOGS_DIR / one["id"], target_is_directory=True)
+                installed, inside = lab / paths.CATALOGS_DIR / one["id"], holder / paths.CATALOGS_DIR / one["id"]
+                if manifests.get(one["id"]) is not None:
+                    _copy_install(installed, inside, manifests[one["id"]]["files"])
+                elif one["kind"] == "folder" and os.path.lexists(installed):
+                    os.symlink(os.path.realpath(installed), inside, target_is_directory=True)
             os.symlink(os.fspath(folder), holder / paths.CATALOGS_DIR / ns, target_is_directory=True)
             registry.write_config({"schema": 1, "catalogs": [*entries, {"id": ns, "kind": "folder", "path": os.fspath(folder),
                                                                        **({"host": True} if host else {})}]})
