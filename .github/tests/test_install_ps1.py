@@ -65,6 +65,14 @@ class InstallPs1(unittest.TestCase):
             with self.subTest(function=name):
                 self.assertEqual(marks & set(re.findall(r"\$(\w+)", params)), set())
 
+    def test_what_it_hands_to_sh_is_quoted_word_by_word(self):
+        # A path or a setting with a space (a Windows profile "John Smith", a GRAVITEE_LAB_DIR) is one word for sh
+        hand_off = re.search(r"(?m)^\s+\$handOff = (.*)$", self.text).group(1)
+        self.assertIn("Quoted $_", hand_off)
+        self.assertIn("sh $(Quoted $path)", hand_off)
+        self.assertIn("wslpath -u $(Quoted $file)", self.text)
+        self.assertIn("$(Quoted \"$lab/bin/gravitee-lab\")", re.search(r"(?m)^\s+\$link\.Arguments = (.*)$", self.text).group(1))
+
     def test_the_pages_it_links_to_have_the_headings_it_names(self):
         links = set(re.findall(r"docs/([\w-]+\.md)#([\w-]+)", self.text))
         self.assertTrue(links)

@@ -176,6 +176,9 @@
         $as = if ($user) { @('-u', $user) } else { @() }
         $null | & wsl.exe -d $distro @as -- sh -c "echo $encoded | base64 -d | sh"
     }
+    # A word for sh whatever it holds (a path or a setting with a space): in single quotes, each quote it holds closed,
+    # escaped and opened again
+    function Quoted([string]$word) { "'" + ($word -replace "'", "'\''") + "'" }
 
     # The distributions WSL has, by name, and the default one, from the registry: wsl.exe says which is the default in the
     # language of Windows
@@ -463,8 +466,9 @@
         return Halt 'Network' "$distro does not trust the certificate of the sites it reaches." $network
     }
 
-    # Where install.sh clones the lab, by its path: PowerShell 7 makes ~ the folder of Windows before wsl.exe reads it
-    $lab = Linux "echo $(if ($env:GRAVITEE_LAB_DIR) { $env:GRAVITEE_LAB_DIR } else { '$HOME/gravitee-lab' })"
+    # Where install.sh clones the lab, by its absolute path, as install.sh makes it: a relative folder is in the home folder
+    $dir = if ($env:GRAVITEE_LAB_DIR) { Quoted $env:GRAVITEE_LAB_DIR } else { '"$HOME/gravitee-lab"' }
+    $lab = Linux ('cd; lab=' + $dir + '; case $lab in /*) ;; *) lab=$PWD/$lab ;; esac; printf ''%s\n'' "$lab"')
 
     # Port 9000 held on Windows by another program: the browser would find that program in place of the Lab UI, which
     # listens in the distribution and reaches Windows through WSL's relay
@@ -479,7 +483,7 @@
     $plain = if ($fancy) { '' } else { 'env LC_CTYPE=C ' }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Gravitee Lab.lnk'))
     $link.TargetPath = Join-Path $env:SystemRoot 'System32\cmd.exe'
-    $link.Arguments = "/c title Gravitee Lab && wsl.exe -d $distro -- $plain$lab/bin/gravitee-lab || pause"
+    $link.Arguments = "/c title Gravitee Lab && wsl.exe -d $distro -- $plain$(Quoted "$lab/bin/gravitee-lab") || pause"
     $link.IconLocation = (Join-Path $env:SystemRoot 'System32\wsl.exe') + ',0'
     $link.Description = 'Opens the Gravitee Lab UI'
     $link.Save()
@@ -493,7 +497,7 @@
     }
     $file = Join-Path $env:TEMP 'gravitee-lab-install.sh'
     [IO.File]::WriteAllText($file, ($script -replace "`r", ''))
-    $path = Linux "wslpath -u '$file'"
+    $path = Linux "wslpath -u $(Quoted $file)"
     $settings = @()
     if (-not $fancy) { $settings += 'LC_CTYPE=C' }   # install.sh draws its marks as this console can, in plain ones then
     foreach ($name in 'GRAVITEE_LAB_BRANCH', 'GRAVITEE_LAB_DIR', 'GRAVITEE_LAB_REPOSITORY', 'GRAVITEE_LAB_YES', 'GRAVITEE_LAB_NO_START', 'NO_COLOR', 'CI') {
@@ -501,11 +505,11 @@
         if ($value) { $settings += "$name=$value" }
     }
     $homeDir = Linux 'echo $HOME'
-    $handOff = "exec env $($settings -join ' ') sh $path"
+    $handOff = "exec env $(($settings | ForEach-Object { Quoted $_ }) -join ' ') sh $(Quoted $path)"
     & wsl.exe -d $distro --cd $homeDir -- sh -c $handOff
     # A minimal distribution had no client to tell a certificate it does not trust before the clone: it has git now. A lab
     # that is there failed later, or its Lab UI was stopped: install.sh said what it had to
-    if ($LASTEXITCODE -ne 0 -and -not (Linux "test -d '$lab/.git' && echo yes") -and (Https) -eq 'certificate' -and (TrustWindowsRoot)) {
+    if ($LASTEXITCODE -ne 0 -and -not (Linux "test -d $(Quoted "$lab/.git") && echo yes") -and (Https) -eq 'certificate' -and (TrustWindowsRoot)) {
         & wsl.exe -d $distro --cd $homeDir -- sh -c $handOff
     }
 }
