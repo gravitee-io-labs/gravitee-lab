@@ -222,7 +222,7 @@ def image(asset, theme):
 
 def theme_body(scope, path):
     spec = scope.spec(path, ("hrid", "name", "definition", "assets"))
-    hrid_of(spec, path, {})
+    hrid = hrid_of(spec, path, {})
     required(spec, path, "name")
     definition = copy.deepcopy(spec.get("definition") or {})
     color = definition.get("color")
@@ -230,7 +230,7 @@ def theme_body(scope, path):
         for old, new in (("pageBackground", "page"), ("cardBackground", "card")):
             if old in color:
                 color.setdefault("background", {})[new] = color.pop(old)
-    body = {"hrid": str(spec["hrid"]), "name": spec["name"], "definition": definition}
+    body = {"hrid": hrid, "name": spec["name"], "definition": definition}
     assets = spec.get("assets") or {}
     for key in assets:
         if key not in IMAGES:
@@ -241,7 +241,7 @@ def theme_body(scope, path):
 
 def portal_body(scope, path, theme):
     spec = scope.spec(path, ("hrid", "name", "activeThemeHrid", "structure"))
-    hrid_of(spec, path, {})
+    hrid = hrid_of(spec, path, {})
     required(spec, path, "name")
     active = spec.get("activeThemeHrid") or (theme and theme["hrid"])
     if active and not (theme and theme["hrid"] == active):
@@ -262,7 +262,7 @@ def portal_body(scope, path, theme):
             titles.setdefault(folder, words_of.strip())   # a folder the path goes through: the platform names it for its words
         titles[where] = entry.get("displayName") or words[-1].strip()
         entries.append({**{key: value for key, value in entry.items() if key != "path"}, "path": where, "displayName": titles[where]})
-    body = {"hrid": str(spec["hrid"]), "name": spec["name"], "structure": {"topNavbar": entries}}
+    body = {"hrid": hrid, "name": spec["name"], "structure": {"topNavbar": entries}}
     if active:
         body["activeThemeHrid"] = active
     return body, titles
@@ -270,7 +270,7 @@ def portal_body(scope, path, theme):
 
 def page_body(scope, path, known, seen):
     spec = scope.spec(path, ("hrid", "name", "type", "file", "location", "order", "area", "visibility"))
-    hrid_of(spec, path, seen)
+    hrid = hrid_of(spec, path, seen)
     required(spec, path, "name", "file")
     if spec.get("type", PAGE_TYPES[0]) not in PAGE_TYPES or spec.get("area", AREAS[0]) not in AREAS:
         raise SeedError(f"{shown(path)}: type is {', '.join(PAGE_TYPES)} and area {' or '.join(AREAS)}")
@@ -279,7 +279,7 @@ def page_body(scope, path, known, seen):
     if not file.is_file():
         raise SeedError(f"{shown(path)}: {spec['file']} is not a file")
     content = scope.text(file)
-    body = {"hrid": str(spec["hrid"]), "name": spec["name"], "type": spec.get("type", PAGE_TYPES[0]), "content": content,
+    body = {"hrid": hrid, "name": spec["name"], "type": spec.get("type", PAGE_TYPES[0]), "content": content,
             "area": spec.get("area", AREAS[0])}
     body.update({key: spec[key] for key in ("order", "visibility") if spec.get(key) is not None})
     if spec.get("location") is not None and body["area"] == "TOP_NAVBAR":
@@ -289,7 +289,7 @@ def page_body(scope, path, known, seen):
 
 def listing_body(scope, path, known, cross_ids, seen):
     spec = scope.spec(path, ("hrid", "apis"))
-    hrid_of(spec, path, seen)
+    hrid = hrid_of(spec, path, seen)
     if not isinstance(spec.get("apis"), list) or not spec["apis"]:
         raise SeedError(f"{shown(path)}: apis is missing or empty")
     apis, listed = [], {}
@@ -306,7 +306,7 @@ def listing_body(scope, path, known, cross_ids, seen):
         if entry.get("visibility"):
             wanted["visibility"] = entry["visibility"]
         apis.append(wanted)
-    return {"hrid": str(spec["hrid"]), "apis": apis}
+    return {"hrid": hrid, "apis": apis}
 
 
 def cross_ids(scope, parts):
