@@ -119,7 +119,7 @@ LOCAL_TAG = re.compile(r"[^a-z0-9._-]+")
 def local_tag(unit: str, service: str) -> str:
     """The name a service that builds and has no image is built under: `lab-ci/` and the unit and the service, lowercase, with
     anything Docker does not allow in a name written as a dash (`playground:Bank` and `Web_1` give
-    `lab-ci/playground-bakery-web_1:ci`)."""
+    `lab-ci/playground-bank-web_1:ci`)."""
     return "lab-ci/" + LOCAL_TAG.sub("-", f"{unit}-{service}".lower()).strip("-.")[:100] + ":ci"
 
 

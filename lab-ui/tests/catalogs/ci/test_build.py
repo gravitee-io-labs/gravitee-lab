@@ -162,6 +162,7 @@ class Commands(Disk):
             self.assertRegex(tag, r"^lab-ci/[a-z0-9][a-z0-9._-]*:ci$")
             self.assertLessEqual(len(tag), 120)
         self.assertEqual(build.local_tag("addon:x", "Web_1"), "lab-ci/addon-x-web_1:ci")
+        self.assertEqual(build.local_tag("playground:Bank", "Web_1"), "lab-ci/playground-bank-web_1:ci")
         self.assertNotEqual(build.local_tag("addon:x", "a"), build.local_tag("addon:y", "a"))
 
     def test_a_service_with_no_image_that_builds_the_labs_seeder_is_the_labs_too(self):
