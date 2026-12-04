@@ -416,6 +416,17 @@ def _unit_id(ns, name):
     return name if ns == paths.default_ns() else f"@{ns}/{name}"
 
 
+def _unit_ref(ns, key):
+    """The (kind, id) of a unit of catalog `ns` by its `kind:name` key."""
+    kind, _, name = key.partition(":")
+    return kind, _unit_id(ns, name)
+
+
+def _key(kind, uid):
+    """The `kind:name` key of a unit by its id (`name` or `@ns/name`)."""
+    return f"{kind}:{uid.rsplit('/', 1)[-1]}"
+
+
 def _unit_name(found, ns, key):
     """What a unit of a catalog is called, by its `kind:name` key, for a line about it."""
     kind, _, name = key.partition(":")
@@ -430,7 +441,7 @@ def _running(found, ns):
         up = model.up(found, compose.ps())
     except (compose.ComposeError, OSError, KeyError, TypeError):
         return set()
-    return {f"{kind}:{unit['id'].rsplit('/', 1)[-1]}"
+    return {_key(kind, unit["id"])
             for kind, group in (("addon", up["addons"]), ("playground", up["playgrounds"]))
             for uid in group for unit in [(found.get(f"{kind}s") or {}).get(uid) or {}]
             if unit.get("catalog") == ns}
@@ -1097,7 +1108,7 @@ def allow_host(ns, enabled):
         if not enabled:
             found = project.loaded()[0]
             used = {one["id"] for one in (found.get("catalogs") or {}).get(ns, {}).get("uses_machine") or ()}
-            keys = {f"{kind}:{uid.rsplit('/', 1)[-1]}" for kind in paths.KINDS
+            keys = {_key(kind, uid) for kind in paths.KINDS
                     for uid, unit in (found.get(f"{kind}s") or {}).items() if uid in used and unit.get("catalog") == ns}
             on, running = _used(ns, found)
             busy = keys & (on | running)
@@ -1141,9 +1152,10 @@ def _on_keys(ns):
     return keys
 
 
-def _names_of(found, ns, keys):
-    return [{"kind": key.partition(":")[0], "id": _unit_id(ns, key.partition(":")[2]),
-             "name": _unit_name(found, ns, key)} for key in sorted(keys)]
+def _name_row(found, ns, key):
+    """{kind, id, name} of the unit `key`, named as `found` ({kinds: {id: unit}}) names it."""
+    kind, uid = _unit_ref(ns, key)
+    return {"kind": kind, "id": uid, "name": _unit_name(found, ns, key)}
 
 
 def _items_that_include(found, going, after=None):
@@ -1171,8 +1183,8 @@ def _after(found, ns, plan, judged):
     that the plan drops left out and those it rewrites replaced by the new version's. An item of the catalog that the same
     release rewrites, or removes, is not broken by what it no longer includes."""
     going = list(plan["removes"]) + sorted(plan.get("renamed") or {})   # an item renamed is not there under its old id
-    changed = {(key.partition(":")[0], _unit_id(ns, key.partition(":")[2])) for key in plan["updates"] + going}
-    dropped = {(key.partition(":")[0], _unit_id(ns, key.partition(":")[2])) for key in going}
+    changed = {_unit_ref(ns, key) for key in plan["updates"] + going}
+    dropped = {_unit_ref(ns, key) for key in going}
     world = {}
     for kind in paths.KINDS:
         world[kind] = {uid: unit for uid, unit in (found.get(f"{kind}s") or {}).items() if (kind, uid) not in changed}
@@ -1248,8 +1260,8 @@ def _plan(ns, op):
             _remove_stage(ns)   # what was refused is not left to be installed
             raise
         old_verdicts = project.judge_inputs(live[1])[1]
-        gone = {(key.partition(":")[0], _unit_id(ns, key.partition(":")[2])) for key in plan["removes"]}
-        renamed = {(key.partition(":")[0], _unit_id(ns, key.partition(":")[2])) for key in plan.get("renamed") or {}}
+        gone = {_unit_ref(ns, key) for key in plan["removes"]}
+        renamed = {_unit_ref(ns, key) for key in plan.get("renamed") or {}}
         after = _after(found, ns, plan, judged)
         moved = renames.files(ns, plan.get("renamed") or {})
         lost = [one for one in _items_that_include(found, renamed, after) if not _follows(found, one, moved)]
@@ -1275,6 +1287,7 @@ def _plan(ns, op):
     lit = on | running
     # The notes of each unit, as a release says them, less the subject the versions workflow commits with: the facts say what it did
     notes = {key: [line for line in subjects if line != facts.RECORDED] for key, subjects in (plan.get("notes") or {}).items()}
+    new_units = {f"{kind}s": units for kind, units in judged.items()}   # the new version, as `found` holds the installed one
 
     def said(key, was=None):
         """What the dialog says of one item: the notes of its commits, what changes in it that a person decides on, and whether it
@@ -1282,18 +1295,18 @@ def _plan(ns, op):
         kind, _, name = key.partition(":")
         before = (found.get(f"{kind}s") or {}).get(_unit_id(ns, (was or key).partition(":")[2])) or {}
         after_unit = (judged.get(kind) or {}).get(_unit_id(ns, name)) or {}
-        return {"notes": list(dict.fromkeys(notes.get(key, []) + notes.get(was, []) if was else notes.get(key, []))),
+        return {"notes": list(dict.fromkeys(notes.get(key, []) + notes.get(was, []))),
                 "facts": facts.facts(before, after_unit) if before and after_unit else [], "on": (was or key) in lit}
 
-    updates = [{**one, "what": plan["touched"].get(key, []), **said(key)}
-               for key, one in zip(sorted(plan["updates"]), _names_of_new(plan["updates"], ns, judged))]
+    updates = [{**_name_row(new_units, ns, key), "what": plan["touched"].get(key, []), **said(key)}
+               for key in sorted(plan["updates"])]
     adds = [{**one, "notes": notes.get(key, []), "description": resolve.shown(
                 ((judged.get(one["kind"]) or {}).get(one["id"]) or {}).get("description") or "", 200)}
-            for key, one in zip(sorted(plan["adds"]), _names_of_new(plan["adds"], ns, judged))]
-    removes = [{**one, "notes": notes.get(key, []), "on": key in lit}
-               for key, one in zip(sorted(plan["removes"]), _names_of(found, ns, plan["removes"]))]
-    renamed_rows = [{**one, **said(new, old)} for (old, new), one in zip(sorted((plan.get("renamed") or {}).items()),
-                                                                        _renames_of(found, ns, plan, judged, lit))]
+            for key in sorted(plan["adds"]) for one in [_name_row(new_units, ns, key)]]
+    removes = [{**_name_row(found, ns, key), "notes": notes.get(key, []), "on": key in lit} for key in sorted(plan["removes"])]
+    # an item it renames, as the new version names it, with the name it had (`was`): it stays on under its new name
+    renamed_rows = [{**_name_row(new_units, ns, key), "was": _unit_name(found, ns, old), **said(key, old)}
+                    for old, key in sorted((plan.get("renamed") or {}).items())]
     return {"ticket": ticket, "from": _short(plan["from"]), "to": _short(plan["to"]),
             "version": plan["version"], "version_from": held.get("version"), "release": plan["release"],
             "release_url": _release_url(entry, plan["release"]),
@@ -1389,28 +1402,11 @@ def _named(ns, error):
     return CatalogError("held", f"{line}.", 409, units=units)
 
 
-def _renames_of(found, ns, plan, judged, on):
-    """The items an update renames, as the new version names them, with the name they had (`was`) and whether one is on or up
-    (`on`, of `on`, the keys that are): it stays on under its new name."""
-    rows = []
-    for old, new in sorted((plan.get("renamed") or {}).items()):
-        row = _names_of_new([new], ns, judged)[0]
-        rows.append({**row, "was": _unit_name(found, ns, old), "on": old in on})
-    return rows
-
-
 def _release_url(entry, release):
     """The page of a release on the forge the catalog is read from, for a release of a catalog on GitHub (where a tag `vX.Y.Z` has
     a page of its notes, which `catalog.py release` writes); None for every other."""
     web = registry.web_url(entry)
     return f"{web}/releases/tag/v{release}" if release and web and web.startswith("https://github.com/") else None
-
-
-def _names_of_new(keys, ns, judged):
-    """The same as `_names_of` for units of the new version, named as the new catalog.yml and compose files name them."""
-    return [{"kind": key.partition(":")[0], "id": _unit_id(ns, key.partition(":")[2]),
-             "name": resolve.shown((judged[key.partition(":")[0]].get(_unit_id(ns, key.partition(":")[2])) or {}).get("name")
-                                   or key.partition(":")[2], NAME_CUT)} for key in sorted(keys)]
 
 
 def _apply(ns, ticket, confirm_history, op):
@@ -1610,7 +1606,7 @@ def preflight(found, closure):
         entry = registry.entry(ns)
         if entry is None or entry["kind"] != "git" or registry.lock_of(ns).get("shadowed"):
             continue
-        keys = [f"{kind}:{uid.rsplit('/', 1)[-1]}" for kind, uid, _ in units]
+        keys = [_key(kind, uid) for kind, uid, _ in units]
         try:
             changed = install.verify(ns, keys)
         except CatalogError as error:
@@ -1621,7 +1617,7 @@ def preflight(found, closure):
             _mark_damaged(ns)
             unit = install.unit_key(changed[0])
             name = next((resolve.shown(one["name"], NAME_CUT) for kind, uid, one in units
-                         if f"{kind}:{uid.rsplit('/', 1)[-1]}" == unit), _called(ns))
+                         if _key(kind, uid) == unit), _called(ns))
             raise Refused("damaged", f"{name} changed on disk after it was installed. Repair {_called(ns)}, then start it "
                           "again.", 409, id=ns, files=changed)
 
