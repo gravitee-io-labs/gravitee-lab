@@ -41,6 +41,7 @@ LOG_LIMIT = 128 * 1024 * 1024
 LOG_SECONDS = 300
 # Git reads the index and the files; this keeps it from writing the index back
 QUIET = {"GIT_OPTIONAL_LOCKS": "0"}
+_SHA = re.compile(r"[0-9a-f]{40}")
 
 
 class Entry(NamedTuple):
@@ -104,18 +105,17 @@ def read_inside(root: str, path: str, limit: int = LIMIT) -> Optional[bytes]:
     never leaves the tree."""
     if not _clean_path(path) or limit < 0:
         return None
-    extra = os.O_CLOEXEC
     parts = path.split("/")
     try:
-        handle = os.open(root, os.O_RDONLY | os.O_DIRECTORY | extra)
+        handle = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
     except OSError:
         return None
     try:
         for part in parts[:-1]:
-            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | extra, dir_fd=handle)
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC, dir_fd=handle)
             os.close(handle)
             handle = nxt
-        file = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | extra, dir_fd=handle)
+        file = os.open(parts[-1], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=handle)
         try:
             if not stat.S_ISREG(os.fstat(file).st_mode):
                 return None
@@ -162,7 +162,7 @@ class FolderTree(Tree):
         return read_inside(self.root, path, limit)
 
     def _git(self, *args):
-        result = gitx.run(list(args), cwd=self.root, env=QUIET, timeout=120, limit=gitx.OUTPUT_LIMIT)
+        result = gitx.run(list(args), cwd=self.root, env=QUIET, timeout=120)
         return result if result.code == 0 else None
 
     def _stat(self, path: str) -> Optional[os.stat_result]:
@@ -173,7 +173,7 @@ class FolderTree(Tree):
 
     def _listed(self) -> Optional[List[Entry]]:
         """The entries according to git, or None when this folder is not a work tree git can read."""
-        if not os.path.lexists(os.path.join(self.root, ".git")):
+        if not is_repository(self.root):
             return None
         try:
             tracked = self._git("ls-files", "-s", "-z")
@@ -191,8 +191,9 @@ class FolderTree(Tree):
             if not tab or len(fields) != 3:
                 continue
             path = os.fsdecode(name)
-            info = self._stat(path) if _clean_path(path) else None
-            if info is None and _clean_path(path):
+            clean = _clean_path(path)
+            info = self._stat(path) if clean else None
+            if info is None and clean:
                 continue   # in the index, gone from the disk: the next commit will not hold it
             mode = fields[0].decode("ascii", "replace")
             found[path] = Entry(mode, path, 0 if mode == "160000" or info is None else info.st_size)
@@ -231,7 +232,7 @@ class FolderTree(Tree):
                 except OSError:
                     continue
                 if stat.S_ISDIR(info.st_mode):
-                    if os.path.lexists(os.path.join(item.path, ".git")):
+                    if is_repository(item.path):
                         found.append(Entry("160000", path, 0))
                     elif depth >= MAX_DEPTH:
                         raise TreeError("This catalog nests folders deeper than the check reads.")
@@ -250,7 +251,7 @@ class GitTree(Tree):
     running any of it. A blob over BLOB_LIMIT is not read (`read` answers None; ST09 already refuses such a file)."""
 
     def __init__(self, git_dir, commit: str):
-        if not isinstance(commit, str) or not re.fullmatch(r"[0-9a-f]{40}", commit):
+        if not isinstance(commit, str) or not _SHA.fullmatch(commit):
             raise ValueError(f"not a commit id: {commit!r}")
         self.git_dir = os.path.abspath(str(git_dir))
         self.commit = commit
@@ -265,7 +266,7 @@ class GitTree(Tree):
             try:
                 listed = store.listing(self.git_dir, self.commit)
             except gitx.CatalogError as error:
-                raise TreeError(error.message if getattr(error, "message", None) else str(error)) from None
+                raise TreeError(error.message) from None
             if len(listed) > MAX_ENTRIES:
                 raise TreeError("This catalog lists more files than the check reads.")
             self._oids = {each.path: each.oid for each in listed}
@@ -469,7 +470,7 @@ class History:
                     self.note = "the commits could not be read (unexpected output of git)"
                 for at in range(0, len(parts) - len(parts) % 6, 6):
                     sha, *rest = [part.decode("utf-8", "replace") for part in parts[at:at + 6]]
-                    if re.fullmatch(r"[0-9a-f]{40}", sha):
+                    if _SHA.fullmatch(sha):
                         self._commits.append(Commit(sha, *rest))
         return list(self._commits)
 
@@ -535,14 +536,19 @@ def _lines(text: str) -> Iterator[str]:
         at = end + 1
 
 
-def default_base(repo) -> Optional[str]:
-    """`git merge-base origin/main HEAD` of a work tree, or None when there is no `origin/main` (or no git, or no repository)."""
+def _commit_of(repo, args: List[str]) -> Optional[str]:
+    """The 40 hexadecimal characters git answers for `args` in a work tree, or None."""
     try:
-        result = gitx.run(["merge-base", "origin/main", "HEAD"], cwd=os.path.realpath(str(repo)), env=QUIET, timeout=60)
+        result = gitx.run(args, cwd=os.path.realpath(str(repo)), env=QUIET, timeout=60)
     except gitx.CatalogError:
         return None
     sha = result.out.decode("utf-8", "replace").strip()
-    return sha if result.code == 0 and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+    return sha if result.code == 0 and _SHA.fullmatch(sha) else None
+
+
+def default_base(repo) -> Optional[str]:
+    """`git merge-base origin/main HEAD` of a work tree, or None when there is no `origin/main` (or no git, or no repository)."""
+    return _commit_of(repo, ["merge-base", "origin/main", "HEAD"])
 
 
 _BASE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._/@+~^-]{0,200}")
@@ -555,13 +561,7 @@ def resolve(repo, name: str) -> Optional[str]:
     and nothing else."""
     if not isinstance(name, str) or not _BASE.fullmatch(name) or ".." in name or "@{" in name:
         return None
-    try:
-        result = gitx.run(["rev-parse", "--verify", "--quiet", name + "^{commit}"], cwd=os.path.realpath(str(repo)), env=QUIET,
-                          timeout=60)
-    except gitx.CatalogError:
-        return None
-    sha = result.out.decode("utf-8", "replace").strip()
-    return sha if result.code == 0 and re.fullmatch(r"[0-9a-f]{40}", sha) else None
+    return _commit_of(repo, ["rev-parse", "--verify", "--quiet", name + "^{commit}"])
 
 
 def git_dir_of(repo) -> Optional[str]:
