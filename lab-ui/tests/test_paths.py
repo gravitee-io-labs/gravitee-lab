@@ -411,6 +411,7 @@ class Names(OnDisk):
                 ("local/local", "local", "local", False), ("local", "gravitee", "local", True)):
             with self.subTest(uid=uid):
                 self.assertEqual(paths.split_ref(uid), (ns, name))
+                self.assertEqual(paths.unit_id(ns, name), uid)
                 self.assertEqual(paths.origin(uid), ns)
                 self.assertEqual(paths.is_default(uid), default)
 

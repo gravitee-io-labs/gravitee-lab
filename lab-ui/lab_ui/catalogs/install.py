@@ -115,13 +115,8 @@ class Unsafe(CatalogError):
     folder."""
 
     def __init__(self, why, ns=None):
-        name = _called(ns) if ns else "This catalog"
+        name = registry.name_of(ns) if ns else "This catalog"
         super().__init__("damaged", DAMAGED.format(name=name), 409, why=_relative(why), id=ns)
-
-
-def _called(ns):
-    """The name a person knows catalog `ns` by: what the lock cached of its catalog.yml, else its namespace."""
-    return registry.lock_of(ns).get("name") or ns
 
 
 def _utc():
@@ -727,7 +722,8 @@ def already(address) -> str:
     for other in registry.entries():
         there = defaults.effective(other)[0] if other["kind"] == "git" else other.get("path")
         if shown and registry.display_address(there or "") == shown:
-            raise CatalogError("already_added", f"Already added as {_called(other['id'])}.", 409, id=other["id"])
+            raise CatalogError("already_added", f"Already added as {registry.name_of(other['id'])}.", 409,
+                               id=other["id"])
     return shown
 
 
@@ -738,7 +734,7 @@ def _free(ns, entry, held, address):
     if entry is not None:
         if entry.get("kind") == "git" and not held.get("pin"):
             return
-        raise CatalogError("already_added", f"Already added as {_called(ns)}.", 409, id=ns)
+        raise CatalogError("already_added", f"Already added as {registry.name_of(ns)}.", 409, id=ns)
     shown = already(address)
     listed = {row["id"] for row in defaults.read() if registry.display_address(row["url"]) == shown}
     registry.check_namespace(ns, taken=[one["id"] for one in registry.entries()], listed=listed)
@@ -1446,9 +1442,8 @@ def remove(ns: str, keep_settings: bool = True) -> dict:
         _step("remove:lock")
         registry.drop_lock(ns)
         _step("remove:stars")
-        default = paths.default_ns()
         for kind, name in units:
-            starred.moved(kind, name if ns == default else f"@{ns}/{name}")
+            starred.moved(kind, paths.unit_id(ns, name))
         _step("remove:done")
         return {"warning": warning}
 

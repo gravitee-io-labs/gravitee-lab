@@ -696,6 +696,11 @@ def lock_of(ns: str) -> dict:
     return read_lock()["catalogs"].get(ns) or _blank()
 
 
+def name_of(ns: str) -> str:
+    """The name a person knows catalog `ns` by: what the lock cached of its catalog.yml, else its namespace."""
+    return lock_of(ns).get("name") or ns
+
+
 def set_lock(ns: str, **fields) -> dict:
     """Sets fields of the lock entry of `ns` (made if it has none) and writes the file: read, change and write under
     the flock, so that two changes never lose one another, in this process or in another. A field set to None is

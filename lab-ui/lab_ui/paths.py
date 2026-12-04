@@ -139,6 +139,12 @@ def _split(uid):
     return default_ns(), uid
 
 
+def unit_id(ns, name):
+    """The id of the item `name` of the catalog `ns`, the inverse of _split: local/<name>, a bare name in the default
+    catalog, else @<ns>/<name>."""
+    return f"{LOCAL}/{name}" if ns == LOCAL else name if ns == default_ns() else f"@{ns}/{name}"
+
+
 def split_ref(uid):
     """(namespace, name) of an id, `@<default namespace>/x` too: "@acme-hub/bank" is ("acme-hub", "bank"), "local/x" is
     ("local", "x"), "bank" is (the default namespace, "bank"), which is None while no default file exists. NotFound

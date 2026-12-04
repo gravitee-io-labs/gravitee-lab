@@ -135,10 +135,6 @@ def between(store, frm: Optional[str], to: str, back: bool = False) -> Dict[str,
 # On disk
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _uid(ns, name):
-    return name if ns == paths.default_ns() else f"@{ns}/{name}"
-
-
 def _where(ns, kind, name):
     """An item's folder in its catalog, relative to the project; a setup's file."""
     file = paths.CATALOG_FILES[kind].format(ns=ns, name=name)
@@ -374,7 +370,7 @@ def follow(ns: str, found: Dict[str, Dict[str, str]], step=_quiet) -> List[dict]
             pairs.append((kind, away, home))
     done = []
     for kind, away, home in pairs:
-        old_uid, new_uid = _uid(ns, away), _uid(ns, home)
+        old_uid, new_uid = paths.unit_id(ns, away), paths.unit_id(ns, home)
         result = _machine(ns, kind, away, home, step)
         _on_file(paths.CATALOG_FILES[kind].format(ns=ns, name=away), paths.CATALOG_FILES[kind].format(ns=ns, name=home), step)
         _retarget(_includes(_where(ns, kind, away), _where(ns, kind, home), step), step)

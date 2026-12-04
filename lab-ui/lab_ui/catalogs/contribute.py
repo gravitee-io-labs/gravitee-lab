@@ -371,11 +371,6 @@ REFUSED = {"ST03": "{rel} has a name the Lab cannot install. Fix: use letters, d
            "ST13": "{rel} differs from another file only by case. Fix: rename one; a Mac cannot hold both."}
 
 
-def _uid(source, slug):
-    """The id of the item `slug` of the catalog `source`: local/<slug>, a bare name in the default catalog, else @<ns>/<slug>."""
-    return f"{LOCAL}/{slug}" if source == LOCAL else slug if source == paths.default_ns() else f"@{source}/{slug}"
-
-
 def collect(kind, slug, ns, source=LOCAL, moved=()) -> Copy:
     """The copy of the item `<source>/<slug>` (the personal item `local/<slug>` by default) for the catalog `ns`: the
     allow-list less what `store.rejections` refuses (what the Lab never installs), the compose file written again for its new
@@ -384,7 +379,7 @@ def collect(kind, slug, ns, source=LOCAL, moved=()) -> Copy:
     out and would be missed is a problem: a link, a file too large, a name a catalog cannot hold, a `.env` or a key that the
     compose file names."""
     before, after, head = _place(kind, slug, ns, source)
-    uid = _uid(source, slug)
+    uid = paths.unit_id(source, slug)
     data, why = registry._read(paths.ROOT / paths.unit_file(kind, uid), bare.TEXT_FILE, follow=False)
     problems = []
     if data is None:
@@ -1382,7 +1377,7 @@ def _remember_renames(to, items, mapping):
     kept = paths.read_record(path)   # one that does not read is moved aside, not overwritten
     kept = kept if isinstance(kept, dict) else {}
     for kind, _, slug in items:
-        kept[f"{kind}:{_uid(to, slug)}"] = dict(mapping)
+        kept[f"{kind}:{paths.unit_id(to, slug)}"] = dict(mapping)
     paths.write_atomic(path, json.dumps(kept, indent=2, sort_keys=True) + "\n")
 
 

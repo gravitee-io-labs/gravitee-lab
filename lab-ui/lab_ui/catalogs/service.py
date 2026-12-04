@@ -412,14 +412,10 @@ def _waiting():
     return f"Wait for {last.title}" if last and not last.done else _elsewhere()
 
 
-def _unit_id(ns, name):
-    return name if ns == paths.default_ns() else f"@{ns}/{name}"
-
-
 def _unit_ref(ns, key):
     """The (kind, id) of a unit of catalog `ns` by its `kind:name` key."""
     kind, _, name = key.partition(":")
-    return kind, _unit_id(ns, name)
+    return kind, paths.unit_id(ns, name)
 
 
 def _key(kind, uid):
@@ -430,7 +426,7 @@ def _key(kind, uid):
 def _unit_name(found, ns, key):
     """What a unit of a catalog is called, by its `kind:name` key, for a line about it."""
     kind, _, name = key.partition(":")
-    unit = ((found or {}).get(f"{kind}s") or {}).get(_unit_id(ns, name)) or {}
+    unit = ((found or {}).get(f"{kind}s") or {}).get(paths.unit_id(ns, name)) or {}
     return resolve.shown(unit.get("name") or name, NAME_CUT)
 
 
@@ -694,10 +690,6 @@ def _git(ns):
     return entry, held
 
 
-def _called(ns):
-    return registry.lock_of(ns).get("name") or ns
-
-
 def _address_text(address, branch):
     text = _text(address, "address").strip()
     if branch is not None and not isinstance(branch, str):
@@ -900,7 +892,7 @@ def add_listed(ns):
     with _changing():
         entry = registry.entry(ns)
         if entry is not None and registry.lock_of(ns).get("pin"):
-            raise CatalogError("already_added", f"Already added as {_called(ns)}.", 409, id=ns)
+            raise CatalogError("already_added", f"Already added as {registry.name_of(ns)}.", 409, id=ns)
         if entry is None:
             config = registry.read_config() or {"schema": 1, "catalogs": []}
             row = {"id": ns, "kind": "git", "url": tracked["url"], "auto": True, "added": _utc()}
@@ -1218,7 +1210,7 @@ def _changes_of(plan, ns, judged, verdicts, old_verdicts):
     changes = []
     for key in plan["updates"]:
         kind, name = key.split(":", 1)
-        uid = _unit_id(ns, name)
+        uid = paths.unit_id(ns, name)
         new, old = (verdicts.get((kind, uid)) or {}).get("surface"), (old_verdicts.get((kind, uid)) or {}).get("surface")
         if new is None or old is None:
             continue
@@ -1234,7 +1226,7 @@ def _plan(ns, op):
     {"upToDate": true}."""
     entry, held = _git(ns)
     if not held.get("pin"):
-        raise ValueError(f"{_called(ns)} has nothing installed yet")
+        raise ValueError(f"{registry.name_of(ns)} has nothing installed yet")
     try:
         target, moved = _targeted(ns, op, held)
     except bare.MissingObject:   # the cache is disposable: fetched again, with no lock held, and the step is made again
@@ -1276,7 +1268,7 @@ def _plan(ns, op):
         emptied = _movable_line(ns, plan["from"], plan["to"], plan["op"])
         def cannot_run(key):
             kind, _, name = key.partition(":")
-            return layers.why_not((judged.get(kind) or {}).get(_unit_id(ns, name)) or {}) is not None
+            return layers.why_not((judged.get(kind) or {}).get(paths.unit_id(ns, name)) or {}) is not None
         including = _on_includers(found, ns, plan.get("renamed") or {}, after, moved_files)
         # What includes a renamed item is asked again when the update is applied, as it is then
         plan["context"]["including"] = lambda: _on_includers(project.loaded()[0], ns, plan.get("renamed") or {}, after,
@@ -1296,8 +1288,8 @@ def _plan(ns, op):
         """What the dialog says of one item: the notes of its commits, what changes in it that a person decides on, and whether it
         is on now (`was`, the key it had, for an item it renames)."""
         kind, _, name = key.partition(":")
-        before = (found.get(f"{kind}s") or {}).get(_unit_id(ns, (was or key).partition(":")[2])) or {}
-        after_unit = (judged.get(kind) or {}).get(_unit_id(ns, name)) or {}
+        before = (found.get(f"{kind}s") or {}).get(paths.unit_id(ns, (was or key).partition(":")[2])) or {}
+        after_unit = (judged.get(kind) or {}).get(paths.unit_id(ns, name)) or {}
         return {"notes": list(dict.fromkeys(notes.get(key, []) + notes.get(was, []))),
                 "facts": facts.facts(before, after_unit) if before and after_unit else [], "on": (was or key) in lit}
 
@@ -1335,7 +1327,7 @@ def _on_includers(found, ns, renamed, after, moved):
     held = {}
     for old in sorted(renamed):
         kind, _, name = old.partition(":")
-        for one in _items_that_include(found, {(kind, _unit_id(ns, name))}, after):
+        for one in _items_that_include(found, {(kind, paths.unit_id(ns, name))}, after):
             if is_on(one) and not _follows(found, one, moved):
                 held.setdefault(old, one["name"])
     return held
@@ -1519,7 +1511,7 @@ def _removal(ns, entry):
         raise CatalogError("linked", install.LINKED, 409)
     found = project.loaded()[0]
     units = registry.units_of(ns)
-    going = {(kind, _unit_id(ns, name)) for kind, names in units.items() for name in names}
+    going = {(kind, paths.unit_id(ns, name)) for kind, names in units.items() for name in names}
     return {"held": _hold(ns, found) or _under_way_hold(ns, held), "items": sum(len(names) for names in units.values()),
             "folder": entry["kind"] == "folder", "breaks": [{k: one[k] for k in ("kind", "id", "name")}
                                                             for one in _items_that_include(found, going)],
@@ -1598,7 +1590,7 @@ def preflight(found, closure):
             if old.get("catalog") not in (None, paths.LOCAL):
                 _mark_damaged(old["catalog"])
                 raise Refused("damaged", f"{resolve.shown(old.get('name') or uid, NAME_CUT)} changed on disk after it was installed. Repair "
-                              f"{_called(old['catalog'])}, then start it again.", 409, id=old["catalog"])
+                              f"{registry.name_of(old['catalog'])}, then start it again.", 409, id=old["catalog"])
             continue
         if unit.get("file") in blocked:
             raise RuntimeError(f"{resolve.shown(unit['name'], NAME_CUT)} is blocked: {blocked[unit['file']]}")
@@ -1620,9 +1612,9 @@ def preflight(found, closure):
             _mark_damaged(ns)
             unit = bare.unit_key(changed[0])
             name = next((resolve.shown(one["name"], NAME_CUT) for kind, uid, one in units
-                         if _key(kind, uid) == unit), _called(ns))
-            raise Refused("damaged", f"{name} changed on disk after it was installed. Repair {_called(ns)}, then start it "
-                          "again.", 409, id=ns, files=changed)
+                         if _key(kind, uid) == unit), registry.name_of(ns))
+            raise Refused("damaged", f"{name} changed on disk after it was installed. Repair {registry.name_of(ns)}, "
+                          "then start it again.", 409, id=ns, files=changed)
 
 
 def _folder_name(text):
