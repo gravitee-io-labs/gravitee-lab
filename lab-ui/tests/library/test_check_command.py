@@ -719,7 +719,10 @@ class Pull(Folder):
             self.assertEqual(os.listdir(holder), [], "and the store it was filling is gone")
         [args] = calls
         self.assertIn("--progress", args, "git reports what it has received only when it is asked to")
-        self.assertIn("fetch", args)
+        self.assertEqual(args[2:], ["-c", "transfer.fsckObjects=true", "-c", "fetch.fsckObjects=true", "-c", "core.hooksPath=/dev/null",
+                                    "-c", "core.fsmonitor=false", "fetch", "--progress", "--no-tags", "--no-recurse-submodules", "--",
+                                    args[-3], "+refs/pull/7/head:refs/lab/pr", "+refs/heads/main:refs/lab/base"],
+                         "the fetch of a catalog, with nothing pruned: the store is new")
 
     @COMPOSE
     def test_a_pull_request_over_the_limit_is_refused_whatever_git_reports_on_the_way(self):
