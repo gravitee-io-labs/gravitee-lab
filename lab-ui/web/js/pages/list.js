@@ -252,7 +252,8 @@ const sourceName = (id) => (id === LOCAL ? "Personal" : id === IMPORTED ? "Impor
 
 // The picker lists the first catalog, then the others as they were added, then this machine
 function sourceOrder(entries) {
-  const rank = (id) => (id === firstId() ? -1 : id === LOCAL ? Infinity : added().findIndex((c) => c.id === id) >= 0 ? added().findIndex((c) => c.id === id) : added().length);
+  const ids = added().map((c) => c.id), first = firstId();
+  const rank = (id) => (id === first ? -1 : id === LOCAL ? Infinity : ids.includes(id) ? ids.indexOf(id) : ids.length);
   return entries.sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
 }
 
