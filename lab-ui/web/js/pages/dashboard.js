@@ -51,7 +51,6 @@ const BLOCKS = ["license", "count", "products", "cloud", "catalogs", "catalog", 
 const KINDS = [["playground", "playgrounds", "flask", "Playground"], ["setup", "setups", "layers", "Setup"], ["addon", "add-ons", "addons", "Add-on"]];
 const KIND_ICON = Object.fromEntries(KINDS.map(([kind, , symbol]) => [kind, symbol]));
 const KIND_NAME = Object.fromEntries(KINDS.map(([kind, , , name]) => [kind, name]));
-const CLOUD_NAME = "Gravitee Cloud";
 // The charts: the column of the samples each draws, and its tile's name
 const CHARTS = { cpu: 1, memory: 2 };
 const WARN = 0.85;    // the share of Docker's memory above which the figure warns, and
@@ -239,8 +238,7 @@ function cloudProductRow(unit) {
     open = act ? `<button class="btn" data-core-do="${esc(act.do)}">${esc(act.label)}</button>`
       : `<a class="btn" href="${esc(safeHref(p.url))}" target="_blank" rel="noopener" aria-label="Open console, ${esc(core.name)}">${icon("external")}<span class="dash-clip">Open console</span></a>`;
   } else if (check && check.state !== "ok") {
-    const [tone, said] = accountState(check);
-    status = stated(tone === "err" ? "issue" : tone, said, check.message);
+    status = accountStatus(check, check.message);
   }
   const where = environmentControl({ short: true }) || `<span class="dash-account" data-tip="${esc(core.name)}">${esc(core.environment.name)}</span>`;
   return { key: `product:${unit.id}`, cls: "dash-row dash-product", html: `
@@ -270,6 +268,11 @@ const account = (p) => (p.name === kindOf(p).name ? "" : p.name);
 
 // A state whose reason is its popover: the word, then the server's sentence
 const stated = (dot, word, why) => statusHtml(dot, word, { tip: why ? [word, why] : [] });
+// An account that cannot be read, as its state: the dot of its tone ("issue" for a refused token), its word, why
+const accountStatus = (check, why) => {
+  const [tone, word] = accountState(check);
+  return stated(tone === "err" ? "issue" : tone, word, why);
+};
 // A word with no dot, muted: what is not a state ("No account connected")
 const said = (word) => `<span class="muted">${esc(word)}</span>`;
 
@@ -298,7 +301,7 @@ function countLink(found, several) {
 // cannot be read (Replace Account Token, Check again), one not read yet.
 function cloudRow(state) {
   const row = (accounts, what, action = "") => ({ key: "cloud", cls: "dash-row dash-cloud", html: `
-    <span class="dash-name"><strong class="list-name" role="heading" aria-level="3">${CLOUD_NAME}</strong></span>
+    <span class="dash-name"><strong class="list-name" role="heading" aria-level="3">${PLATFORMS.cloud.name}</strong></span>
     <span class="dash-ver">${accounts}</span>
     <span class="dash-upd">${what}</span>
     <span class="dash-open">${action}</span>` });
@@ -312,11 +315,11 @@ function cloudRow(state) {
   const accounts = names ? `<span class="dash-account" data-tip="${esc(names)}" data-tip-cut>${esc(names)}</span>` : "";
   const wrong = platforms.find((p) => checks.has(p.id) && checks.get(p.id).state !== "ok");
   if (wrong) {
-    const check = checks.get(wrong.id), [tone, word] = accountState(check);
+    const check = checks.get(wrong.id);
     const action = asked.has(wrong.id) ? loading("Checking") : check.state === "invalid"
       ? `<button class="btn" data-account="${esc(wrong.id)}">Replace ${esc(kindOf(wrong).token)}</button>` : `<button class="btn" data-recheck="${esc(wrong.id)}">Check again</button>`;
     const why = platforms.length > 1 && check.message ? `${wrong.name}: ${check.message}` : check.message;
-    return row(accounts, stated(tone === "err" ? "issue" : tone, word, why), action);
+    return row(accounts, accountStatus(check, why), action);
   }
   if (platforms.some((p) => !checks.has(p.id))) return row(accounts, loading("Loading"));
   const found = platforms.flatMap((p) => gatewayList(p, checks.get(p.id)).map((g) => ({ p, g })));
