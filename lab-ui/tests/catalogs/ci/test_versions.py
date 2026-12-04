@@ -97,7 +97,8 @@ class Steps(Case):
         self.assertIn("left_out=1\n", target.read_text(encoding="utf-8"))
 
     def outputs(self, results, reload=None):
-        """Records `results` [(set, code)] of a plan of those sets, with the GitHub run around it: (code, out, {output: value})."""
+        """Records `results` [(set, code)] of a plan of those sets, with the GitHub run around it: (code, out, {output: value}).
+        A code None is a job that wrote no result."""
         jobs = [{"item": JOB["item"], "versions": json.dumps(found, sort_keys=True),
                  "name": f"Shop on APIM_VERSION {found['APIM_VERSION']}"} for found, _ in results]
         plan = self.folder / "plan.json"
@@ -105,7 +106,8 @@ class Steps(Case):
         folder = self.folder / "results"
         folder.mkdir(exist_ok=True)
         for index, (found, code) in enumerate(results):
-            self.result(f"results/{index}.json", found=found, code=code)
+            if code is not None:
+                self.result(f"results/{index}.json", found=found, code=code)
         target = self.folder / "output"
         target.write_text("", encoding="utf-8")
         run = {"GITHUB_OUTPUT": str(target), "GITHUB_SERVER_URL": "https://github.com", "GITHUB_REPOSITORY": "acme/catalog",
@@ -135,6 +137,17 @@ class Steps(Case):
         self.assertEqual((code, out), (0, "Shop: tested on APIM_VERSION 4.12.25\n"))
         self.assertEqual((said["tested"], json.loads(said["fixed"])[0]["title"]), ("true", "Shop does not work on Gravitee 4.12"))
         self.assertIn("| APIM_VERSION 4.12.25 | Works |", (self.catalog / "docs" / "compatibility.md").read_text(encoding="utf-8"))
+
+    def test_a_job_that_wrote_no_result_is_said_and_the_others_are_recorded(self):
+        after = {"playgrounds": {"shop": {**BUILT["playgrounds"]["shop"], "tested": [SET, BUILT["playgrounds"]["shop"]["tested"][0]]}}}
+        code, out, said = self.outputs([(SET, 0), ({**SET, "APIM_VERSION": "4.14.0"}, None)], reload=lambda: after)
+        self.assertEqual((code, out), (0, "Shop: tested on APIM_VERSION 4.12.25\n"))
+        self.assertEqual((said["missing"], said["tested"]), ("1", "true"))
+
+    def test_the_commit_of_the_lab_is_empty_when_git_cannot_say_it(self):
+        for answer, commit in (((0, "abc"), "abc"), ((128, "fatal: not a git repository"), ""), ((None, ""), "")):
+            with self.subTest(answer=answer), mock.patch.object(versions.updates, "_git", return_value=answer):
+                self.assertEqual(versions.lab_commit(), commit)
 
     def test_a_set_that_failed_is_tried_again_once_the_playground_or_the_lab_changed(self):
         tags = {"APIM_VERSION": ["4.13.1", "4.12.25"]}

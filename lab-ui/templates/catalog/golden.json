@@ -14,6 +14,6 @@
     ".github/workflows/e2e.yml": "7c780c98aa590c92dce2ac9a493a6042892ebd16df458d4d00ed158cf621440d",
     ".github/workflows/nightly.yml": "773211a6d6a582c68cd0b8cadb417857df1b26b19da1c32694706ff79a3e2196",
     ".github/workflows/publish.yml": "7fd852d7641232404d654bab14e5d08c8e84102925180535bac4295d4341c589",
-    ".github/workflows/versions.yml": "20b2b0d42e3a13fc77275df00482126a998280ecd535a6a5fd58943e834f2706"
+    ".github/workflows/versions.yml": "b3e0ebb0d3684a18ccf3ba6d1db30ea53019e5e2d08f1a9ad2963d5825644b08"
   }
 }

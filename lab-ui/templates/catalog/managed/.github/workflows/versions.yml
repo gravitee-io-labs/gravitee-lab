@@ -214,6 +214,15 @@ jobs:
         run: |
           echo "::error::$LEFT_OUT playground files were left out: the log of the step that writes says which and why"
           exit 1
+      # A try job that stopped before it wrote its result (cancelled, out of time) is in no matrix and no issue: the run fails, which
+      # opens the issue. The result of try cannot say it: a set that does not work fails its job too
+      - name: Say what did not run
+        if: ${{ !cancelled() && steps.record.outputs.missing != '' }}
+        env:
+          MISSING: ${{ steps.record.outputs.missing }}
+        run: |
+          echo "::error::$MISSING jobs of the plan gave no result: the log of the step that writes says which"
+          exit 1
 
   report:
     name: Report what does not work

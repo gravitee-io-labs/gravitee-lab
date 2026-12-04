@@ -11,8 +11,9 @@ of what is tried and what is kept are the Lab's (`lab_ui/compat.py`). Each step 
         Writes in the catalog at PATH the sets that passed: each file of DIR is `{item, versions, code}`, which a run wrote, and only
         a job of the plan (FILE, the matrix the plan wrote) whose code is 0 counts. Prints a line for each playground it wrote,
         with the sets it kept. A file it does not write the way a person writes it is left out and said (with `$GITHUB_OUTPUT`,
-        `left_out`, how many): the others are recorded. Each file is read again by the Lab once written: a `tested` that is not
-        the sets it meant, or any other change, puts every file back and fails (exit 1), so that nothing is pushed.
+        `left_out`, how many): the others are recorded. A job of the plan that wrote no result, a run that stopped before it
+        (cancelled, out of time), is said the same way (`missing`). Each file is read again by the Lab once written: a `tested`
+        that is not the sets it meant, or any other change, puts every file back and fails (exit 1), so that nothing is pushed.
         Every job that ran, passed or failed, is written in the matrix of the catalog, docs/compatibility.json, and in its page,
         docs/compatibility.md. With `$GITHUB_OUTPUT`: `tested` (true when a `tested` was written: the catalog has news for the
         Labs), `failing` and `fixed`, the issues to open and to close, one for each playground and minor version of Gravitee.
@@ -31,12 +32,11 @@ import datetime
 import hashlib
 import json
 import os
-import subprocess
 from pathlib import Path
 
 from ... import compat, e2e, paths
 from ...docker import compose
-from ...library import project
+from ...library import project, updates
 from .. import release as releases
 from ..rules import catalog_meta
 from . import Parser, Unavailable, Usage, entry, json_line, parsed, write_outputs
@@ -82,11 +82,8 @@ def fingerprint(folder):
 
 def lab_commit():
     """What a result was had on, of the Lab: its commit, since a seeder that changed may make a set work."""
-    try:
-        return subprocess.run(["git", "-C", str(paths.ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
-                              timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    code, out = updates._git("rev-parse", "HEAD")
+    return out if code == 0 else ""
 
 
 def read_matrix(folder):
@@ -176,14 +173,16 @@ def outcomes(planned, results, err):
 
 
 def record_matrix(folder, built, planned, results, err, lab):
-    """Writes each job that ran in the matrix and its page; (lines said, the issues to open, the issues to close). An exit code of
-    2 is a run that was not tried (a login or a setting only a person can give): it says nothing of the versions."""
+    """Writes each job that ran in the matrix and its page; (lines said, the issues to open, the issues to close, how many jobs of
+    the plan wrote no result, each said on `err`). An exit code of 2 is a run that was not tried (a login or a setting only a
+    person can give): it says nothing of the versions."""
     matrix = read_matrix(folder)
     server, repository, run_id = (os.environ.get(name, "") for name in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
     run = f"{server}/{repository}/actions/runs/{run_id}" if server and repository and run_id else ""
     today = datetime.date.today().isoformat()
-    said, failing, fixed = [], {}, {}
+    said, failing, fixed, ran = [], {}, {}, set()
     for job, code in outcomes(planned, results, err):
+        ran.add((job["item"], job["versions"]))
         kind, uid = e2e.parse(job["item"])
         unit = built["playgrounds"].get(uid)
         if kind != "playground" or unit is None or code == 2:
@@ -205,7 +204,9 @@ def record_matrix(folder, built, planned, results, err, lab):
         (folder / MATRIX).parent.mkdir(exist_ok=True)
         paths.write_atomic(folder / MATRIX, json.dumps(matrix, indent=2, sort_keys=True) + "\n")
         paths.write_atomic(folder / PAGE, page(matrix))
-    return said, list(failing.values()), list(fixed.values())
+    missing = [job["name"] for job in planned if (job["item"], job["versions"]) not in ran]
+    err.write("".join(f"No result: {name}\n" for name in missing))
+    return said, list(failing.values()), list(fixed.values()), len(missing)
 
 
 def _plain(sets):
@@ -263,10 +264,11 @@ def record_main(argv, out, err, **seams) -> int:
             paths.write_atomic(path, text, path.stat().st_mode & 0o777)
         err.write(f"{error}\n")
         return 1
-    lines, failing, fixed = record_matrix(folder, built, planned, results, err, seams.get("lab", lab_commit()))
+    lines, failing, fixed, missing = record_matrix(folder, built, planned, results, err, seams.get("lab", lab_commit()))
     out.write("".join(f"{line}\n" for line in [*said, *lines]))
     if os.environ.get("GITHUB_OUTPUT"):
-        write_outputs({**({"left_out": str(left_out)} if left_out else {}), **({"tested": "true"} if said else {}),
+        write_outputs({**({"left_out": str(left_out)} if left_out else {}), **({"missing": str(missing)} if missing else {}),
+                       **({"tested": "true"} if said else {}),
                        **({"failing": json_line(failing)} if failing else {}), **({"fixed": json_line(fixed)} if fixed else {})})
     return 0
 
