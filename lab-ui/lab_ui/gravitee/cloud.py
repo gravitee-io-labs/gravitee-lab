@@ -192,6 +192,13 @@ class _Client:
         except (ValueError, RecursionError):
             raise CloudError(f"{self.host} does not answer like Gravitee Cloud") from None
 
+    def _object(self, method, path, body=None):
+        """An object, as the service answers one."""
+        found = self._call(method, path, body)
+        if not isinstance(found, dict):
+            raise CloudError(f"{self.host} does not answer like Gravitee Cloud")
+        return found
+
 
 class Cloud(_Client):
     """A Cloud and the Account Token to call it with."""
@@ -208,8 +215,8 @@ class Cloud(_Client):
 
     def account(self, account):
         """An account by its id: {id, hrid, name, profile...}. Its hrid is no id here, the Cloud answers 401 to it."""
-        found = self._call("GET", f"/accounts/{_id(account)}")
-        if not isinstance(found, dict) or not isinstance(found.get("id"), str):
+        found = self._object("GET", f"/accounts/{_id(account)}")
+        if not isinstance(found.get("id"), str):
             raise CloudError(f"{self.host} does not answer like Gravitee Cloud")
         return found
 
@@ -224,10 +231,7 @@ class Cloud(_Client):
     def subscription(self, account):
         """What the account's plan allows: {gammaEnabled, maxNumberSaasGateways...}, the entitlements the Cloud says of
         itself."""
-        found = self._call("GET", f"/accounts/{_id(account)}/subscription")
-        if not isinstance(found, dict):
-            raise CloudError(f"{self.host} does not answer like Gravitee Cloud")
-        return found
+        return self._object("GET", f"/accounts/{_id(account)}/subscription")
 
     def organizations(self, account):
         """The organizations of an account, with the access points of each: [{id, name, accessPoints: [{target, scope}]}]."""
@@ -259,10 +263,8 @@ class Gate(_Client):
     def read(self, organization, environment):
         """The one cheap question that tells whether the token opens an environment: the first API of it, if any.
         The Cloud answers 401 to a token it refuses, that expired or that is for another environment."""
-        found = self._call("GET", f"{GATE}/v2/organizations/{_id(organization)}/environments/{_id(environment)}"
-                                  "/apis?perPage=1")
-        if not isinstance(found, dict):
-            raise CloudError(f"{self.host} does not answer like Gravitee Cloud")
+        self._object("GET", f"{GATE}/v2/organizations/{_id(organization)}/environments/{_id(environment)}"
+                            "/apis?perPage=1")
 
     def plugins(self, organization):
         """What the Management API of the Cloud has installed, by kind: {policy, endpoint, entrypoint, resource}, each
@@ -280,7 +282,4 @@ class Gate(_Client):
 
     def license(self, organization):
         """The license of the organization as the Management API says it: {tier, packs, features, expiresAt}."""
-        found = self._call("GET", f"{GATE}/v2/organizations/{_id(organization)}/license")
-        if not isinstance(found, dict):
-            raise CloudError(f"{self.host} does not answer like Gravitee Cloud")
-        return found
+        return self._object("GET", f"{GATE}/v2/organizations/{_id(organization)}/license")

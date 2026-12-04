@@ -366,6 +366,17 @@ class Wrong(Client):
             with self.subTest(text=text):
                 self.raises("unreachable", "does not answer like Gravitee Cloud", self.account(address))
 
+    def test_what_answers_an_object_answers_one(self):
+        asks = {"subscription": lambda address: cloud.Cloud(address, SECRET).subscription("acc"),
+                "license": lambda address: cloud.Gate(address, fake_cloud.CLOUD_TOKEN).license(ORGANIZATION)}
+        for name, ask in asks.items():
+            address, _ = self.scripted(lambda *asked: (200, '{"tier": "universe"}', None))
+            self.assertEqual(ask(address), {"tier": "universe"}, name)
+            for text in ("[]", "null", '"text"'):
+                address, _ = self.scripted(lambda *asked, text=text: (200, text, None))
+                with self.subTest(name=name, text=text):
+                    self.raises("unreachable", "does not answer like Gravitee Cloud", lambda: ask(address))
+
     def test_an_account_may_say_more_or_less_than_expected(self):
         for text, expected in [('{"id": "acc"}', {"id": "acc"}),
                                ('{"id": "acc", "hrid": null, "name": "N", "more": [1]}',
