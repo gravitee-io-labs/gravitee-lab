@@ -975,8 +975,8 @@ def _parser(prog: str):
     return Parser(prog=prog)
 
 
-def _say(text: str = "", out=None) -> None:
-    print(printable(text, keep=("\n",)), file=out or sys.stdout, flush=True)
+def _say(text: str = "") -> None:
+    print(printable(text, keep=("\n",)), flush=True)
 
 
 def _complain(text: str) -> None:
@@ -985,22 +985,19 @@ def _complain(text: str) -> None:
 
 def _lab_head(lab: Path) -> str:
     """The commit the Lab checkout is at, or ''."""
-    try:
-        result = gitx.run(["rev-parse", "HEAD"], cwd=str(lab), timeout=20)
-    except (gitx.CatalogError, OSError):
-        return ""
-    found = result.out.decode("utf-8", "replace").strip() if result.code == 0 else ""
+    result = _lab_git(lab)(["rev-parse", "HEAD"])
+    found = result.out.decode("utf-8", "replace").strip() if result is not None and result.code == 0 else ""
     return found if _COMMIT.fullmatch(found) else ""
 
 
 def _lab_origin(lab: Path) -> str:
     """OWNER/NAME of the `origin` of the Lab checkout, or ''."""
+    result = _lab_git(lab)(["remote", "get-url", "origin"])
+    if result is None or result.code != 0:
+        return ""
     try:
-        result = gitx.run(["remote", "get-url", "origin"], cwd=str(lab), timeout=20)
-        if result.code != 0:
-            return ""
         return gitx.parse_address(result.out.decode("utf-8", "replace").strip()).repo or ""
-    except (gitx.CatalogError, OSError, ValueError):
+    except (gitx.CatalogError, ValueError):
         return ""
 
 
@@ -1055,8 +1052,8 @@ def main_new(argv: List[str], lab: Optional[Path] = None) -> int:
                     ref = _lab_head(lab)
                     warning = (f"The Lab checkout has no release, so CI refuses its commit {ref[:7]} (SD11). Fetch its tags "
                                "(git fetch --tags), then run catalog.py upgrade --lab-ref latest --write.")
-                elif pin_problem(lab, ref, LEVEL):
-                    raise Usage(pin_problem(lab, ref, LEVEL))
+                elif problem := pin_problem(lab, ref, LEVEL):
+                    raise Usage(problem)
         params = {"id": args.id, "name": args.name, "maintainers": args.maintainers, "license": args.license, "images": args.images,
                   "description": args.description, "lab_repository": repository, "lab_ref": ref, "with": args.with_, "local": args.local}
         written = create(args.dir, params)
@@ -1156,10 +1153,7 @@ def main_upgrade(argv: List[str], lab: Optional[Path] = None) -> int:
                                    "maintainers": args.maintainers,
                                    "lab_repository": args.lab_repo or (_lab_origin(lab) if args.adopt else ""),
                                    "lab": lab, "legacy_lab": legacy_lab(root)})
-    except Usage as error:
-        _complain(str(error))
-        return 2
-    except TreeError as error:
+    except (Usage, TreeError) as error:
         _complain(str(error))
         return 2
     except (TemplateError, UpgradeError, OSError) as error:
@@ -1183,7 +1177,7 @@ def main_upgrade(argv: List[str], lab: Optional[Path] = None) -> int:
                                "them, then run again.")
         written = upgrade_apply(root, plan)
     except (UpgradeError, gitx.CatalogError) as error:
-        _complain(getattr(error, "message", None) or str(error))
+        _complain(str(error))
         return 2
     except OSError as error:
         _complain(f"catalog.py upgrade: {error.strerror or error}")
