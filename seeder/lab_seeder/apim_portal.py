@@ -310,15 +310,21 @@ def listing_body(scope, path, known, cross_ids, seen):
 
 
 def cross_ids(scope, parts):
-    """The crossId of each API export of the environment: what a listing may name. Read as written: only this value is rendered."""
+    """The crossId of each API export of the environment: what a listing may name. Read as written, only this value rendered,
+    unless the file is JSON only once its variables are replaced (a bare ${PORT}): that one is read as apim reads it."""
     found = set()
     for path in files(*parts, "apis", suffixes=(".json",)):
+        raw = path.read_text(encoding="utf-8")
         try:
-            cross = json.loads(path.read_text(encoding="utf-8")).get("api", {}).get("crossId")
+            try:
+                cross = json.loads(raw).get("api", {}).get("crossId")
+                cross = cross and common.render(cross, shown(path), provided=scope.provided)
+            except ValueError:
+                cross = common.render_json(raw, shown(path), scope.provided).get("api", {}).get("crossId")
         except (ValueError, AttributeError):
             raise SeedError(f"{shown(path)}: it is not an API export") from None
         if cross:
-            found.add(common.render(cross, shown(path), provided=scope.provided))
+            found.add(cross)
     return found
 
 

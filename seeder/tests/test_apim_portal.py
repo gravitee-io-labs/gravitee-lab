@@ -600,6 +600,12 @@ class Listings(Portals):
         self.assertEqual(self.sent("POST", "portal-navigation-items")[0]["area"], "TOP_NAVBAR")
         self.assertEqual(self.sent("PUT", FEEDS[0])[0]["apiId"], "api-1")
 
+    def test_an_export_that_is_json_only_once_its_variables_are_replaced_is_found_by_its_cross_id(self):
+        self.env(PORT="8080")
+        self.file("apis/batch-status.json", '{"api": {"name": "Batch status", "crossId": "mallard-batch-status", "port": ${PORT}}}')
+        self.run_seed()
+        self.assertEqual(sorted(i["apiId"] for i in self.items("API")), ["api-1", "api-2"])
+
     def test_a_folder_that_was_unpublished_is_published_with_what_is_in_it_before_the_item(self):
         self.seeded()
         events = ident("mallard", "folder", "/event-feeds")
