@@ -1705,6 +1705,16 @@ def _judge_units(inputs, raw, core, addons, setups, playgrounds):
     return verdicts
 
 
+def _precedence(units, default, catalogs):
+    """The keys of `units` ({key: unit}) in the order of precedence (resolve.precedence_order): the default catalog's,
+    this machine's, then the other catalogs' in the order they were added."""
+    by_namespace = {}
+    for key, unit in units.items():
+        by_namespace.setdefault(unit["catalog"], []).append(key)
+    known = [default, paths.LOCAL, *(ns for ns in catalogs if ns not in (default, paths.LOCAL))]
+    return resolve.precedence_order(by_namespace, known)
+
+
 def _claims(inputs, core, units, tiers, owned, closures, verdicts):
     """Who keeps a name (T21) and the audience of what a unit brings (T24): the lines are added to the verdicts.
     The platform claims first, then the default catalog's units, this machine's, and the other catalogs' in the order they
@@ -1718,11 +1728,7 @@ def _claims(inputs, core, units, tiers, owned, closures, verdicts):
                        "containers": sorted(service["container_name"] for service in _services_of(core_config or core).values()
                                             if isinstance(service.get("container_name"), str)),
                        "volumes": sorted(core_config.get("volumes") or core.get("volumes") or ())}
-    by_namespace = {}
-    for key, unit in units.items():
-        by_namespace.setdefault(unit["catalog"], []).append(key)
-    known = [default, paths.LOCAL, *(ns for ns in catalogs if ns not in (default, paths.LOCAL))]
-    order = resolve.precedence_order(by_namespace, known)
+    order = _precedence(units, default, catalogs)
     blocked = {key for key, verdict in verdicts.items() if verdict["state"] == "blocked"}
     for key, line in resolve.collisions([platform, *order], owned, closures, blocked).items():
         verdicts[key] = trust.add_reason(verdicts[key], "T21", line)
@@ -1899,11 +1905,7 @@ def _gateways(addons, default, catalogs):
     """State.platform.gateways: for each kind of platform, the id of the add-on that runs its gateway on this machine, or
     None. The first, in the order of precedence, that says it runs one and can start: not blocked, read by this Lab,
     missing no catalog (resolve.gateway_addon, the one definition)."""
-    by_namespace = {}
-    for uid, addon in addons.items():
-        by_namespace.setdefault(addon["catalog"], []).append(("addon", uid))
-    known = [default, paths.LOCAL, *(ns for ns in catalogs if ns not in (default, paths.LOCAL))]
-    order = [uid for _, uid in resolve.precedence_order(by_namespace, known)]
+    order = _precedence(addons, default, catalogs)
     return {kind: resolve.gateway_addon(addons, kind, order) for kind in platforms.KINDS}
 
 
