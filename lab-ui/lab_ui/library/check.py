@@ -1478,7 +1478,7 @@ def problems(sharing=None):
         kind, uid = paths.unit_of(sharing) or (None, None)
         if kind:
             found += [(sharing, message) for message in _unit(kind, uid, project, raw)]
-            if kind == "playground":
+            if kind == "playground" and sharing in raw:   # Compose could not read it: _noticed says why
                 found += [(sharing, message) for message in _alone(project["playgrounds"][uid])]
             extra = list(_ports(project, raw, sharing))
     return [*_noticed(project, raw, found, {CORE_FILE, sharing}), *found, *extra, *_skills(), *_agents()]

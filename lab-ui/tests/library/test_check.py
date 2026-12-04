@@ -724,6 +724,17 @@ class Sharing(Machine):
         check.problems(sharing=WHOAMI)
         alone.assert_not_called()
 
+    def test_a_playground_compose_cannot_read_is_said_so_not_loaded_alone(self):
+        self.whoami()
+        sandbox = unit("local", "playground", "sandbox")
+        self.machine([*self.units, member("local", "playground", "sandbox", ["sandbox"])])
+        del self.given["raw"][sandbox]
+        self.given["problems"].append({"file": sandbox, "message": "boom"})
+        self.built = project.build(self.given)
+        alone = self.patch(check, "_alone", return_value=[])
+        self.assertEqual(self.found(sandbox, sharing=sandbox), [(sandbox, "Compose cannot read it: boom")])
+        alone.assert_not_called()
+
     def test_a_port_published_twice_is_the_problem_of_what_is_of_this_machine(self):
         raw = self.whoami()
         raw["services"]["whoami"]["ports"] = [port(9411)]   # Jade's, which comes first
