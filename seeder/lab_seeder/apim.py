@@ -128,6 +128,11 @@ def users_named(api, source_id, path="/users"):
         page += 1
 
 
+def find_user(api, source, source_id, path="/users"):
+    """The user of the organization with this source and id, None for none."""
+    return next((user for user in users_named(api, source_id, path) if user.get("source") == source), None)
+
+
 def every(api, path, what=None):
     """Every row of a v2 list of the management API, asked page by page."""
     out, page = [], 1
@@ -324,6 +329,53 @@ def subscribe(api, v2, api_id, application_id, plan_id, key=None, configuration=
     return api.post(f"{v2}/apis/{api_id}/subscriptions", json=body).json()
 
 
+def held_or_subscribed(api, v2, section, api_id, application_id, plan_id, key, label, plural, **extra):
+    """The subscription of the application to the plan, made unless the application holds one, and accepted when the seed
+    made it and the plan left it pending. One an earlier seed made and lost the answer of is adopted. It is recorded and
+    logged under `section`, with `plural` and the `extra` keys; its status is the one it has now."""
+    held = held_subscription(api, v2, api_id, application_id, plan_id)
+    if held:
+        if not recorded(section, "subscription", held["id"]):
+            adopted(section, "subscription", label, held["id"], api=api_id, **extra)
+        if held.get("status") == "PENDING" and recorded(section, "subscription", held["id"]):
+            accept(api, v2, api_id, held["id"], key)
+            log(section, f"  ✓ Subscription accepted: {label}")
+            return {**held, "status": "ACCEPTED"}
+        log(section, f"  Subscription exists: {label}")
+        return held
+    with making(section, "subscription", plural, label, missing=True, api=api_id, **extra):
+        made = subscribe(api, v2, api_id, application_id, plan_id, key)
+        record(section, "subscription", plural, label, made["id"], api=api_id, **extra)
+    if made.get("status") == "PENDING":
+        accept(api, v2, api_id, made["id"], key)
+    log(section, f"  ✓ Subscribed: {label}")
+    return {**made, "status": "ACCEPTED"}
+
+
+def paused_as_mode_says(section, api, v2, api_id, sub, found, label, route=None):
+    """Pauses a subscription while the controls that name it (`found`) are on, and resumes it while they are off, with the
+    routes the Console calls: a paused subscription lets no call of its application through, and keeps its keys. A `route`
+    the caller gives, for a subscription no control names, is taken as it is. Only one the seed made, in the record of
+    `section`, is changed."""
+    route = route or controls.align_subscription(sub.get("status"), found)
+    state = controls.mode()
+    if found and not route:
+        log(section, f"  Controls of {label} are {state}: {controls.named(found)}")
+    if not route:
+        return
+    if not recorded(section, "subscription", sub["id"]):
+        log(section, f"! Subscription {label} is not one the seed made: "
+                     + (f"control {controls.named(found)} leaves it as it is" if found else "it is left as it is"))
+        return
+    api.post(f"{v2}/apis/{api_id}/subscriptions/{sub['id']}/{route}", what=f"Subscription {label}")
+    controls.touched()
+    if found:
+        log(section, f"  ✓ Controls of {label} put back, {state}: {controls.named(found)} "
+                     f"(subscription {'paused' if route == '_pause' else 'resumed'})")
+    else:
+        log(section, f"  ✓ Subscription resumed: {label}")
+
+
 def code_of(answer):
     """The technical code of a refusal of the platform, None when it says none."""
     try:
@@ -480,8 +532,7 @@ class ApiManagement:
 
     def find_user(self, source, source_id):
         """The user of the platform with this source and id, None for none."""
-        found = users_named(self.api, source_id, f"{self.org_v1}/users")
-        return next((user for user in found if user.get("source") == source), None)
+        return find_user(self.api, source, source_id, f"{self.org_v1}/users")
 
     def appears(self, source, source_id):
         """The user the platform has just made from a group, which its search may list a moment later; None when it never does."""
@@ -791,7 +842,7 @@ class ApiManagement:
     def said(name, found):
         """What an import of the file did to the controls: it wrote them as the mode says."""
         if found:
-            log(SECTION, f"  Controls of {name} are {'on' if controls.protected() else 'off'}: {controls.named(found)}")
+            log(SECTION, f"  Controls of {name} are {controls.mode()}: {controls.named(found)}")
 
     @staticmethod
     def as_mode_says(definition, found):
@@ -821,7 +872,7 @@ class ApiManagement:
         except controls.Missing as e:
             log(SECTION, f"! {name}: {e}")
             return False
-        state = "on" if controls.protected() else "off"
+        state = controls.mode()
         if changed:
             if not self.update_entity(api_id, live, name):
                 return False
@@ -983,7 +1034,7 @@ class ApiManagement:
                 accept(self.api, self.v2, api["id"], existing["id"], key)
                 existing, changed = {**existing, "status": "ACCEPTED"}, True
             log(SECTION, f"✓ Subscription updated: {label}" if changed else f"Subscription exists: {label}")
-            self.paused_as_mode_says(api["id"], existing, found, label)
+            paused_as_mode_says(SECTION, self.api, self.v2, api["id"], existing, found, label)
             return
         by_itself = plan.get("validation") == "AUTO"   # a plan that accepts what is asked for as soon as it is asked
         if pending and by_itself:
@@ -1006,25 +1057,8 @@ class ApiManagement:
         if sub.get("status") == "PENDING" and not pending:
             accept(self.api, self.v2, api["id"], sub["id"], key)
         log(SECTION, f"✓ Subscription: {label}" + (" (pending)" if pending else ""))
-        self.paused_as_mode_says(api["id"], {**sub, "status": "PENDING" if pending else "ACCEPTED"}, found, label)
-
-    def paused_as_mode_says(self, api_id, sub, found, label):
-        """Pauses the subscription while its controls are on, and resumes it while they are off, with the routes the Console
-        calls: a paused subscription lets no call of its application through, and keeps its keys. Only one the seed made is
-        changed."""
-        route = controls.align_subscription(sub.get("status"), found)
-        state = "on" if controls.protected() else "off"
-        if found and not route:
-            log(SECTION, f"  Controls of {label} are {state}: {controls.named(found)}")
-        if not route:
-            return
-        if not recorded(SECTION, "subscription", sub["id"]):
-            log(SECTION, f"! Subscription {label} is not one the seed made: control {controls.named(found)} leaves it as it is")
-            return
-        self.api.post(f"{self.v2}/apis/{api_id}/subscriptions/{sub['id']}/{route}", what=f"Subscription {label}")
-        controls.touched()
-        log(SECTION, f"  ✓ Controls of {label} put back, {state}: {controls.named(found)} "
-                     f"(subscription {'paused' if route == '_pause' else 'resumed'})")
+        paused_as_mode_says(SECTION, self.api, self.v2, api["id"], {**sub, "status": "PENDING" if pending else "ACCEPTED"}, found,
+                            label)
 
     def callback(self, found, api_id, spec, label):
         """The callback of a push subscription that is not what its file says: the update of the subscription, which the Console
