@@ -42,7 +42,7 @@ from .manifest import NAME_LIMIT, RESERVED_NAMES, with_legacy
 from .report import ERROR, INFO, WARNING, Problem, printable
 from .rules import catalog_meta, say, table
 from .rules.codeowners import OwnerError, maintainers as parse_maintainers, parse as parse_owners
-from .tree import FolderTree, TreeError
+from .tree import REGULAR, FolderTree, TreeError
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "templates" / "catalog"
 STANDARD = ".github/standard.json"
@@ -369,17 +369,26 @@ def standard_for(given: dict) -> dict:
             "platforms": ["linux/amd64"], "standard": LEVEL}
 
 
+class _Refused(ValueError):
+    """JSON that the parser reads and the standard refuses: the message is the SD04 phrase."""
+
+
 def _no_twins(pairs):
     out = {}
     for key, value in pairs:
         if key in out:
-            raise ValueError(f"{printable(key)[:SHOWN]} is written twice")
+            raise _Refused(f"{printable(key)[:SHOWN]} is written twice")
         out[key] = value
     return out
 
 
 def _constant(name):
-    raise ValueError("it holds a number that is not one")
+    raise _Refused("it holds a number that is not one")
+
+
+def _level(value) -> Optional[int]:
+    """The declared level when it is a good one: a whole number (not a bool) from 1 to 999."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 999 else None
 
 
 def parse_standard(raw: bytes) -> Tuple[Optional[dict], List[Tuple[str, str]]]:
@@ -393,16 +402,14 @@ def parse_standard(raw: bytes) -> Tuple[Optional[dict], List[Tuple[str, str]]]:
         return None, [(ERROR, "the file is nested too deep to be read")]
     except UnicodeDecodeError:
         return None, [(ERROR, "the file is not UTF-8 text")]
-    except ValueError as error:
-        message = str(error)
-        if "written twice" in message or "not one" in message:
-            return None, [(ERROR, message)]
+    except _Refused as error:
+        return None, [(ERROR, str(error))]
+    except ValueError:
         return None, [(ERROR, "the file is not JSON")]
     if not isinstance(data, dict):
         return None, [(ERROR, "the file is not a JSON object")]
     found: List[Tuple[str, str]] = []
-    level = data.get("standard")
-    if not isinstance(level, int) or isinstance(level, bool) or not 1 <= level <= 999:
+    if _level(data.get("standard")) is None:
         found.append((ERROR, "standard is a whole number from 1: the level of the managed files in this repository"))
     if data.get("form") != "inline":
         found.append((ERROR, "form is inline"))
@@ -445,13 +452,11 @@ def declared(tree) -> Declared:
     entry = tree.entry(STANDARD)
     if entry is None:
         return Declared(False, None, [], None)
-    raw = tree.read(STANDARD, STANDARD_LIMIT + 1) if entry.mode in ("100644", "100755") else None
+    raw = tree.read(STANDARD, STANDARD_LIMIT + 1) if entry.mode in REGULAR else None
     if raw is None:
         return Declared(True, None, [(ERROR, "it is not a file that can be read")], None)
     data, problems = parse_standard(raw)
-    level = data.get("standard") if data and isinstance(data.get("standard"), int) and not isinstance(data.get("standard"), bool) \
-        and 1 <= data["standard"] <= 999 else None
-    return Declared(True, data, problems, level)
+    return Declared(True, data, problems, _level(data.get("standard")) if data else None)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -520,7 +525,7 @@ def _file(tree, path: str) -> Tuple[str, Optional[str]]:
     entry = tree.entry(path)
     if entry is None:
         return "missing", None
-    if entry.mode not in ("100644", "100755") or entry.size > TEXT_LIMIT:
+    if entry.mode not in REGULAR or entry.size > TEXT_LIMIT:
         return "odd", None
     data = tree.read(path, TEXT_LIMIT)
     return ("file", data.decode("utf-8", "replace")) if data is not None else ("odd", None)
