@@ -254,7 +254,7 @@ function localRow(unit, state) {
   const product = data?.products.find((found) => found.id === unit.id);
   const text = product?.deployed ? version(product.deployed, true) : unit.version ? version(unit.version, true) : NONE;
   const status = statusHtml("off", "Not used", { quiet: true, tip: ["Not used", `${unit.name} runs in Gravitee Cloud: Start all does not start it here`] });
-  return { key: `local:${unit.id}`, cls: "dash-row dash-product dash-idle dash-local", html: `
+  return { key: `local:${unit.id}`, cls: "dash-row dash-product dash-idle", html: `
     <span class="dash-name">${dotOf(unit)}<span class="list-name">This machine<span class="sr-only">, ${esc(unit.name)}</span></span></span>
     <span class="dash-ver"><span class="sr-only">Version </span>${text}</span>
     <span class="dash-upd"><span class="sr-only">Status </span>${status}</span>
@@ -456,7 +456,7 @@ const figure = (text, of = "", id = "") => `<span class="dash-figure"><span clas
 // `paintValues`, as the load comes), its live figure and what it is a share of, its chart
 const meter = (label, id, of) => {
   const mark = `<span class="dash-mark" aria-hidden="true">${icon("info")}</span>`;
-  const named = data && !down() ? `<span class="dash-weigh" data-top="${id}">${tipHtml(`${label}${mark}`, { title: "Heaviest containers" }, "", label, { short: true })}</span>` : label;
+  const named = data && !down() ? `<span data-top="${id}">${tipHtml(`${label}${mark}`, { title: "Heaviest containers" }, "", label, { short: true })}</span>` : label;
   return `<span class="dash-label">${named}</span>${figure("—", data && !down() ? `of ${of}` : "", id)}${data && !down() ? chart(id) : ""}`;
 };
 

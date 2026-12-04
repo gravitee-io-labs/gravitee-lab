@@ -44,7 +44,7 @@
 .dash-heads { height: var(--h-head); border-top: 1px solid var(--border); }
 .dash-product, .dash-cloud { min-height: var(--h-row); }
 .dash-name { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.dash-cloud > .dash-name, .dash-heads > :first-child, .dash-local > .dash-name { padding-left: calc(9px + var(--sp-2)); }
+.dash-cloud > .dash-name, .dash-heads > :first-child, .dash-idle > .dash-name { padding-left: calc(9px + var(--sp-2)); }
 .dash-name .list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-dot { display: inline-flex; flex: none; }
 .dash-ver, .dash-upd { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--h-pill); white-space: nowrap; }   /* a cell keeps its line while it waits for what it says */
@@ -160,8 +160,6 @@
 .dash-cell.dash-storage { grid-template-columns: auto auto; grid-template-areas: "label tail" "value tail"; justify-content: start; column-gap: var(--sp-5); }
 .dash-tail { grid-area: tail; display: inline-flex; align-items: center; gap: var(--sp-2); }
 .dash-unused { display: inline-flex; }
-/* The load's label says which containers weigh most: its popover opens on the label, which shows its mark and takes no more room */
-.dash-weigh .tip-btn { gap: 6px; padding: 0; color: inherit; font: inherit; }
 /* The memory of Docker running out: its figure warms, then reddens, before a container is killed for want of it */
 [data-value][data-level="warn"] { color: var(--warn); }
 [data-value][data-level="err"] { color: var(--err); }
@@ -363,12 +361,10 @@
 .pg-phase > .progress { position: absolute; grid-column: 2 / -1; inset: auto 0 2px; }
 .pg-progress-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 0 var(--pad) var(--pad); }
 
-/* The guide to read before a start, with its accounts beside it */
-.pg-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 340px; overflow: clip; }
-/* The guide under the details, before a start: with its accounts beside it, else across the card */
-.pg-read { margin-top: var(--gap); }
+/* The guide under the details, before a start: with its accounts beside it, a line between them, else across the card */
+.pg-read { display: grid; grid-template-columns: minmax(0, 1fr) 340px; overflow: clip; margin-top: var(--gap); }
 .pg-read.alone { grid-template-columns: minmax(0, 1fr); }
-.pg-read.alone .guide { border-right: 0; }
+.pg-read:not(.alone) > .guide { border-right: 1px solid var(--border); }
 /* The side stays in view while the guide scrolls, under the page's head. Its longest list, the services, scrolls
    within it, a shade at the edge where more follows: what to open and the logins never leave the screen. */
 .pg-side { position: sticky; top: var(--head); align-self: start; max-height: calc(100dvh - var(--head));
@@ -401,7 +397,7 @@
 .pg-split.guide-hidden :is(.pg-guide-pane, .pg-divider) { display: none; }
 .pg-split.guide-hidden .pg-uis { border-top: 0; }
 .pg-split .pg-pane { min-width: 0; min-height: 0; overflow: auto; }
-.pg-split .guide { border-right: 0; padding-top: 0; }   /* next to the UIs the page selector is the top of the panel, below */
+.pg-split .guide { padding-top: 0; }   /* next to the UIs the page selector is the top of the panel, below */
 /* A guide made narrow leaves its text the room its margins took: the panel is the container, the guide its own */
 .pg-guide-pane { container: guide-pane / inline-size; }
 @container guide-pane (max-width: 440px) { .pg-guide-pane .guide { --inline: 16px; } }
@@ -482,7 +478,7 @@ body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
    these (1, or the share the person chose, playground.js); the controls in it keep theirs. */
 .guide { --text-scale: 1; --flow: calc(16px * var(--text-scale)); --media: 56em; --inline: 28px; padding: 20px var(--inline) 36px;
   font-size: calc(15px * var(--text-scale)); line-height: 1.7; color: var(--text-2); min-width: 0;
-  border-right: 1px solid var(--border); overflow-wrap: break-word; container: guide / inline-size; }
+  overflow-wrap: break-word; container: guide / inline-size; }
 .guide > :first-child { margin-top: 0; }
 .guide :is(p, ul, ol, blockquote, table, pre, figure, hr) { margin: 0 0 var(--flow); }
 /* A picture or a diagram is not text: it grows with the panel up to --media, not across a screen */
@@ -629,12 +625,12 @@ body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
 /* The guide to read before a start, too narrow for its accounts beside it: what to open, the logins and the services come
    first, in columns, then the guide */
 @container (max-width: 900px) {
-  .pg-workspace { grid-template-columns: 1fr; }
-  .pg-workspace .guide { border-right: 0; }
-  .pg-workspace .pg-side { order: -1; position: static; max-height: none; display: grid;
+  .pg-read { grid-template-columns: 1fr; }
+  .pg-read:not(.alone) > .guide { border-right: 0; }
+  .pg-read .pg-side { order: -1; position: static; max-height: none; display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); border-bottom: 1px solid var(--border); }
-  .pg-workspace .pg-side section + section { border-top: 0; }
-  .pg-workspace .pg-side .pg-side-services { overflow: visible; background: none; }
+  .pg-read .pg-side section + section { border-top: 0; }
+  .pg-read .pg-side .pg-side-services { overflow: visible; background: none; }
 }
 
 /* --- Logs ------------------------------------------------------------------------------- */
@@ -983,7 +979,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .editor-host { flex: 1; min-height: 0; position: relative; }
 /* A markdown file as it reads: the guide of a playground's page, over the width of its pane */
 .editor-preview { flex: 1; min-height: 0; overflow: auto; }
-.editor-preview .guide { padding: 24px 32px 40px; border-right: 0; }
+.editor-preview .guide { padding: 24px 32px 40px; }
 .editor-loading { position: absolute; inset: 0; display: grid; place-items: center; }
 /* The text area that stands in for the editor when it cannot load */
 .editor-plain {
@@ -1165,7 +1161,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
   .welcome-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .welcome-rail { border-right: 0; border-bottom: 1px solid var(--border); gap: var(--sp-3); padding: var(--sp-3); }
   .welcome-steps { grid-auto-flow: column; }
-  .welcome-step-text span, .welcome-rail .welcome-source, .welcome-step.guide .welcome-step-text span { display: none; }
+  .welcome-step-text span, .welcome-rail .welcome-source { display: none; }
   .welcome-main .welcome-panel { padding: var(--sp-5) var(--sp-4); }
   .welcome-actions { padding-inline: var(--sp-4); }
   .welcome-main { position: static; }   /* the close button goes to the corner of the dialog, over the steps */
