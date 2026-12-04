@@ -113,10 +113,11 @@ def up(project, containers):
     a running app, services: the services whose container runs, ready: those of them that are ready as a job judges
     it (healthy, running without a health check: container_steps), created: those that have a container, done: the
     one-shots that ended well}. A seed runs only while it seeds."""
-    alive = {name for name, container in containers.items() if service_state(container, False, False)["running"]}
+    states = {name: service_state(container, False, False) for name, container in containers.items()}
+    alive = {name for name, found in states.items() if found["running"]}
     services = project["services"]
     ready = {name for name in alive if not (services.get(name) or {}).get("oneshot")
-             and service_state(containers[name], False, False)["key"] in ("healthy", "running")}
+             and states[name]["key"] in ("healthy", "running")}
     return {"platform": any(services[name]["owner"]["kind"] == "platform" for name in alive & set(services)),
             "groups": {group["id"] for group in project["groups"]
                        if all(name in alive or services[name]["oneshot"] for name in group["services"])},
@@ -765,7 +766,7 @@ def _playground(c, playground, addons, created):
     item = _item(c, playground, _folded(c, names, on), on, is_up, names)
     brought = [name for aid in playground["addons"] if aid in addons for name in addons[aid]["services"]]
     stop, needs = _plan(c, "playground", uid, "stop"), seed_reason(project, c["state"], c["up"], playground)
-    reseed = c["wait"] or c["unread"] or (None if on else f"{playground['name']} is off") or needs
+    reseed = _reason(c) or (None if on else f"{playground['name']} is off") or needs
     return {**item, **{key: playground[key] for key in PLAYGROUND_KEYS},
             # Its apps, then the consoles of its add-ons, then those it lists
             "links": _links(c, playground["services"], brought, frames.names(playground.get("consoles"))),
@@ -1081,7 +1082,8 @@ def build(project, state, containers, job, failures, license_features, docker, c
         applying = layers.applies(project, sorted(on), {**states, **on_way}, set(causes))
     late = {**{name: reasons.why(project["services"][name], containers[name], cause, (changed or {}).get(name, ()))
                for name, cause in causes.items()}, **{name: {"kind": "absent"} for name in applying["creates"]}}
-    waiting = {name: _unlicensed(license_status) for name in held(project, containers)}
+    unlicensed = _unlicensed(license_status)
+    waiting = dict.fromkeys(held(project, containers), unlicensed)
     services = _services(project, state, containers, states, late, waiting)
     running = up(project, containers)
     # What the job is stopping does not count as running: no other row says that its start would stop it
@@ -1097,7 +1099,7 @@ def build(project, state, containers, job, failures, license_features, docker, c
          "services": services, "created": created, "blind": bool(docker["error"]) or not loaded,
          "changing": changing, "behind": set(causes), "why": late, "applies": applying,
          "license": license_status, "held": set(waiting),
-         "unlicensed": _unlicensed(license_status), "kinds": {record["kind"] for record in platforms},
+         "unlicensed": unlicensed, "kinds": {record["kind"] for record in platforms},
          "unlicensing": license.unapplied(project, containers, license_status["digest"])
          if license_status and license_status["status"] == "none" else [],
          "deployed": deployed or {},
