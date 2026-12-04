@@ -200,18 +200,10 @@ def _place(source, places):
 
 
 def _ignore(folder: Path):
-    """What is never copied of a folder: caches, settings (any .env but .env.example), Git and what a seed recorded, a link
-    that leads out of the folder, and what its build leaves out (its .dockerignore, when its patterns are plain names: one that
-    lets files back in with `!` or names a path with `/` is matched from the root by Docker, which a name cannot say, and is
-    left to the build)."""
-    never = list(NEVER)
-    own = folder / ".dockerignore"
-    if own.is_file():
-        lines = [line.strip().removeprefix("**/") for line in own.read_text(encoding="utf-8").splitlines()
-                 if line.strip() and not line.lstrip().startswith("#")]
-        if not any(line.startswith("!") or "/" in line.rstrip("/") for line in lines):
-            never += [line.rstrip("/") for line in lines]
-    names = shutil.ignore_patterns(*never)
+    """What is never copied of a folder: caches, settings (any .env but .env.example), Git and what a seed recorded, and a link
+    that leads out of the folder. A build's .dockerignore travels with its folder and the build applies it: Docker matches its
+    patterns from the root and always sends the Dockerfile, which a name matched at every depth cannot say."""
+    names = shutil.ignore_patterns(*NEVER)
     root = folder.resolve()
 
     def ignore(directory, entries):
@@ -264,8 +256,9 @@ def _without(services, dropped):
         return
     for service in services.values():
         env = service.get("environment") or {}
-        if any(key.startswith(ALERTS) for key in env):
-            for key in [key for key in env if key.startswith(ALERTS)]:
+        gone = [key for key in env if key.startswith(ALERTS)]
+        if gone:
+            for key in gone:
                 del env[key]
             env[f"{ALERTS}_enabled"] = "false"
 
@@ -273,7 +266,9 @@ def _without(services, dropped):
 def _short_port(port):
     host = f"{port['host_ip']}:" if port.get("host_ip") else ""
     proto = "" if port.get("protocol", "tcp") == "tcp" else "/" + port["protocol"]
-    return f"{host}{port['published']}:{port['target']}{proto}" if port.get("published") else f"{port['target']}{proto}"
+    if not host and not port.get("published"):
+        return f"{port['target']}{proto}"
+    return f"{host}{port.get('published') or ''}:{port['target']}{proto}"   # 127.0.0.1::8090: loopback, any host port
 
 
 def _short_volume(volume):
@@ -348,7 +343,7 @@ def _services(config, keep, gathered, root: Path):
                     (root / to).mkdir(parents=True, exist_ok=True)
                 else:
                     _copy(source, root / to)
-                volume = {**{key: value for key, value in volume.items() if key != "bind"}, "source": f"./{to.as_posix()}"}
+                volume = {**volume, "source": f"./{to.as_posix()}"}   # its options too (an SELinux label, a propagation)
             volumes.append(volume)
         service["volumes"] = volumes or None
         build = service.get("build")
@@ -379,8 +374,8 @@ def _written_order(gathered):
                 inside = True
             elif line and not line[0].isspace() and not line.startswith("#"):
                 inside = False
-            elif inside and SERVICE_LINE.match(line) and SERVICE_LINE.match(line).group(1) not in order:
-                order.append(SERVICE_LINE.match(line).group(1))
+            elif inside and (found := SERVICE_LINE.match(line)) and found.group(1) not in order:
+                order.append(found.group(1))
     return order
 
 
@@ -405,7 +400,7 @@ def _scalar(value):
     """A value as YAML writes it: plain when it reads back as the same text, else in double quotes (JSON's, which YAML reads)."""
     if value is None:
         return "null"
-    if isinstance(value, bool) or isinstance(value, (int, float)):
+    if isinstance(value, (int, float)):   # True and False too: bool is an int
         return json.dumps(value)
     text = str(value)
     if PLAIN.fullmatch(text) and not TAKEN.fullmatch(text) and ": " not in text and " #" not in text and not text.endswith(":") \
@@ -460,10 +455,10 @@ def _compose_text(name, unit, services, config, kept):
     networks = {net for service in services.values() for net in (service.get("networks") or [])}
     doc = {"name": name, "services": services}
     for key, used in (("networks", networks), ("volumes", named)):
-        kept_ = {each: {k: v for k, v in (spec or {}).items() if k != "name" and v not in ({}, None, [])} or None
+        kept_ = {each: {k: v for k, v in (spec or {}).items() if k != "name" and v not in ({}, None, [])}
                  for each, spec in (config.get(key) or {}).items() if each in used}
         if kept_:
-            doc[key] = {each: spec or {} for each, spec in kept_.items()}
+            doc[key] = kept_
     doc = _settled(doc, {row["key"]: row.get("default") or "" for row in kept})
     text = "\n".join(_yaml(doc)) + "\n"
     head = (f"# {unit['name']}: {' '.join((unit.get('description') or '').split())}\n"
