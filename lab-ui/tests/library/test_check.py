@@ -525,6 +525,10 @@ class Playgrounds(Machine):
                 self.assertIn(shape, [{key: one[key] for key in ("file", "message")} for one in self.built["catalog_problems"]["fixture"]])
         self.assertEqual(self.playground(meta={"consoles": ["acme-website", "acme-website"]}),
                          ["x-gravitee.consoles: acme-website is listed twice"])
+        # Without the core, no service is known: what the list says of itself is still told
+        welcome = {**self.built["playgrounds"]["welcome"], "consoles": ["nothing", "nothing"]}
+        self.assertEqual(list(check._consoles(welcome, {**self.built, "core_loaded": False})),
+                         ["x-gravitee.consoles: nothing is listed twice"])
 
     def test_a_console_can_be_shown_again_signed_in_as_one_of_its_accounts(self):
         # A persona's tab: the same service, as the username of one of its accounts, once for each

@@ -432,12 +432,12 @@ def _consoles(playground, project):
             yield f"x-gravitee.consoles: {name} is listed twice" + (f" as {user}" if user else "")
         if user is not None and user not in users:
             yield f"x-gravitee.consoles: {name} is shown as {user}, which is no username of its accounts"
+    if not project["core_loaded"]:   # without the core, no service is known: its problem is the one to fix
+        return
     mine = {("playground", playground["id"]), *(("addon", aid) for aid in playground["addons"])}
     for name in frames.names(consoles):
         service = project["services"].get(name)
         owner = service and (service["owner"]["kind"], service["owner"]["id"])
-        if not project["core_loaded"]:   # without the core, no service is known: its problem is the one to fix
-            continue
         if not service or not service["consoles"] or not (owner[0] == "platform" or owner in mine):
             yield f"x-gravitee.consoles: {name} is not a service with a console that this playground runs"
         elif owner[0] == "platform" and not _frameable(service):
