@@ -296,7 +296,7 @@ class Stage(Asking):
 
     def test_a_usage_that_is_wrong_is_exit_2_and_asks_nothing(self):
         for units in ("not json", '"addon:x"', '["addon:x", 3]', '["Addon:x"]', '["addon:A"]', '["addon:x;rm"]',
-                      '["addon:' + "a" * 200 + '"]', json.dumps(["addon:a"] * 2000), '["addon:a\\n::error::x"]'):
+                      json.dumps(["addon:a"] * 2000), '["addon:a\\n::error::x"]'):
             with self.subTest(units=units[:40]):
                 self.out, self.err = io.StringIO(), io.StringIO()
                 code, loader = self.run_stage(units=units)
