@@ -52,9 +52,11 @@ RULES = table([
 
 _FRONTEND = re.compile(r"(?:docker\.io/)?docker/dockerfile(?::[\w.-]{1,128})?(?:@sha256:[0-9a-f]{64})?")
 _DIRECTIVE = re.compile(r"#\s{0,8}([A-Za-z]{1,16})\s{0,8}=\s{0,8}(\S.{0,512})\Z")
-# At the start of a word outside quotes, where the builder looks: `<<<`, `$((1<<X))` and `"a <<B"` open nothing. A quoted span is
-# matched too, after the here-document so that `<<"EOF"` still opens one, to step over the `<<` it holds
-_HEREDOC = re.compile(r"(?<!\S)[0-9]{0,9}<<(-?)\s{0,4}([\"']?)([A-Za-z_][A-Za-z0-9_]{0,64})\2|\"(?:[^\"\\]|\\.?)*(?:\"|\Z)|'[^']*(?:'|\Z)")
+# At the start of a word outside quotes, where the builder looks: `<<<`, `$((1<<X))`, `"a <<B"` and `\ <<B` open nothing. A quoted
+# span and an escaped character with the rest of its word are matched too, to step over the `<<` they hold; the builder's lexer
+# escapes with a backslash whatever the escape directive says
+_HEREDOC = re.compile(r"(?<!\S)[0-9]{0,9}<<(-?)\s{0,4}([\"']?)([A-Za-z_][A-Za-z0-9_]{0,64})\2|\"(?:[^\"\\]|\\.?)*(?:\"|\Z)|'[^']*(?:'|\Z)"
+                      r"|\\.[^\s\"'\\]*")
 _SOURCE_URL = re.compile(r"(?:https?://|git@|git://|ssh://)|\.git(?:#|\Z)", re.I)
 _ARG_USE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]{0,64})(?::?-([^}${]{0,256}))?\}|([A-Za-z_][A-Za-z0-9_]{0,64}))")
 _PAIR = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]{0,255})=(\"[^\"]*\"|'[^']*'|\S+)")
@@ -122,7 +124,7 @@ def instructions(text: str) -> Tuple[List[Instruction], Dict[str, Tuple[int, str
         keyword, rest = keyword.upper(), rest.strip()
         if keyword in ("RUN", "COPY", "ADD", "ONBUILD"):
             for marker in _HEREDOC.finditer(joined[:65536]):
-                if marker.group(3) is None:   # a quoted span
+                if marker.group(3) is None:   # a quoted span or an escape
                     continue
                 strip_tabs, word = marker.group(1) == "-", marker.group(3)
                 body = []
