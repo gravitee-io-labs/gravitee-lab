@@ -187,6 +187,13 @@ def _size(count: int, unit: str) -> str:
     return f"{count // (1024 * 1024)} MB" if unit == "bytes" else f"{count} {unit}"
 
 
+def _file_problem(code: str, entry) -> Problem:
+    """A store code about one file: ST09 with its size and its limit in KB, any other on its path alone."""
+    if code == "ST09":
+        return problem(RULES, code, entry.path, n=-(-entry.size // 1024), m=read_limit(entry.path) // 1024)
+    return problem(RULES, code, entry.path)
+
+
 def _from_store(entries) -> List[Problem]:
     """The findings that are `store.rejections`' and `store.overflows`'."""
     listing = [store.Entry(each.mode, "0" * 40, each.size, each.path) for each in entries]
@@ -201,10 +208,8 @@ def _from_store(entries) -> List[Problem]:
                 continue
             unit_codes.add((code, where))
             found.append(problem(RULES, code, where))
-        elif code == "ST09":
-            found.append(problem(RULES, code, entry.path, n=-(-entry.size // 1024), m=read_limit(entry.path) // 1024))
         else:
-            found.append(problem(RULES, code, entry.path))
+            found.append(_file_problem(code, entry))
     for over in store.overflows(listing):
         where = _scope_folder(over.scope) if over.scope else ""
         label = where or "The catalog"
@@ -224,10 +229,7 @@ def _outside(entries, skip: Set[str]) -> List[Problem]:
         code = store.refusal(store.Entry(entry.mode, "0" * 40, entry.size, entry.path))
         if code is None or code == "ST07":
             continue
-        if code == "ST09":
-            found.append(problem(RULES, code, entry.path, n=-(-entry.size // 1024), m=read_limit(entry.path) // 1024))
-        else:
-            found.append(problem(RULES, code, entry.path))
+        found.append(_file_problem(code, entry))
     return found
 
 
