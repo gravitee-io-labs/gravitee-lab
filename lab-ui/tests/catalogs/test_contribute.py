@@ -183,6 +183,12 @@ class Vouched(Seam):
             found = contribute._vouched({"playgrounds": {"local/bank": {"tested": []}}}, "local/bank", copy)
             self.assertEqual(found.text, 'x-gravitee:\n  tested:\n    - APIM_VERSION: "4.12.0"\n  category: Demo\n')
             self.assertEqual(found.problems, [])
+        app = b"services: {}\n"   # the compose file of an app, listed before the playground's own: never the one written
+        copy = contribute.Copy({"playgrounds/bank/apps/web/compose.yml": ("100644", app),
+                                "playgrounds/bank/compose.yml": ("100644", text.encode())}, text, text, [])
+        found = contribute._vouched({"playgrounds": {"local/bank": {"tested": []}}}, "local/bank", copy)
+        self.assertEqual(found.files["playgrounds/bank/apps/web/compose.yml"][1], app)
+        self.assertEqual(found.files["playgrounds/bank/compose.yml"][1], found.text.encode())
 
     def test_a_file_with_no_x_gravitee_block_is_told_to_declare_it(self):
         text = "services: {}\n"

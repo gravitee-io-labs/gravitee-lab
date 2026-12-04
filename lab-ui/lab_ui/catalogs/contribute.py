@@ -395,8 +395,7 @@ def collect(kind, slug, ns, source=LOCAL, moved=()) -> Copy:
     except ValueError:
         kept = ""
         problems.append("compose.yml is not UTF-8 text.")
-    table = [(paths.unit_file(kind, uid), f"{paths.CATALOGS_DIR}/{ns}/{head}")] if kind == "setup" else [(before, after)]
-    table += list(moved)
+    table = [(_here(kind, uid), _target(kind, slug, ns)), *moved]
     text = moves.repoint(kept, before, after, table)
     where, place = str((paths.ROOT / paths.unit_file(kind, uid)).parent), (before, after, table)
     if kind == "setup":
@@ -639,8 +638,7 @@ def _staged_all(items, ns):
     for kind, slug, _ in items:
         _, after, head = _place(kind, slug, ns)
         there = f"{stage}/setups" if kind == "setup" else f"{stage}/{kind}s/{slug}"
-        here = f"{paths.CATALOGS_DIR}/{ns}/{head}" if kind == "setup" else after
-        table.append((here, f"{stage}/{head}" if kind == "setup" else there))
+        table.append((_target(kind, slug, ns), f"{stage}/{head}" if kind == "setup" else there))
         places[(kind, slug)] = (after, there, head)
     try:
         os.mkdir(top, 0o755)
@@ -714,7 +712,7 @@ def _vouched(project, uid, copy) -> Copy:
         return copy._replace(problems=[*copy.problems, "Its file has no x-gravitee block to say the versions it ran on. Fix: add "
                                                       "x-gravitee.tested with the versions it started on."])
     files = dict(copy.files)
-    head = next(path for path in files if path.endswith("/compose.yml"))
+    head = _place("playground", uid.rsplit("/", 1)[-1], LOCAL)[2]   # not an app's compose.yml
     files[head] = (files[head][0], text.encode("utf-8"))
     return copy._replace(files=files, text=text)
 
