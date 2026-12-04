@@ -1227,7 +1227,7 @@ def apply_update(ns: str, plan: dict, confirm_history: bool = False) -> None:
         including = including() if callable(including) else {}
         if including:   # an item that is on includes a renamed one where the Lab cannot write it again
             raise CatalogError("held", f"Turn off {next(iter(including.values()))} first.", 409)
-        movable(ns, plan["from"], plan["to"], plan["op"])
+        movable(ns, plan["from"], plan["to"], plan["op"])   # reads the renames now: a refusal changes nothing
         if plan["rewritten"] and not confirm_history:
             raise CatalogError("history_changed", "This catalog was rewritten or moved. Confirm to update anyway.", 409)
         going, ours = set(plan["files"]["remove"]), set((registry.read_manifest(ns) or {}).get("files") or ())
@@ -1237,7 +1237,6 @@ def apply_update(ns: str, plan: dict, confirm_history: bool = False) -> None:
             if blocking:   # the machine's file where the catalog now puts one of its own: nothing is started
                 raise Unsafe(f"{blocking} is in the way of {path}", ns)
         label = plan["op"]
-        renames.between(registry.store_dir(ns), plan["from"], plan["to"], label == "undo")   # read now: a refusal changes nothing
         _step(f"{label}:pending")
         registry.set_lock(ns, pending={"op": label, "from": plan["from"], "to": plan["to"]})
         _roll(ns, plan["from"], plan["to"], label, plan.get("meta"))
