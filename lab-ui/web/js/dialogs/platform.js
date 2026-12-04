@@ -26,15 +26,17 @@ const select = (id) => `<select id="${id}" required></select>`;
 const options = (environments, chosen) => environments.map((env) =>
   `<option value="${esc(env.id)}" ${env.id === chosen ? "selected" : ""}>${esc(env.name)}</option>`).join("");
 // The environments of a platform, as its page lists them: the ones given, else asked of the platform. Nothing when it
-// cannot be asked, which is said in a toast.
+// cannot be asked, or the platform refuses or does not answer, which is said in a toast.
 async function environmentsOf(platform, given) {
   if (given) return given;
   try {
-    return (await api(`/api/platforms/${platform.id}/check`, {})).environments;
+    const found = await api(`/api/platforms/${platform.id}/check`, {});
+    if (found.state === "ok") return found.environments;
+    toast(found.message || "Its environments cannot be read", true);
   } catch (err) {
     toast(err.message, true);
-    return null;
   }
+  return null;
 }
 
 // What a gateway made for an environment is called: its own, so that two of them are told apart in Gravitee Cloud. The Cloud takes

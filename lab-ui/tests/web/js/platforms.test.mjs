@@ -1494,6 +1494,21 @@ test("a platform that cannot be read says so in a toast and opens no form", asyn
   globalThis.fetch = fetchWas;
   assert.ok(!isOpen(form));
   assert.deepEqual(toasts(), ["Lab UI offline"]);
+  // A platform that refuses or does not answer is no list of environments: its own words, not an empty form
+  const create = formOf("gateway-name");
+  create.parent.close();
+  for (const [check, said] of [
+    [{ state: "invalid", message: "Gravitee Cloud refuses this token", environments: [], gateways: [] }, "Gravitee Cloud refuses this token"],
+    [{ state: "unreachable", environments: [], gateways: [] }, "Its environments cannot be read"],
+  ]) {
+    server.check = check;
+    page.ids.toasts.replaceChildren();
+    await openCreateGateway({ platform: PLATFORM, environmentId: "x", done: () => {} });
+    await openCloudToken({ platform: PLATFORM, environmentId: "x", done: () => {} });
+    assert.ok(!isOpen(create) && !isOpen(form));
+    assert.deepEqual(toasts(), [said, said]);
+  }
+  server.check = null;
 });
 
 // --- Use an environment ----------------------------------------------------------------
