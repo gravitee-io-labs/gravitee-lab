@@ -81,7 +81,7 @@ ENTRIES_PROBLEM = "{count} of the catalogs in the file that lists them could not
 RECORD_PROBLEM = ("The file that records installed catalogs could not be read ({why}), so every catalog shows as not "
                   "downloaded. Check them again to download them.")
 RECORDS_PROBLEM = ("{count} of the records in the file that records installed catalogs could not be read and {are} left "
-                   "out: the catalogs they record show as not downloaded until they are checked again.")
+                   "out: the catalog of such a record shows as not downloaded until it is checked again.")
 
 
 class CatalogError(Exception):
