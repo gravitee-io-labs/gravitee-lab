@@ -142,13 +142,12 @@ class Pieces(Case):
         services = {"gw": {"environment": {"gravitee_alerts_alertengine_enabled": "true"}}}
         standalone._without(services, set())
         self.assertEqual(services["gw"]["environment"], {"gravitee_alerts_alertengine_enabled": "true"}, "kept, it stays linked")
-
-    def test_the_product_it_unlinks_is_the_alert_engine_of_the_core_and_its_link_settings(self):
         core = fixtures.CORE.read_text(encoding="utf-8")
-        self.assertIn(f"\n  {products.ALERT_ENGINE}:\n", core)
+        self.assertIn(f"\n  {products.ALERT_ENGINE}:\n", core, "the service of the core it leaves out")
         link = re.search(r"^x-alert-engine-client:.*\n((?:  .*\n)+)", core, re.M).group(1)
-        keys = [line.split(":")[0].strip() for line in link.splitlines()]
-        self.assertTrue(keys and all(key.startswith(products.ALERTS) for key in keys), keys)
+        services = {"gw": {"environment": {line.split(":")[0].strip(): "x" for line in link.splitlines()}}}
+        standalone._without(services, {products.ALERT_ENGINE})
+        self.assertEqual(services["gw"]["environment"], {"gravitee_alerts_alertengine_enabled": "false"}, "the core's link, whole")
 
 
 class Folder(Case):
