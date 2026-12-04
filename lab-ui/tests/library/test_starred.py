@@ -2,6 +2,7 @@
 deleted, in the temporary project folder of test_personal. No Docker."""
 
 import json
+import threading
 import unittest
 
 from lab_ui import paths
@@ -29,6 +30,22 @@ class Stars(Folder):
         starred.star(self.project, "playground", "welcome", False)
         starred.star(self.project, "setup", "overlook", False)   # not starred: nothing changes
         self.assertEqual(self.saved(), {"addon": ["kazoo", "local/whoami"]})
+
+    def test_two_stars_at_once_are_both_kept(self):
+        # the server answers each request in its own thread: two stars sent together each read the file, then write it
+        def star(kind, uid):
+            together.wait()
+            starred.star(self.project, kind, uid, True)
+
+        for _ in range(20):
+            (self.root / starred.FILE).unlink(missing_ok=True)
+            together = threading.Barrier(2)
+            threads = [threading.Thread(target=star, args=one) for one in (("addon", "kazoo"), ("playground", "welcome"))]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            self.assertEqual(self.saved(), {"addon": ["kazoo"], "playground": ["welcome"]})
 
     def test_the_state_says_it_of_every_item(self):
         starred.star(self.project, "setup", "overlook", True)
