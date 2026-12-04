@@ -33,6 +33,7 @@ command.
 
 Python 3.9 and later, standard library only."""
 
+import hashlib
 import os
 import posixpath
 import re
@@ -116,8 +117,12 @@ LOCAL_TAG = re.compile(r"[^a-z0-9._-]+")
 def local_tag(unit: str, service: str) -> str:
     """The name a service that builds and has no image is built under: `lab-ci/` and the unit and the service, lowercase, with
     anything Docker does not allow in a name written as a dash (`playground:Bank` and `Web_1` give
-    `lab-ci/playground-bank-web_1:ci`)."""
-    return "lab-ci/" + LOCAL_TAG.sub("-", f"{unit}-{service}".lower()).strip("-.")[:100] + ":ci"
+    `lab-ci/playground-bank-web_1:ci`). A name too long for it keeps its start and the hash of the whole pair, so two services
+    never share a tag."""
+    name = LOCAL_TAG.sub("-", f"{unit}-{service}".lower()).strip("-.")
+    if len(name) > 100:
+        name = name[:87].rstrip("-.") + "-" + hashlib.sha256(f"{unit}\x00{service}".encode()).hexdigest()[:12]
+    return "lab-ci/" + name + ":ci"
 
 
 def one(unit: Loaded, name: str, service: dict, platform: str, root: str, seeders: Tuple[Tuple[str, ...], str],

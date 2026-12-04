@@ -165,6 +165,25 @@ class Commands(Disk):
         self.assertEqual(build.local_tag("playground:Bank", "Web_1"), "lab-ci/playground-bank-web_1:ci")
         self.assertNotEqual(build.local_tag("addon:x", "a"), build.local_tag("addon:y", "a"))
 
+    def test_two_long_names_that_differ_only_at_the_end_have_two_tags(self):
+        a = "addon:" + "a" * 150
+        self.assertNotEqual(build.local_tag(a + "x", "web"), build.local_tag(a + "y", "web"))
+        self.assertNotEqual(build.local_tag(a, "web"), build.local_tag(a, "api"))
+        for tag in (build.local_tag(a, "web"), build.local_tag(a + "x", "web")):
+            self.assertRegex(tag, r"^lab-ci/[a-z0-9][a-z0-9._-]*:ci$")
+            self.assertLessEqual(len(tag), 120)
+
+    def test_two_services_with_no_image_of_a_unit_with_a_long_name_are_both_built(self):
+        services = {}
+        for name in ("web", "api"):
+            services[name] = self.service(name, context=self.app(name=name))
+            services[name].pop("image")
+        unit = self.unit(services, name="b" * 150)
+        specs, problems, rows = build.specs_of([unit], "linux/amd64", self.root, self.lab, local=True)
+        self.assertEqual((problems, rows), ([], []))
+        self.assertEqual([each.service for each in specs], ["web", "api"])
+        self.assertEqual(len({each.image for each in specs}), 2)
+
     def test_a_service_with_no_image_that_builds_the_labs_seeder_is_the_labs_too(self):
         seed = {"build": {"context": os.path.join(self.lab, "seeder"), "dockerfile": "Dockerfile"}}
         specs, problems, rows = self.specs({"bakery-seed": seed}, local=True)
