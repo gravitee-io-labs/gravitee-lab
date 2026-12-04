@@ -110,7 +110,7 @@ The engine holds no item, so the **E2E** workflow tries the canary of the defaul
 | `<item>` | It starts on a machine with no lab, as it does from the Lab UI: the start ends well (a playground's seed too), its containers are up and none is in an issue, and its consoles answer | A maintainer approves it after reading the change: it runs your code with the CI license |
 | `E2E result` | Everything above ended well. This is the check that has to pass before a merge | |
 
-The canary also runs every night on `main`, and a failure opens an issue.
+The canary also runs every night on `main`: a failure opens an issue, which the next night that passes closes.
 
 An item that cannot be tried by CI (it needs a setting only a person can give, such as a token) is reported as *not tried* in the summary of the job, and a maintainer tries it by hand. The pull request of a fork waits for a maintainer, who runs it after reading it ([Maintaining](docs/maintaining.md#end-to-end-runs)). To try an item on your machine, run `make e2e ID=<kind>:<id>` on a machine that holds no lab: it refuses one that does, since it removes what it starts.
 

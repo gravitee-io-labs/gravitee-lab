@@ -84,8 +84,9 @@ it there and leave the number empty. *Items* is `canary`, or items as `kind:id` 
 
 The page of a job lists what was tried and how long each step took, and under a failure the log of each container that was not up. An item
 that cannot be tried in CI (it needs a setting only a person gives, a token for instance) says *not tried*, with a warning: try it by hand.
-A night that fails opens an issue with the label `e2e-nightly`, or adds to the one that is open. The usual causes are a moving tag that
-changed (`latest`, `amp-demo-latest`), a product release that changed an API a seed calls, and a registry that was down: the log says which.
+A night that fails opens an issue with the label `e2e-nightly`, or adds to the one that is open; the next night that passes closes it,
+with a link to its run. The usual causes are a moving tag that changed (`latest`, `amp-demo-latest`), a product release that changed an
+API a seed calls, and a registry that was down: the log says which.
 
 ## Publishing a version
 
