@@ -106,7 +106,7 @@ class Subscription(Seed):
         self.assertEqual((tools.id, tools.target, tools.describe()), ("kill", "Agent → Tools (Accounts)",
                                                                        "subscription 'Agent → Tools (Accounts)'"))
         with self.assertRaisesRegex(controls.Missing, r"subscription 'Agent → Tools \(Accounts\)' is pending"):
-            controls.align_subscription("PENDING", [tools], True)
+            controls.align_subscription("PENDING", [tools])
         with self.assertRaisesRegex(common.SeedError, r"^controls.yaml: kill names subscription 'Agent → LLM \(Agents\)', which no seed file has$"):
             controls.finish()
         controls.of("subscription", "Agent → LLM (Agents)")
@@ -123,17 +123,12 @@ class Subscription(Seed):
 
     def test_on_it_is_paused_and_off_it_is_resumed_and_a_subscription_so_already_needs_nothing(self):
         [control] = self.declare("kill: {subscription: {application: Agent, api: LLM, plan: Agents}}\n")
-        for status, enabled, route in (("ACCEPTED", True, "_pause"), ("PAUSED", True, None),
-                                       ("PAUSED", False, "_resume"), ("ACCEPTED", False, None)):
-            with self.subTest(status=status, enabled=enabled):
-                self.assertEqual(controls.align_subscription(status, [control], enabled), route)
-        self.assertIsNone(controls.align_subscription("ACCEPTED", [], True), "no control: nothing to do")
-
-    def test_the_mode_decides_when_the_state_is_not_given(self):
-        [control] = self.declare("kill: {subscription: {application: Agent, api: LLM, plan: Agents}}\n")
-        self.assertEqual(controls.align_subscription("ACCEPTED", [control]), "_pause", "the default mode is on")
-        self.env(SEED_PROTECTIONS="off")
-        self.assertEqual(controls.align_subscription("PAUSED", [control]), "_resume")
+        for status, mode, route in (("ACCEPTED", "on", "_pause"), ("PAUSED", "on", None),
+                                    ("PAUSED", "off", "_resume"), ("ACCEPTED", "off", None)):
+            with self.subTest(status=status, mode=mode):
+                self.env(SEED_PROTECTIONS=mode)
+                self.assertEqual(controls.align_subscription(status, [control]), route)
+        self.assertIsNone(controls.align_subscription("ACCEPTED", []), "no control: nothing to do")
 
     def test_a_subscription_that_is_neither_accepted_nor_paused_is_an_error(self):
         [control] = self.declare("kill: {subscription: {application: Agent, api: LLM, plan: Agents}}\n")
@@ -141,7 +136,7 @@ class Subscription(Seed):
             with self.subTest(status=status), self.assertRaisesRegex(
                     controls.Missing, f"^control kill: subscription 'Agent → LLM \\(Agents\\)' is {str(status).lower()}, "
                                       "only an accepted subscription is paused$"):
-                controls.align_subscription(status, [control], True)
+                controls.align_subscription(status, [control])
 
 
 class Failover(Seed):
@@ -173,10 +168,11 @@ class Failover(Seed):
         [control] = self.declare("outage: {api: LLM, failover: true}\n")
         api = {"name": "LLM", "failover": {"enabled": True, "maxRetries": 1, "slowCallDuration": 30000,
                                            "forceNextEndpointOnFailure": True}}
-        self.assertTrue(controls.align_failover(api, [control], enabled=False))
+        self.env(SEED_PROTECTIONS="off")
+        self.assertTrue(controls.align_failover(api, [control]))
         self.assertEqual(api["failover"], {"enabled": False, "maxRetries": 1, "slowCallDuration": 30000,
                                            "forceNextEndpointOnFailure": True})
-        self.assertFalse(controls.align_failover(api, [control], enabled=False))
+        self.assertFalse(controls.align_failover(api, [control]))
         self.env(SEED_PROTECTIONS="on")
         self.assertTrue(controls.align_failover(api, [control]))
         self.assertIs(api["failover"]["enabled"], True)
@@ -185,13 +181,14 @@ class Failover(Seed):
         [control] = self.declare("outage: {api: LLM, failover: true}\n")
         for api in ({"name": "LLM"}, {"failover": None}, None):
             with self.subTest(api=api), self.assertRaisesRegex(controls.Missing, "^control outage: api 'LLM' has no failover$"):
-                controls.align_failover(api, [control], enabled=False)
+                controls.align_failover(api, [control])
 
     def test_the_steps_and_the_failover_are_aligned_each_by_its_own_function(self):
         found = self.declare("outage: {api: LLM, failover: true}\nguard: {api: LLM, flow: Prompt, steps: {request: [Guard]}}\n")
         flows = json.loads(json.dumps(FLOWS))
-        self.assertTrue(controls.align(flows, found, enabled=False), "the failover control is no flow to look for")
-        self.assertFalse(controls.align_failover({"failover": {"enabled": False}}, found, enabled=False),
+        self.env(SEED_PROTECTIONS="off")
+        self.assertTrue(controls.align(flows, found), "the failover control is no flow to look for")
+        self.assertFalse(controls.align_failover({"failover": {"enabled": False}}, found),
                          "a step control is no failover")
 
 
@@ -227,60 +224,57 @@ class Aligning(Seed):
 
     def test_the_steps_a_control_names_are_switched_and_the_others_left_as_they_are(self):
         flows = json.loads(json.dumps(FLOWS))
-        self.assertTrue(controls.align(flows, [GUARD], enabled=False))
+        self.env(SEED_PROTECTIONS="off")
+        self.assertTrue(controls.align(flows, [GUARD]))
         self.assertEqual([s.get("enabled") for s in flows[0]["request"]], [False, False, None])
         self.assertEqual(flows[1], FLOWS[1], "the same step in another flow")
         self.assertEqual(flows[0]["response"], FLOWS[0]["response"], "the same name in the other phase")
-        self.assertTrue(controls.align(flows, [GUARD], enabled=True))
+        self.env(SEED_PROTECTIONS="on")
+        self.assertTrue(controls.align(flows, [GUARD]))
         self.assertEqual([s.get("enabled") for s in flows[0]["request"]], [True, False, None])
 
     def test_the_answer_is_whether_a_step_was_not_so_already(self):
         flows = json.loads(json.dumps(FLOWS))
-        controls.align(flows, [GUARD], enabled=False)
-        self.assertFalse(controls.align(flows, [GUARD], enabled=False))
-        self.assertTrue(controls.align(flows, [GUARD], enabled=True))
-        self.assertFalse(controls.align(flows, [GUARD], enabled=True))
+        self.env(SEED_PROTECTIONS="off")
+        controls.align(flows, [GUARD])
+        self.assertFalse(controls.align(flows, [GUARD]))
+        self.env(SEED_PROTECTIONS="on")
+        self.assertTrue(controls.align(flows, [GUARD]))
+        self.assertFalse(controls.align(flows, [GUARD]))
 
     def test_a_step_without_a_switch_is_enabled(self):
         flows = json.loads(json.dumps(FLOWS))
-        self.assertFalse(controls.align(flows, [GUARD], enabled=True))
+        self.assertFalse(controls.align(flows, [GUARD]))
         self.assertIs(flows[0]["request"][0]["enabled"], True, "written, so that a platform that read it as off differs")
-
-    def test_the_mode_decides_when_the_state_is_not_given(self):
-        flows = json.loads(json.dumps(FLOWS))
-        self.env(SEED_PROTECTIONS="off")
-        controls.align(flows, [GUARD])
-        self.assertIs(flows[0]["request"][0]["enabled"], False)
-        self.env(SEED_PROTECTIONS="on")
-        controls.align(flows, [GUARD])
-        self.assertIs(flows[0]["request"][0]["enabled"], True)
 
     def test_a_flow_that_matches_nothing_is_an_error(self):
         lost = controls.Control("guard", {"api": "LLM", "flow": "Promt", "steps": {"request": ["Guard"]}})
         with self.assertRaisesRegex(controls.Missing, "^control guard: no flow named 'Promt' in api 'LLM'$"):
-            controls.align(json.loads(json.dumps(FLOWS)), [lost], enabled=False)
+            controls.align(json.loads(json.dumps(FLOWS)), [lost])
 
     def test_a_step_that_matches_nothing_is_an_error_that_names_the_phase_and_the_place(self):
         for phase, name in (("request", "Gard"), ("response", "Guard")):
             lost = controls.Control("guard", {"api": "LLM", "flow": "Prompt", "steps": {phase: [name]}})
             with self.subTest(phase=phase), self.assertRaisesRegex(
                     controls.Missing, f"^control guard: no {phase} step named '{name}' in flow 'Prompt' of api 'LLM'$"):
-                controls.align(json.loads(json.dumps(FLOWS)), [lost], enabled=False)
+                controls.align(json.loads(json.dumps(FLOWS)), [lost])
 
     def test_nothing_is_done_to_a_flow_that_has_no_control(self):
         flows = json.loads(json.dumps(FLOWS))
-        self.assertFalse(controls.align(flows, [], enabled=False))
-        self.assertFalse(controls.align(None, [], enabled=False))
+        self.env(SEED_PROTECTIONS="off")
+        self.assertFalse(controls.align(flows, []))
+        self.assertFalse(controls.align(None, []))
         self.assertEqual(flows, FLOWS)
 
     def test_a_router_has_steps_and_no_flow(self):
         route = controls.Control("router", {"workspace": "Teams", "steps": {"request": ["Spend-aware routing"]}})
         router = {"request": [{"name": "Spend-aware routing", "enabled": True}, {"name": "Other"}], "response": []}
-        self.assertTrue(controls.align_router(router, [route], enabled=False))
+        self.env(SEED_PROTECTIONS="off")
+        self.assertTrue(controls.align_router(router, [route]))
         self.assertEqual([s.get("enabled") for s in router["request"]], [False, None])
         lost = controls.Control("router", {"workspace": "Teams", "steps": {"response": ["Spend-aware routing"]}})
         with self.assertRaisesRegex(controls.Missing, "no response step named 'Spend-aware routing' in workspace 'Teams'"):
-            controls.align_router(router, [lost], enabled=False)
+            controls.align_router(router, [lost])
 
     def test_a_policy_is_deployed_while_protected_and_a_draft_while_not(self):
         cap = controls.Control("cap", {"policy": POLICY})
