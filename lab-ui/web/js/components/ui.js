@@ -1535,10 +1535,15 @@ export const copyAddress = (value) => copyText(value).then((ok) => toast(ok ? "C
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-copy]");
   if (!button || !(await copyText(button.dataset.copy, button.parentElement))) return;
-  const was = button.innerHTML, icon_only = button.classList.contains("icon-btn");   // a button with words says Copied in them
-  button.innerHTML = icon_only ? icon("check") : `${icon("check")}Copied`;
+  button._face ??= button.innerHTML;   // its own face, kept from the first click: a second one in the moment reads the check
+  button.innerHTML = button.classList.contains("icon-btn") ? icon("check") : `${icon("check")}Copied`;   // a button with words says Copied in them
   button.classList.add("done");
-  setTimeout(() => { button.innerHTML = icon_only ? icon("copy") : was; button.classList.remove("done"); }, 1500);
+  clearTimeout(button._copied);
+  button._copied = setTimeout(() => {
+    button.innerHTML = button._face;
+    delete button._face;
+    button.classList.remove("done");
+  }, 1500);
 });
 
 // --- Stars ------------------------------------------------------------------------
