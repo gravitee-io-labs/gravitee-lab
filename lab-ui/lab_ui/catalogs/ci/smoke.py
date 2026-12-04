@@ -49,8 +49,8 @@ from ...docker import compose
 from ... import paths
 from .. import report
 from ..report import Problem
-from . import (Loaded, Refused, Unavailable, catalog_of, conclude, docker_ready, entry, fence, load, parse_units, parsed, parser,
-               problem, refusals, run_docker, seconds, tail)
+from . import (COMPOSE_GONE, DOCKER_DOWN_FIX, Loaded, Refused, Unavailable, catalog_of, conclude, docker_ready, entry, fence, load,
+               parse_units, parsed, parser, problem, refusals, run_docker, seconds, tail)
 from .build import local_tag
 
 WAIT = 240          # seconds `up --wait` gives the services of a wave to become healthy
@@ -380,9 +380,9 @@ def start_unit(unit: Loaded, selection: Selection, docker: Docker, sleep: Callab
         code, out, said = docker.compose(unit, *up_words(wave), timeout=UP_TIMEOUT)
         text = said + "\n" + out
         if code == 127 or compose.missing(text):
-            raise Unavailable("Docker Compose 5 was not found: " + compose.NO_COMPOSE)
+            raise Unavailable(COMPOSE_GONE)
         if compose.unreachable(text):
-            raise Unavailable("Docker is not running: start Docker Desktop (or the docker service), then run it again")
+            raise Unavailable(DOCKER_DOWN_FIX)
         if code == 0:
             sleep(SETTLE)   # (a service with no health check is "running" the moment it starts: it may still die)
         states = state_of(docker.ps(unit), wave)
@@ -488,7 +488,7 @@ def main(argv, out, err, **seams) -> int:
                     if stuck:
                         print(f"The smoke of {report.printable(unit.key)} could not remove its project {project}: {stuck}", file=err)
         except check.ComposeGone:
-            raise Unavailable("Docker Compose 5 was not found: " + compose.NO_COMPOSE) from None
+            raise Unavailable(COMPOSE_GONE) from None
         spent = time.monotonic() - started_at
         problems += result.problems
         logs.update({f"{unit.key} {name}": lines for name, lines in result.logs.items()})

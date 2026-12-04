@@ -43,7 +43,7 @@ from ...docker import compose
 from .. import report, trust
 from ..report import ERROR, Problem
 from ..rules.images import repository
-from . import (BD01_PLAIN, DOCKER_DOWN, IMAGE_NAME, Loaded, Unavailable, cell, conclude, docker_ready, entry, fence, load, megabytes,
+from . import (BD01_PLAIN, DOCKER_DOWN_FIX, IMAGE_NAME, Loaded, Unavailable, cell, conclude, docker_ready, entry, fence, load, megabytes,
                parse_units, parsed, parser, platform_of, problem, refusals, run_docker, seeder_anchor, seconds, tail)
 from .apptests import INFRA, PULL_RETRIES as RETRIES
 
@@ -317,7 +317,7 @@ def build_all(specs: Sequence[Spec], runner: Optional[Callable] = None, sleep: C
             failure = classify(code, out, err)
             if failure.kind in ("missing", "unreachable", "stopped"):
                 raise Unavailable({"missing": "Docker with buildx is not installed or not on the PATH",
-                                   "unreachable": f"{DOCKER_DOWN}: start Docker Desktop (or the docker service), then run it again",
+                                   "unreachable": DOCKER_DOWN_FIX,
                                    "stopped": "the build was stopped"}[failure.kind])
             if failure.kind != "infra" or attempt == len(RETRIES):
                 break

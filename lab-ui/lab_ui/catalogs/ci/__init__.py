@@ -110,6 +110,8 @@ BD01_PLAIN = "{image}: the build failed (exit {code}). Fix: run make ci to see i
 NO_DOCKER = "Docker is not installed or not on the PATH"
 DOCKER_DOWN = "Docker is not running"
 SKIPPABLE = (NO_DOCKER, DOCKER_DOWN)
+DOCKER_DOWN_FIX = f"{DOCKER_DOWN}: start Docker Desktop (or the docker service), then run it again"
+COMPOSE_GONE = "Docker Compose 5 was not found: " + compose.NO_COMPOSE
 
 # The longest line of a stranger's program that a message or a summary holds (and the most a summary file is given)
 LINE_WIDTH = 500
@@ -203,10 +205,8 @@ def entry(function: Callable) -> Callable:
             return function(list(argv or []), out, err, **seams)
         except Help:
             return 0
-        except (Usage, Unavailable) as error:
-            print(f"catalog.py ci: {report.printable(error)}", file=err)
-            return 2
-        except trees.TreeError as error:   # (a catalog that lists more files than any is read: the stage cannot say anything of it)
+        # (TreeError: a catalog that lists more files than any is read: the stage cannot say anything of it)
+        except (Usage, Unavailable, trees.TreeError) as error:
             print(f"catalog.py ci: {report.printable(error)}", file=err)
             return 2
         except KeyboardInterrupt:
@@ -411,7 +411,7 @@ def docker_ready(runner: Optional[Callable] = None) -> None:
         raise Unavailable(f"{NO_DOCKER}: this stage runs containers")
     if code != 0:
         if compose.unreachable(said):
-            raise Unavailable(f"{DOCKER_DOWN}: start Docker Desktop (or the docker service), then run it again")
+            raise Unavailable(DOCKER_DOWN_FIX)
         raise Unavailable("Docker does not answer: " + (report.printable(tail(said, 1)[0]) if tail(said, 1) else f"exit {code}"))
 
 
@@ -661,7 +661,7 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
                     config = compose.config_json(compose.all_files([unit["file"]]), timeout=90, environ={**scrubbed, **ALL_PROFILES})
                 except (compose.ComposeError, ValueError) as error:
                     if compose.missing(str(error)):
-                        raise Unavailable("Docker Compose 5 was not found: " + compose.NO_COMPOSE) from None
+                        raise Unavailable(COMPOSE_GONE) from None
                     refused.append(Refused(kind, name, file, (f"Cannot be read: {report.printable(str(error))[:200]}",)))
                     continue
                 profiled = gated(config)
@@ -678,7 +678,7 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
                                          or check._meta(inputs["raw"][unit["file"]]).get("gateway")
                                          or layers.unset_settings(unit))))
     except check.ComposeGone:
-        raise Unavailable("Docker Compose 5 was not found: " + compose.NO_COMPOSE) from None
+        raise Unavailable(COMPOSE_GONE) from None
     return Loading(found, refused)
 
 
