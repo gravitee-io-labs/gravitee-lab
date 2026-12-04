@@ -205,8 +205,11 @@ class Machine(Case):
                 self.assertIn("make reset", said)
 
     def test_docker_that_does_not_answer_is_said(self):
-        said, _ = self.asked((1, "", "Cannot connect\nIs the docker daemon running?"))
-        self.assertEqual(said, "Docker does not answer: Is the docker daemon running?")
+        for err, reason in (("Cannot connect\nIs the docker daemon running?\n\n", "Is the docker daemon running?"),
+                            ("\n", "no reason given")):
+            with self.subTest(err=err):
+                said, _ = self.asked((1, "", err))
+                self.assertEqual(said, f"Docker does not answer: {reason}")
 
 
 class Starting(Case):

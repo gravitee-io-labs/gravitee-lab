@@ -1374,7 +1374,7 @@ def docker_info():
         info = info if isinstance(info, dict) else {}
         if rc != 0 or not info.get("ServerVersion"):
             raise ComposeError(next(iter(info.get("ServerErrors") or []), None)
-                               or (err.strip().splitlines() or ["Docker is not reachable"])[-1])
+                               or _last_line(err, "Docker is not reachable"))
         return {"engine": info["ServerVersion"], "os": info.get("OperatingSystem"), "cpus": info.get("NCPU"),
                 "memory": info.get("MemTotal"), "root": info.get("DockerRootDir")}
     return CACHE.get("docker:info", INFO_TTL, ask)

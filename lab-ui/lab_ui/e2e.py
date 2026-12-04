@@ -156,7 +156,7 @@ def clean_machine():
     for what, command in (("containers", ["docker", "ps", "-aq"]), ("volumes", ["docker", "volume", "ls", "-q"])):
         rc, out, err = compose.run([*command, "--filter", f"label=com.docker.compose.project={name}"], timeout=30)
         if rc != 0:
-            return f"Docker does not answer: {(err or out).strip().splitlines()[-1] if (err or out).strip() else 'no reason given'}"
+            return f"Docker does not answer: {compose._last_line(err or out, 'no reason given')}"
         if out.strip():
             return (f"This machine already has {what} of the lab ({name}): a run starts from nothing and removes what it made, "
                     "so that it does not touch yours. Run it in CI, or remove the lab first (make reset)")
@@ -366,7 +366,7 @@ class Run:
     def stop(self):
         """Removes what the run made: containers, networks and volumes of the project, which a free machine held none of."""
         rc, _, err = self.shell([*compose.by_name(), "down", "--volumes", "--remove-orphans", "--timeout", "30"], timeout=600)
-        return None if rc == 0 else (err.strip().splitlines() or ["docker compose down failed"])[-1]
+        return None if rc == 0 else compose._last_line(err, "docker compose down failed")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
