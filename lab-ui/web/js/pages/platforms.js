@@ -286,13 +286,13 @@ function draw() {
 // --- Reading --------------------------------------------------------------------------
 
 // Asks the platform what it holds for the account. `loud`: a person asked, so the card says it is checking; the reads the page makes by
-// itself change nothing until they find something.
-function check(id, loud = false) {
+// itself change nothing until they find something. `fresh`: after an action, a read that began before it does not answer (store.cloud).
+function check(id, loud = false, fresh = false) {
   if (loud) {
     asked.add(id);
     draw();
   }
-  return store.cloud.read(id).finally(() => {
+  return store.cloud.read(id, fresh).finally(() => {
     asked.delete(id);
     draw();
   });
@@ -425,14 +425,14 @@ async function stopUsing(p, env) {
 }
 
 // The forms and jobs of an environment's action (environment-actions.js)
-const perform = (p, env, what) => act(p, () => checks.get(p.id), env, what, () => check(p.id));
+const perform = (p, env, what) => act(p, () => checks.get(p.id), env, what, () => check(p.id, false, true));
 
 // What a gateway of the list does: its Start, which swaps the one that runs here, the add-on's Stop (perform's own, on the environment of
 // the gateway), or the gateway that replaces one Cloud deleted
 function gatewayDo(p, id, what) {
   const g = byId(gatewayList(p, checks.get(p.id)), id);
   if (!g) return;
-  if (what === "start") startGateway(p, byId(gatewaysOf(p.id), id), () => check(p.id));
+  if (what === "start") startGateway(p, byId(gatewaysOf(p.id), id), () => check(p.id, false, true));
   else if (what === "stop" && g.env) perform(p, g.env, "stop-gateway");
   else if (what === "replace" && g.env) perform(p, g.env, "create-gateway");
 }

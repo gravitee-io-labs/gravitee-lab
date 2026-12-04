@@ -106,23 +106,17 @@ async function adopt(platform) {
 
 // An account with no environment linked: the Set up of its first one (Development first), whose end makes it the choice
 async function setUpFirst(platform, connected) {
-  let check;
-  try {
-    check = await api(`/api/platforms/${platform.id}/check`, {});
-  } catch (err) {
-    return toast(err.message, true);
-  }
-  store.cloud.checks.set(platform.id, check);
-  const environments = check.state === "ok" ? check.environments || [] : [];
+  const last = () => store.cloud.checks.get(platform.id);
+  await store.cloud.read(platform.id, true);
+  const check = last(), environments = check.state === "ok" ? check.environments || [] : [];
   if (!environments.length) return toast(check.message || `No environment in ${platform.name}`, true);
   const env = preferred(environments);
   const reread = async () => {
-    check = await api(`/api/platforms/${platform.id}/check`, {});
-    store.cloud.checks.set(platform.id, check);
+    await store.cloud.read(platform.id, true);
     connected?.(platform);
     await adopt(platform);
   };
-  perform(platform, () => check, env, "set-up", reread);
+  perform(platform, last, env, "set-up", reread);
 }
 
 // A choice of the control, of a card or of the picker. This machine is kept at once. Gravitee Cloud is kept once an environment is linked:

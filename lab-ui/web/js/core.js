@@ -313,12 +313,16 @@ export const store = {
 
   // What each Gravitee Cloud platform's last check answered (`checks`, by platform id) and when (`at`, in milliseconds): one record for the
   // Dashboard and the Gravitee Cloud page, so that what one read or changed is what the other says. `read` asks the platform, through the
-  // server, one read at a time: whoever asks meanwhile gets the one on its way. A read that fails is said as the state of the platform, and
-  // an account that does not answer keeps what it said before, with its new state: a moment of trouble does not empty its card.
+  // server, one read at a time: whoever asks meanwhile gets the one on its way. `fresh`: what was just done must show (a gateway made, then
+  // started), so a read on its way, which may have begun before it, is waited for and the platform asked again. A read that fails is said
+  // as the state of the platform, and an account that does not answer keeps what it said before, with its new state: a moment of trouble
+  // does not empty its card.
   cloud: {
     checks: new Map(), at: new Map(), reading: new Map(),
-    read(id) {
+    read(id, fresh = false) {
       const { checks, at, reading } = store.cloud;
+      // Whoever else asked for a fresh one meanwhile shares the read that follows: it began after them all
+      if (fresh && reading.has(id)) return reading.get(id).then(() => store.cloud.read(id));
       const keep = (answer) => {
         const before = checks.get(id);
         checks.set(id, answer.state === "unreachable" && before?.environments?.length ? { ...before, state: answer.state, message: answer.message, stale: true } : answer);

@@ -79,7 +79,8 @@ export function connectAccount(done) {
     done: (platform, check, made) => {
       let latest = check;
       const reread = async () => {
-        latest = await api(`/api/platforms/${platform.id}/check`, {});
+        await store.cloud.read(platform.id, true);
+        latest = store.cloud.checks.get(platform.id);
         done(platform);
       };
       started(platform, () => latest, made?.gatewayId, reread);
