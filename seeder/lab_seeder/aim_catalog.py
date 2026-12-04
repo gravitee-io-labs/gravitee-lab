@@ -365,6 +365,8 @@ def seed_item(aim, kind, spec, name, body, source, **extra):
     elif ours.get("digest") != digest:
         metadata = {**(found.get("metadata") or {}), **body.get("metadata", {})}
         aim.put(f"{PATHS[kind]}/{found['id']}", json={**body, **({"metadata": metadata} if metadata else {})})
+        if ours["name"] != name:   # renamed: its record goes under the new name
+            common.forget(ours)
         record(SECTION, kind, LABELS[kind], name, found["id"], source=spec["source"], digest=digest, **extra)
         did = "updated"
     else:

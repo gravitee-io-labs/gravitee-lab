@@ -914,6 +914,13 @@ class Items(Catalog):
         self.assertEqual(call.json["metadata"]["inlineBytes"], str(len(content.encode())))
         self.assertEqual(self.run_seed(), [])
 
+    def test_a_document_renamed_is_replaced_in_place_with_one_record_under_its_new_name(self):
+        self.run_seed()
+        document = self.world.named("knowledge", "fees")
+        self.seed_files({"aim/knowledge/fees.yaml": DOCUMENT.replace("name: Fees", "name: Fees and charges")})
+        self.assertEqual(self.run_seed(), [("PUT", f"/catalog/knowledge/{document['id']}")])
+        self.assertEqual([(x["name"], x["id"]) for x in self.records("knowledge")], [("Fees and charges", document["id"])])
+
     def test_a_document_has_what_the_console_reads_to_fill_its_row(self):
         self.run_seed()
         self.assertEqual(self.world.named("knowledge", "fees")["metadata"], {
