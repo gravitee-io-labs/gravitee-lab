@@ -351,11 +351,20 @@ test("a place kept for a platform that is still being read, or cannot be used, i
 test("a platform that was still being read is read again until it has answered: the place kept comes back by itself", async () => {
   await visit({ ...off }, { kept: DEV.id, places: [UNREAD("Loading")] });
   assert.deepEqual(buttons(), [["Deploy to My Account", ""], ["Start", "Loading"]]);
-  server.places = PLACES;
+  server.down = true;
+  const errors = console.error;
+  console.error = () => {};
   server.calls = [];
-  mock.timers.tick(5000);
+  mock.timers.tick(2000);
   await flush();
   assert.equal(reads("/api/places").length, 1, "it asks again by itself");
+  server.down = false;
+  console.error = errors;
+  server.places = PLACES;
+  server.calls = [];
+  mock.timers.tick(2000);
+  await flush();
+  assert.equal(reads("/api/places").length, 1, "and again after a read that failed, well before the page's own refresh");
   playgroundPage.render(store.state);   // the router draws the page when the places change
   await flush();
   assert.deepEqual(buttons(), [["Deploy to Development (My Account)", ""], ["Start", ""]]);

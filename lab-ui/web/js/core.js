@@ -325,8 +325,8 @@ export const store = {
   // Every place a playground can be deployed to besides this machine, as GET /api/places says it (the environments of the
   // platforms, with what each lacks); [] until it is read, and for a lab with no platform, which never asks. A place that
   // changed redraws the pages. A platform the server has not read yet is one place that says "Loading": it is asked for
-  // again shortly, until it has said. `placesRead`: the list was read once, with a platform registered; a place a page kept
-  // is unknown before.
+  // again shortly, until it has said, and so is a list that could not be read. `placesRead`: the list was read once, with a
+  // platform registered; a place a page kept is unknown before.
   places: [],
   placesRead: false,
   async refreshPlaces() {
@@ -337,7 +337,11 @@ export const store = {
       try {
         found = await api("/api/places");
       } catch (err) {
-        console.error(err);   // the list read last stands
+        console.error(err);   // the list read last stands, and is asked for again while it is still owed
+        if (!store.placesRead || store.places.some((p) => p.reason === "Loading")) {
+          clearTimeout(placesTimer);
+          placesTimer = setTimeout(store.refreshPlaces, PLACES_AGAIN);
+        }
         return;
       }
     }
