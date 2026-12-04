@@ -163,10 +163,8 @@ def _linked(ns, folder, host):
             raise install._turn_off(busy)
         _point(link, folder)
     row = {"id": ns, "kind": "folder", "path": folder, "added": (entry or {}).get("added") or _utc()}
-    if host and not defaults.listed({"id": ns, "kind": "folder"}):
-        row["host"] = True
-    elif (entry or {}).get("host") and not defaults.listed({"id": ns, "kind": "folder"}):
-        row["host"] = True   # allowed before, and not taken back by linking again
+    if (host or (entry or {}).get("host")) and not defaults.listed({"id": ns, "kind": "folder"}):
+        row["host"] = True   # asked now, or allowed before and not taken back by linking again
     if entry:
         row.update({key: entry[key] for key in entry if key not in row and key not in ("kind", "path", "url", "branch", "auto")})
     if entry != row:
@@ -184,8 +182,9 @@ def link(args):
     _compose()
     folder, meta = _folder_catalog(args.path)
     ns = meta["id"]
-    if registry.config_problem():
-        raise Usage(f"{registry.config_problem()}")
+    problem = registry.config_problem()
+    if problem:
+        raise Usage(problem)
     with registry.flock():
         entry, host = registry.entry(ns), args.allow_machine
         if entry is not None and entry["kind"] == "git":
@@ -480,8 +479,9 @@ def reset(args):
     an item of one is on) and `.lab/catalogs.json` is deleted, so that the next start is a first run; with --empty it is an
     empty list instead, so that the Lab adds nothing. The personal area stays. A catalog that a working copy stands in for is
     unlinked first; so is it said before anything is changed."""
-    if registry.config_problem():
-        raise Usage(registry.config_problem())
+    problem = registry.config_problem()
+    if problem:
+        raise Usage(problem)
     with registry.flock():
         entries = registry.entries()
         for one in entries:
