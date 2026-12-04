@@ -1149,7 +1149,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 }
 .welcome-mark > svg { width: 14px; height: 14px; }
 .welcome-step[aria-current="step"] .welcome-mark { border-color: var(--accent); color: var(--accent-ink); }
-.welcome-step[data-state="done"] .welcome-mark { border-color: transparent; background: var(--ok); color: #fff; }
+.welcome-step[data-state="done"] .welcome-mark { border-color: transparent; background: var(--ok); color: var(--surface); }
 .welcome-step[data-state="attention"] .welcome-mark { border-color: transparent; background: var(--err-soft); color: var(--err); }
 .welcome-step[data-state="checking"] .welcome-mark { color: var(--info); }
 .welcome-step-text { display: grid; min-width: 0; }
@@ -1267,7 +1267,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .lab-status-card[data-tone="error"] { border-color: color-mix(in srgb, var(--err) 35%, var(--border)); background: var(--err-soft); }
 .lab-mark { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--surface); color: var(--muted); }
 .lab-mark > svg { width: 16px; height: 16px; }
-.lab-status-card[data-tone="ok"] .lab-mark { background: var(--ok); color: #fff; }
+.lab-status-card[data-tone="ok"] .lab-mark { background: var(--ok); color: var(--surface); }
 .lab-status-card[data-tone="update"] .lab-mark { background: var(--accent-fill); color: var(--accent-text); }
 .lab-status-card[data-tone="error"] .lab-mark { background: var(--surface); color: var(--err); }
 .lab-status-text { display: grid; gap: 2px; flex: 1; min-width: 0; }

@@ -237,6 +237,21 @@ class Styles(Case):
                 else:
                     head += char
 
+    def test_every_color_of_a_rule_is_a_token(self):
+        """A color is a token of base.css, which the dark theme redefines: a literal (#fff) stays as it is in the dark, where the
+        surface it sits on is not. A mask's shape and the shade of a hover toward black (color-mix) are no color of their own."""
+        for sheet in sorted((WEB / "css").glob("*.css")):
+            if sheet.name == "base.css":
+                continue
+            text = re.sub(r"/\*.*?\*/", "", sheet.read_text(), flags=re.S)
+            for block in re.findall(r"\{([^{}]*)\}", text):
+                for declaration in block.split(";"):
+                    prop, _, value = declaration.partition(":")
+                    if "mask" in prop:
+                        continue
+                    value = re.sub(r"url\([^)]*\)|color-mix\((?:[^()]|\([^()]*\))*\)", "", value)
+                    self.assertNotRegex(value, r"#[0-9a-fA-F]{3,8}\b", f"{name(sheet)} writes a color literal: {declaration.strip()}")
+
 
 class Libraries(Case):
 

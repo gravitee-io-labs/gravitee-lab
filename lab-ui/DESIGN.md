@@ -45,7 +45,7 @@ stylesheet is a token; a literal is a fault, but for a one-off geometry (a chart
 | Motion | `--dur-1` .12s, `--dur-2` .2s, `--dur-3` .6s, `--delay` .15s, `--ease` | Hovers, popovers and menus; larger moves (a chevron, the menu's width); the glide of a measure (a progress bar, the fill of a button at work); the wait before a bubble opens on hover. Nothing moves under `prefers-reduced-motion` but a slow spinner. A pulse and a spinner keep their own beat |
 
 Contrast of text, measured: `--ok` on `--ok-soft` 4.6:1 light, 8.2:1 dark; `--warn` 4.8 and 7.2; `--err` 6.0 and 5.7; `--info`
-5.4 and 8.1; `--muted` on `--surface` 5.8 and 5.6.
+5.4 and 8.1; `--muted` on `--surface` 5.8 and 5.6. The check of a done mark, `--surface` on `--ok`: 5.3:1 light, 10.6:1 dark.
 
 ### Components
 
