@@ -8,6 +8,7 @@ never the catalog's. The planted token is made of pieces when a test runs and is
 
 import io
 import os
+import shutil
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -256,8 +257,7 @@ class Scan(support.WithGit):
                 self.assertEqual(self.stage(checkout, "--base", ""), 1, self.err.getvalue())
                 self.assertIn(message("src/config.py", 1), self.out.getvalue())
                 command = self.run_command()
-                self.assertEqual(self.mapped(command, "/git"), tree.common_dir_of(checkout))
-                self.assertIn(f"{gitleaks.GIT}:ro", " ".join(options(command, "-v")))
+                self.assertIn(f"{tree.common_dir_of(checkout)}:{gitleaks.GIT}:ro", options(command, "-v"))
                 self.assertEqual(sorted(word for word in options(command, "-e") if word.startswith("GIT_") and "CONFIG" not in word),
                                  [f"GIT_DIR={git_dir}", "GIT_WORK_TREE=/repo"])
                 self.assertIn(f'+TOKEN = "{token()}"', self.container_git(command))
@@ -359,6 +359,12 @@ class Scan(support.WithGit):
                 self.assertEqual(code, 2)
                 self.assertIn(said, self.err.getvalue())
                 self.assertNotIn("All good", self.out.getvalue())
+        self.err = io.StringIO()
+        lost = self.work("lost", files=FILES)
+        shutil.rmtree(lost / ".git")
+        (lost / ".git").write_text(f"gitdir: {self.holder / 'nowhere'}\n")   # a `.git` file that names no git directory
+        self.assertEqual(self.stage(lost, "--base", ""), 2)
+        self.assertIn("the git directory of this checkout cannot be found", self.err.getvalue())
 
     def test_a_report_that_is_not_json_is_exit_2(self):
         repo = self.work(files=FILES)

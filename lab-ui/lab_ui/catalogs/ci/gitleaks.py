@@ -31,7 +31,8 @@ read-only. The report is written to a folder of ours and read from there; findin
 not in what this prints: only the rule, the file and the line (SE03).
 
 Exit 0 nothing found, 1 a finding, 2 the scan could not run (no Docker, an image that is not pinned, a base git does not
-know, a container that failed, a git in it that could not read the history): a scan that did not run is never a green one.
+know, a checkout whose git directory git cannot name, a container that failed, a git in it that could not read the history):
+a scan that did not run is never a green one.
 
 Python 3.9 and later, standard library only."""
 
@@ -116,10 +117,10 @@ def git_dirs(root: str) -> Tuple[str, str]:
     own, common = trees.git_dir_of(root), trees.common_dir_of(root)
     if own == os.path.join(root, ".git"):
         return "", ""
-    inner = os.path.relpath(own, common) if own and common else os.pardir
-    if inner == os.pardir or inner.startswith(os.pardir + os.sep):
+    if not own or not common or os.path.commonpath([own, common]) != common:
         raise Unavailable("the git directory of this checkout cannot be found, so its history cannot be scanned")
-    return common, GIT if inner == os.curdir else GIT + "/" + inner.replace(os.sep, "/")
+    inner = os.path.relpath(own, common).replace(os.sep, "/")
+    return common, GIT if inner == os.curdir else f"{GIT}/{inner}"
 
 
 def command(reference: str, mounts: Mounts, log_opts: List[str], mode: str = "git", user: Optional[str] = None,
