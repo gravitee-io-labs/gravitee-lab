@@ -16,7 +16,8 @@ reader's machine, or to stop. So nothing here executes anything of it:
 
 `History` is the other thing a change brings: the commits of `BASE..HEAD` (who made them and what they said) and every line
 they added, read with `git log -p`. `resolve` turns a name a person gives for a base into the id of a commit, and `git_dir_of`
-asks git for the git directory of a work tree (a linked work tree has a file where a clone has a folder). Standard library only."""
+asks git for the git directory of a work tree (a linked work tree has a file where a clone has a folder) and `common_dir_of` for
+the one that holds its objects. Standard library only."""
 
 import os
 import re
@@ -574,6 +575,20 @@ def git_dir_of(repo) -> Optional[str]:
         return None
     where = os.fsdecode(result.out).strip() if result.code == 0 else ""
     return where if where and os.path.isabs(where) and os.path.isdir(where) else None
+
+
+def common_dir_of(repo) -> Optional[str]:
+    """The git directory that holds the objects and the refs of a work tree, absolute, or None: the git directory itself in a
+    clone or a submodule, the main one's in a linked work tree, which keeps only its HEAD and its index. git prints it relative
+    to the folder it ran in for a clone, so it is joined to it (`--path-format=absolute` needs Git 2.31, the Lab takes 2.25)."""
+    top = os.path.realpath(str(repo))
+    try:
+        result = gitx.run(["rev-parse", "--git-common-dir"], cwd=top, env=QUIET, timeout=60)
+    except gitx.CatalogError:
+        return None
+    said = os.fsdecode(result.out).strip() if result.code == 0 else ""
+    where = os.path.realpath(os.path.join(top, said)) if said and "\n" not in said else ""
+    return where if where and os.path.isdir(where) else None
 
 
 def is_repository(path) -> bool:
