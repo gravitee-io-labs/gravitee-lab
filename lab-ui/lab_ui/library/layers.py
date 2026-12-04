@@ -746,13 +746,7 @@ def _strays(project, state, up, kind, unit, do):
     failed, or what was started outside the Lab UI); of a playground, the add-ons it brings."""
     if do != "stop":
         return set()
-    if kind == "addon":
-        mine = {unit["id"]}
-    elif kind == "setup":
-        mine = _known(project, unit["members"])
-    else:
-        mine = closure(project, unit["addons"])
-    return (mine - set(state["effective"])) & up["addons"]
+    return (_targets(project, kind, unit, do) - set(state["effective"])) & up["addons"]
 
 
 def _removed(project, up, leaving, going):
