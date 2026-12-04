@@ -1,6 +1,7 @@
 """The MCP studio of the new shape (`access` in its file), against a platform that keeps what it is given and does what
 the real one was seen to do: the studio is made with its registration plan, the plan of the agents is published, the
-registration plan closed, the switches write their flows, an update of an API without its visibility makes it private.
+registration plan closed, the switches write their flows (any flow with an authz-pep step is the authorization check's),
+an update of an API without its visibility makes it private.
 The requests are those of the scripts that were run against the live platform."""
 
 import copy
@@ -80,6 +81,26 @@ def ids(call):
     return tuple(re.findall(r"/(?:apis|plans|mcp-proxies|mcp-studios)/([^/]+)", call.path))
 
 
+def checks(flow):
+    """Whether Agent Management takes a flow for the studio's authorization check: any flow whose request has an authz-pep
+    step, whatever its name (McpFgaFlows.isFga and McpProxyAdapter.detectFgaEnabled, AIM 5.0.10, 5.2.1 and 6.0.1)."""
+    return any(step.get("policy") == "authz-pep" for step in flow.get("request") or [])
+
+
+def switch_check(api, enabled, **keys):
+    """PUT /mcp-studios/{id}/fga as Agent Management does it (ApimMcpStudioWriter.setFgaEnabled): every flow it takes for the
+    check goes, a custom one too, then its own is added when the check is on. That flow's check reads the user and the tool,
+    and nothing of the call. `keys`: what the API of a fake adds to a flow it writes (its id)."""
+    api["flows"] = [flow for flow in api.get("flows") or [] if not checks(flow)]
+    if enabled:
+        api["flows"].append({**keys, "name": "FGA Authorization", "enabled": True, "selectors": [{"type": "MCP", "methods": ["tools/call"]}],
+                             "request": [{"name": "Fine-Grained Authorization", "enabled": True, "policy": "authz-pep", "configuration": {
+                                 "subjectExpr": "{#context.attributes['user']}", "subjectType": "User", "resourceType": "MCPTool",
+                                 "actionExpr": "{#context.attributes['mcp_tool_name']}",
+                                 "resourceExpr": "{#context.attributes['mcp_tool_name']}", "denyStatus": 403}}], "response": []})
+    api["deploymentState"] = "NEED_REDEPLOY"
+
+
 class World:
     """The catalog and API Management as far as a studio reaches them."""
 
@@ -150,8 +171,8 @@ class World:
         studio = self.studios[ids(call)[0]]
         groups = [{"name": "tools", "type": "tools-http", "endpoints": [{"name": "tools", "configuration": {
             "groupName": "Orchid", "specification": {"tools": copy.deepcopy(studio.get("tools", []))}}}]}]
-        switches = {"fgaEnabled": studio["fga"]} if self.platform_flow else \
-            {"fgaEnabled": studio["fga"], "humanApprovalEnabled": studio["approval"]}
+        fga = any(checks(flow) for flow in self.apis[ids(call)[0]]["flows"])
+        switches = {"fgaEnabled": fga} if self.platform_flow else {"fgaEnabled": fga, "humanApprovalEnabled": studio["approval"]}
         return 200, {"id": ids(call)[0], **switches, "mode": "STUDIO", "endpointGroups": groups}
 
     def served(self, specification):
@@ -167,7 +188,7 @@ class World:
         studio_id = ids(call)[0]
         self.studios[studio_id]["tools"] = self.served(call.json["specification"])
         self.studios[studio_id]["upstreamAuth"] = call.json.get("upstreamAuth")
-        if self.studios[studio_id]["fga"]:
+        if any(checks(flow) for flow in self.apis[studio_id]["flows"]):
             self.set_fga(SimpleNamespace(path=call.path.replace("/specification", "/fga"), json={"enabled": True}))
         self.apis[studio_id]["deploymentState"] = "NEED_REDEPLOY"
         return 200, {"id": studio_id}
@@ -206,7 +227,7 @@ class World:
     def create(self, call):
         studio_id = f"studio-{next(self.studio_ids)}"
         body = call.json
-        self.studios[studio_id] = {"request": body, "name": body["name"], "contextPath": body["contextPath"], "fga": False, "approval": False,
+        self.studios[studio_id] = {"request": body, "name": body["name"], "contextPath": body["contextPath"], "approval": False,
                                    "tools": self.served(body["specification"])}
         self.apis[studio_id] = {"id": studio_id, "name": body["name"], "visibility": "PUBLIC", "lifecycleState": "STARTED",
                                 "deploymentState": "DEPLOYED", "definitionVersion": "V4", "type": "MCP_PROXY", "flows": [],
@@ -222,17 +243,7 @@ class World:
                 "createdAt": "2026-10-13T08:00:00Z", "updatedAt": "2026-10-13T08:00:00Z", "order": 1, "flows": [], "security": security}
 
     def set_fga(self, call):
-        studio_id = ids(call)[0]
-        self.studios[studio_id]["fga"] = call.json["enabled"]
-        api = self.apis[studio_id]
-        api["flows"] = [f for f in api["flows"] if f["name"] != "FGA Authorization"]
-        if call.json["enabled"]:   # the flow the platform writes: its check reads the user and the tool, and nothing of the call
-            api["flows"].append({"name": "FGA Authorization", "enabled": True, "selectors": [{"type": "MCP", "methods": ["tools/call"]}],
-                                 "request": [{"name": "Fine-Grained Authorization", "enabled": True, "policy": "authz-pep", "configuration": {
-                                     "subjectExpr": "{#context.attributes['user']}", "subjectType": "User", "resourceType": "MCPTool",
-                                     "actionExpr": "{#context.attributes['mcp_tool_name']}",
-                                     "resourceExpr": "{#context.attributes['mcp_tool_name']}", "denyStatus": 403}}], "response": []})
-        api["deploymentState"] = "NEED_REDEPLOY"
+        switch_check(self.apis[ids(call)[0]], call.json["enabled"])
         return 200, {}
 
     def set_approval(self, call):
@@ -818,14 +829,19 @@ class WhatItNeeds(Studios):
         aim_proxies.check()
 
     def test_custom_flows_leave_the_generated_checks_to_their_switches(self):
-        for flows, message in (("[{name: FGA Authorization}]", "authorization and human approval"),
-                               ("[{name: Renamed, request: [{policy: human-approval}]}]", "authorization and human approval"),
-                               ("[{name: Guardrails, id: server-id}]", "without a platform id"),
-                               ("[{name: Guardrails}, {name: Guardrails}]", "names must be unique"),
-                               ("[{name: Guardrails, request: {policy: x}}]", "a list of mappings"),
-                               ("[{name: Guardrails, request: [x]}]", "a list of mappings")):
-            with self.subTest(flows=flows):
-                self.file(STUDIO + f"\nflows: {flows}\n")
+        # Agent Management takes a flow with an authz-pep step for the check, which its switch deletes, in either shape
+        unchecked = OLD_STUDIO.replace("fga: true", "fga: false")
+        for (flows, message), base in itertools.product((
+                ("[{name: FGA Authorization}]", "authorization and human approval"),
+                ("[{name: Renamed, request: [{policy: human-approval}]}]", "authorization and human approval"),
+                ("[{name: Tool authorization, request: [{policy: authz-pep, configuration: {denyMessage: Not yours}}]}]",
+                 "authorization and human approval"),
+                ("[{name: Guardrails, id: server-id}]", "without a platform id"),
+                ("[{name: Guardrails}, {name: Guardrails}]", "names must be unique"),
+                ("[{name: Guardrails, request: {policy: x}}]", "a list of mappings"),
+                ("[{name: Guardrails, request: [x]}]", "a list of mappings")), (STUDIO, unchecked)):
+            with self.subTest(flows=flows, shape="access" if base == STUDIO else "plan"):
+                self.file(base + f"\nflows: {flows}\n")
                 with self.assertRaisesRegex(common.SeedError, message):
                     aim_proxies.check()
                 self.assertEqual(self.platform.calls, [])
@@ -945,46 +961,75 @@ class OldShape(Studios):
         self.assertEqual([x["id"] for x in common.created() if x["kind"] == "studio"], list(self.world.studios))
 
 
-class AgentIdentity(Studios):
-    """authz-pep 3.0.2 puts the agent the token names in the context only with `agentIdentityResolution` on (off by default):
-    a policy that reads `context.agent` needs it."""
+class CheckKeys(Studios):
+    """The keys of `authorization` written on the check's own configuration (aim_proxies.CHECK_KEYS), in either shape: a file
+    with `access`, and a file with `plan` whose `fga: true` turns the check on. authz-pep 3.0.2 puts the agent the token names
+    in the context only with `agentIdentityResolution` on (off by default): a policy that reads `context.agent` needs it.
+    `denyStatus` and `denyMessage` are what a refused call gets."""
 
-    def with_resolution(self, value="true"):
-        self.file(STUDIO.replace("authorization:\n  enabled: true\n",
-                                 f"authorization:\n  enabled: true\n  agentIdentityResolution: {value}\n"))
+    KEYS = "  agentIdentityResolution: true\n  denyStatus: 404\n  denyMessage: Not a tool of your team\n"
+    WRITTEN = {"agentIdentityResolution": True, "denyStatus": 404, "denyMessage": "Not a tool of your team"}
+
+    def with_keys(self, keys=KEYS, shape="access"):
+        if shape == "access":
+            self.file(STUDIO.replace("authorization:\n  enabled: true\n", f"authorization:\n  enabled: true\n{keys}"))
+        else:   # with the subject of STUDIO: the rest of `authorization` is written as in a file with access
+            subject = STUDIO[STUDIO.index("  subject:\n"):STUDIO.index("  context:\n")]
+            self.file(OLD_STUDIO + f"authorization:\n{keys}{subject}")
 
     def check(self):
         return self.the_flow("FGA Authorization")["request"][-1]["configuration"]
 
-    def test_the_check_resolves_the_agent_when_the_file_says_so(self):
-        self.with_resolution()
-        self.seed()
-        self.assertIs(self.check()["agentIdentityResolution"], True)
-        self.assertEqual(len(self.platform.sent("PUT", V2 + "/apis/studio-1")), 1, "written with the other edits of the flow")
+    def test_the_check_takes_the_keys_the_file_gives(self):
+        for shape in ("access", "plan"):
+            with self.subTest(shape=shape):
+                self.setUp()
+                self.with_keys(shape=shape)
+                self.seed()
+                self.assertEqual({key: self.check()[key] for key in aim_proxies.CHECK_KEYS}, self.WRITTEN)
+                self.assertEqual(self.check()["subjectPropertiesExpr"], WANTED_SUBJECT)
+                self.assertEqual(self.check()["resourceType"], "MCPTool", "what the file does not say is kept")
+                self.assertEqual(len(self.platform.sent("PUT", V2 + "/apis/studio-1")), 1, "written in the one update of the API")
 
-    def test_a_file_that_says_nothing_leaves_the_switch_as_the_platform_wrote_it(self):
+    def test_a_file_that_says_nothing_leaves_the_check_as_the_platform_wrote_it(self):
         self.seed()
         self.assertNotIn("agentIdentityResolution", self.check())
+        self.assertNotIn("denyMessage", self.check())
+        self.assertEqual(self.check()["denyStatus"], 403)
 
-    def test_a_second_run_writes_nothing_and_a_resolution_someone_turned_off_is_turned_on_again(self):
-        self.with_resolution()
-        self.run_twice()
-        self.assertEqual(self.changes(), [])
-        self.check()["agentIdentityResolution"] = False
-        self.again()
-        self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
-        self.assertIs(self.check()["agentIdentityResolution"], True)
+    def test_a_second_run_writes_nothing_and_a_key_someone_changed_is_put_back(self):
+        for shape in ("access", "plan"):
+            with self.subTest(shape=shape):
+                self.setUp()
+                self.with_keys(shape=shape)
+                self.run_twice()
+                self.assertEqual(self.changes(), [])
+                self.check().update(agentIdentityResolution=False, denyMessage="Forbidden")   # in the console
+                self.again()
+                self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
+                self.assertEqual({key: self.check()[key] for key in aim_proxies.CHECK_KEYS}, self.WRITTEN)
 
-    def test_a_file_may_turn_it_off(self):
-        self.with_resolution("false")
+    def test_a_file_may_turn_the_resolution_off(self):
+        self.with_keys("  agentIdentityResolution: false\n")
         self.seed()
         self.assertIs(self.check()["agentIdentityResolution"], False)
 
-    def test_a_value_that_is_not_true_or_false_stops_the_seed_before_anything_is_made(self):
-        self.with_resolution("'yes'")
-        with self.assertRaisesRegex(common.SeedError, "^MCP studio Customer desk: authorization.agentIdentityResolution is true or false$"):
-            self.seed()
-        self.assertEqual(self.world.studios, {})
+    def test_what_the_check_does_not_take_stops_the_seed_before_anything_is_made(self):
+        for shape, keys, message in (
+                ("access", "  agentIdentityResolution: 'yes'\n",
+                 "^MCP studio Customer desk: authorization.agentIdentityResolution is true or false$"),
+                ("access", "  denyStatus: 200\n", "^MCP studio Customer desk: authorization.denyStatus is an HTTP status from 400 to 499$"),
+                ("access", "  denyStatus: true\n", "authorization.denyStatus is an HTTP status from 400 to 499$"),
+                ("access", "  denyStatus: '403'\n", "authorization.denyStatus is an HTTP status from 400 to 499$"),
+                ("access", "  denyMessage: 404\n", "^MCP studio Customer desk: authorization.denyMessage is read as int, not as text: quote it$"),
+                # a file with plan switches its check with fga, and Agent Management with a flow of its own
+                ("plan", "  enabled: true\n  denyStatus: 404\n",
+                 "^MCP studio Old studio: a file with plan switches its check with fga: its authorization needs fga: true, and no enabled$")):
+            with self.subTest(keys=keys):
+                self.with_keys(keys, shape)
+                with self.assertRaisesRegex(common.SeedError, message):
+                    self.seed()
+                self.assertEqual(self.world.studios, {})
 
 
 class EditedTools(Studios):
@@ -1213,7 +1258,7 @@ class Subscriptions(Studios):
                 ("subscriptions: [{application: A, apiKey: ''}]", "the apiKey of A is empty"),
                 ("subscriptions: [{application: A, plan: 3}]", "the plan of A is the name of a plan"),
                 ("authorization: {agentIdentityResolution: true}",
-                 "^MCP studio Kazoo operations: authorization is read for a studio built in steps"),
+                 "^MCP studio Kazoo operations: a file with plan switches its check with fga: its authorization needs fga: true"),
                 ("responseTemplates: {GAPL_AUTHZ: {'*/*': {statusCode: 200}}}",
                  "^MCP studio Kazoo operations: responseTemplates is written for a studio built in steps")):
             with self.subTest(text=text), self.assertRaisesRegex(common.SeedError, message):

@@ -483,7 +483,7 @@ except API exports and shared policy groups, which are `.json`.
 | `seed/am/domain.yaml`, `applications/*.yaml`, `protected-resources/*.yaml` | Domain with its scopes, users, applications, MCP servers. An application or agent that signs in with its own key and no secret gives `oauth.tokenEndpointAuthMethod: private_key_jwt` and `oauth.jwksUri` (where AM fetches its public keys) or `oauth.jwks` (the keys), as Gamma's Agent Identity sets an agent in JWKS mode; an agent's `scopes: []` takes away any scope it holds; an application gets the response types of the flows its `grantTypes` name (`authorization_code`, `implicit`), unless `oauth.responseTypes` names them | AM Management API |
 | `seed/am/gamma-link.yaml` | The link from Gamma to the AM domain | Gamma and AM APIs |
 | `seed/openfga/*.yaml` | OpenFGA store file (`fga store import`) | OpenFGA API |
-| `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, one of each kind), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (registered from their card, `url`, or from 4.14 (4.14.0-alpha.1 and 4.14.x) entered by hand from their `definition`; from 4.14 an agent file may name its `sponsor`, a user; on the amp-demo build and from 4.14 it may carry its `identity` and its `access` to the plan of a studio, of an MCP proxy (`mcpProxy`), or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, and from 4.14 a file that gives `access` gives an `identity` too, and its `identity` may be the `clientId` of a `provider`), Agent Identity Providers (`agent-identity-providers`, from 4.14: a `name` and its `issuerUrl`, the issuer of the identity provider as people reach it), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and, for one built in steps with `access`, `authorization.agentIdentityResolution` for a policy that reads the agent), dashboards, governance (approval rules and settings, compliance; from 4.14 the rules alone, each with its `approvers`, users or groups, its `timeToDecideSeconds` and its `timeToRunSeconds` (3600 at a create when the file gives none)); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
+| `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, one of each kind), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (registered from their card, `url`, or from 4.14 (4.14.0-alpha.1 and 4.14.x) entered by hand from their `definition`; from 4.14 an agent file may name its `sponsor`, a user; on the amp-demo build and from 4.14 it may carry its `identity` and its `access` to the plan of a studio, of an MCP proxy (`mcpProxy`), or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, and from 4.14 a file that gives `access` gives an `identity` too, and its `identity` may be the `clientId` of a `provider`), Agent Identity Providers (`agent-identity-providers`, from 4.14: a `name` and its `issuerUrl`, the issuer of the identity provider as people reach it), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and a studio's `authorization`: `agentIdentityResolution` for a policy that reads the agent, the status and text of a refusal), dashboards, governance (approval rules and settings, compliance; from 4.14 the rules alone, each with its `approvers`, users or groups, its `timeToDecideSeconds` and its `timeToRunSeconds` (3600 at a create when the file gives none)); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
 | `seed/edge/configuration.yaml` | Shared environment configuration: gateway and reactor URLs, proxy DNS domains and ordered routes, Shadow AI domains and reporting interval | Edge Management Gamma API |
 | `seed/authz/entities.yaml`, `policies/*.yaml`, `schema.yaml`, `schemas/*.yaml` | Authorization Management: what the policies are about (with `sync: access-management`, the users, groups and agents of Access Management, and with `catalog`, what the AI catalog holds), GAPL policies of each type, the schema of the editor | Gamma API |
 | `seed/k8s/*.yaml` | Kubernetes manifests: a namespace, a Secret, a `ManagementContext` for the Gravitee Kubernetes Operator. One manifest to a file, in name order | Server-side apply on the cluster of `KUBECONFIG` |
@@ -625,11 +625,30 @@ These keys serve the lessons:
   empty or omitted list included) is removed from the API. A flow the seed did not write is never changed nor removed: the
   authorization and approval flows, which the studio's `authorization`, `fga` and `humanApproval` settings write and the
   file may not name, or one a person added in the console; a flow of the file whose name such a flow holds stops the seed.
-  A studio made again starts with no flows of the seed.
+  A studio made again starts with no flows of the seed. A flow of the file with an `authz-pep` step stops the seed before
+  any change, in either shape: Agent Management takes any flow whose request has one for the studio's authorization check,
+  so the console shows the check on, and switching the check deletes every such flow. Beside a check that is off, every
+  run would delete it and write it again. Switch the check with `fga` or `authorization.enabled`, and say how it judges
+  with `authorization`.
 
-- In a file with `access`, `authorization.agentIdentityResolution: true` makes the authorization check put the agent the
-  token names in the context (`context.agent`), which authz-pep 3.0.2 leaves out by default. A file with `plan` switches
-  its check with `fga` and takes no `authorization`.
+- `authorization` says how the authorization check judges a call. It is written over the `authz-pep` step of the
+  platform's `FGA Authorization` flow on every run that finds it different, and what it leaves out stays as the platform
+  wrote it. `attributes` sets attributes of the request in a step before the check, such as an argument of the call;
+  `subject` and `context` are the attributes of the person and the context the check judges, each a mapping of names to
+  expressions. `agentIdentityResolution: true` makes the check put the agent the token names in the context
+  (`context.agent`), which authz-pep 3.0.2 leaves out by default. `denyStatus` (400 to 499, 403 by default) and
+  `denyMessage` are the status and the text of a refused call; in a file with `access`, a `GAPL_AUTHZ` template of
+  `responseTemplates` answers in their place for the media types it names. A file with `access` switches its check with
+  `authorization.enabled`, on when `authorization` is given. A file with `plan` switches it with `fga`, and takes
+  `authorization` with `fga: true` only, without `enabled`:
+
+  ```yaml
+  fga: true
+  authorization:
+    denyStatus: 403
+    denyMessage: This tool is not part of your plan
+  ```
+
 - In a file with `access`, `responseTemplates` says what a client reads when a step of the studio refuses, by the key the
   step gives (`GAPL_AUTHZ` for the authorization check), then by media type. LibreChat, for one, shows a JSON-RPC result
   with `isError` as the tool's answer, and takes a 403 for a sign-in that failed. Each media type it names replaces the platform's, the

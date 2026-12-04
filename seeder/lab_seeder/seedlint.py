@@ -628,10 +628,10 @@ def _mapping(value):
 
 def studio_problems(spec):
     """What the seed or the platform refuses of a studio's file (seed/aim/studios), read as the seed reads it: its protocol
-    versions (aim_proxies.protocol_versions), its primary owner, its upstream authentication, the shape of its `categories`
-    and its `subscriptions`: what aim_proxies.read_subscriptions refuses, then the plan each names, which its file holds: the
-    `plan` of a studio made in one go, or the plan of the agents (JWT) of one built in steps (`access`), whose registration
-    plan is closed."""
+    versions (aim_proxies.protocol_versions), its primary owner, its upstream authentication, the shape of its `categories`,
+    its custom `flows`, its `authorization` and its `subscriptions`: what aim_proxies.read_subscriptions refuses, then the
+    plan each names, which its file holds: the `plan` of a studio made in one go, or the plan of the agents (JWT) of one
+    built in steps (`access`), whose registration plan is closed."""
     if not isinstance(spec, dict):
         return []
     given = [spec[key] for key in aim_proxies.VERSION_KEYS if key in spec]
@@ -649,6 +649,14 @@ def studio_problems(spec):
         found.append(str(e))
     try:
         aim_proxies.check_category_keys(spec)
+    except common.SeedError as e:
+        found.append(str(e))
+    try:
+        aim_proxies.check_studio_flows(spec, "MCP studio")
+    except common.SeedError as e:
+        found.append(str(e))
+    try:
+        aim_proxies.read_authorization(spec, spec.get("name"))
     except common.SeedError as e:
         found.append(str(e))
     listed = spec.get("subscriptions")
