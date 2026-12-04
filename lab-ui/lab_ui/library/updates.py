@@ -122,7 +122,8 @@ def _local():
 
 
 def _head():
-    """What the cache of the state is kept by: the commit, the tags and the last fetch."""
+    """What the cache of the state is kept by: what .git/HEAD names (a branch, or the commit of a detached Lab, so a checkout
+    changes it and a commit on the branch does not) and the last fetch that ended well."""
     try:
         head = (paths.ROOT / ".git" / "HEAD").read_text(encoding="utf-8").strip()
     except OSError:
@@ -131,17 +132,18 @@ def _head():
 
 
 def _read():
-    """{local, versions, held}, read again when it is older than FRESH seconds or the repository moved. `held`: why the
-    repository keeps this Lab from the newest version (_held), None when nothing does or no version is newer: the state asks
-    at every refresh, and runs no git for it in between."""
+    """{local, versions, newest, held}, read again when it is older than FRESH seconds, after forget(), or when HEAD names
+    another branch or commit or a fetch ended well (_head). `held`: why the repository keeps this Lab from the newest version
+    (_held), None when nothing does or no version is newer: the state asks at every refresh, and runs no git for it in between."""
     now, head = time.monotonic(), _head()
     with _lock:
         if _cache["value"] is not None and _cache["head"] == head and now - _cache["at"] < FRESH:
             return _cache["value"]
     local = _local()
-    versions = _versions() if _cloned() else []
+    versions = _versions() if local["cloned"] else []
     newest = versions[0] if versions else None
-    value = {"local": local, "versions": versions, "held": _held(local, newest[1]) if _newer(local, newest) else None}
+    value = {"local": local, "versions": versions, "newest": newest,
+             "held": _held(local, newest[1]) if _newer(local, newest) else None}
     with _lock:
         _cache.update(at=now, head=head, value=value)
     return value
@@ -155,10 +157,6 @@ def forget():
 # ---------------------------------------------------------------------------------------------------------------------
 # What the page shows
 # ---------------------------------------------------------------------------------------------------------------------
-
-def _newest(found):
-    return found["versions"][0] if found["versions"] else None
-
 
 def _newer(here, newest):
     """Whether `newest` ((numbers, tag, ...) or None) is a version past the one this Lab holds, which a clone can move to."""
@@ -204,7 +202,7 @@ def describe():
     update, checked, checking, error, blocked}. `update`: a newer version exists; `blocked`: why it cannot be made here; `run`: this
     run of the Lab UI, which an update ends (the files on disk say the new version before the Lab UI runs it)."""
     found = _read()
-    here, newest = found["local"], _newest(found)
+    here, newest = found["local"], found["newest"]
     newer = _newer(here, newest)
     return {"version": said(here.get("base")), "ahead": here.get("ahead", 0), "commit": (here.get("commit") or "")[:7] or None,
             "run": RUN, "latest": said(newest[0]) if newest else None, "update": newer,
@@ -249,10 +247,7 @@ def releases():
 def check():
     """Fetches the tags of the Lab's repository now, and answers describe(). A Lab that is no clone, or has no origin, fetches nothing."""
     with _lock:
-        if _checked["checking"]:
-            busy = True
-        else:
-            busy, _checked["checking"] = False, True
+        busy, _checked["checking"] = _checked["checking"], True
     if busy:
         return describe()
     try:
