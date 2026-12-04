@@ -487,12 +487,12 @@ def _held_of(ns, project_, held, on):
     """The reasons the row's menu is held, {update, remove, undo}: a job; an item of the catalog that is on (`on`, the
     `kind:name` of its units the on file turns on). The exact units an update changes are the plan's to say."""
     why = _waiting()
-    turn = _turn_off_line(project_, ns, on) if on else None
+    turn = _turn_off_line(project_, ns, on)
     previous = "" if held.get("previous") else NO_PREVIOUS.rstrip(".")
     return {"update": why or "", "remove": why or turn or "", "undo": previous or why or turn or ""}
 
 
-def _git_row(ns, found, summary, project_, entry, contract, on=frozenset()):
+def _catalog_row(ns, found, summary, project_, entry, contract, on=frozenset()):
     held = registry.lock_of(ns)
     url = defaults.effective(entry)[0] if entry and entry["kind"] == "git" else None
     address = registry.display_address(url or (entry or {}).get("path") or "")
@@ -515,17 +515,19 @@ def _git_row(ns, found, summary, project_, entry, contract, on=frozenset()):
         "blocked": [dict(one) for one in summary.get("blocked") or []],
         "uses_machine": [_unit_text(one) for one in summary.get("uses_machine") or []],
         "ignored": found.get("ignored") or 0,
-        "problems": [f"{one.get('display') or one.get('file')}: {one.get('message')}"
-                     for one in summary.get("problems") or [] if isinstance(one, dict)],
+        "problems": _problem_lines(summary),
     }
 
 
 def _machine_row(found, summary):
     return {"id": paths.LOCAL, "kind": "machine", "listed": False, "name": found.get("name") or "Personal",
             "description": "", "counts": _counts(found.get("units") or {}), "state": _state("machine"),
-            "progress": None, "attention": None, "blocked": [], "uses_machine": [], "problems": [
-                f"{one.get('display') or one.get('file')}: {one.get('message')}"
-                for one in summary.get("problems") or [] if isinstance(one, dict)]}
+            "progress": None, "attention": None, "blocked": [], "uses_machine": [], "problems": _problem_lines(summary)}
+
+
+def _problem_lines(summary):
+    return [f"{one.get('display') or one.get('file')}: {one.get('message')}"
+            for one in summary.get("problems") or [] if isinstance(one, dict)]
 
 
 def _suggested_row(one):
@@ -555,7 +557,7 @@ def describe(project, inputs):
         if one.get("kind") == "machine":
             rows.append(_machine_row(one, summaries.get(ns) or {}))
         else:
-            rows.append(_git_row(ns, one, summaries.get(ns) or {}, project, entries.get(ns), contract, on.get(ns, frozenset())))
+            rows.append(_catalog_row(ns, one, summaries.get(ns) or {}, project, entries.get(ns), contract, on.get(ns, frozenset())))
     rows += [_suggested_row(one) for one in registry.suggestions()]
     with _lock:
         fetching = list(_checking.values())
@@ -687,7 +689,7 @@ def _git(ns):
     if held.get("shadowed") or (entry["kind"] == "folder" and entry.get("shadows")):
         raise CatalogError("linked", install.LINKED, 409)
     if entry["kind"] != "git":
-        raise ValueError(f"{registry.lock_of(ns).get('name') or ns} is a folder on this machine: it has no versions")
+        raise ValueError(f"{held.get('name') or ns} is a folder on this machine: it has no versions")
     return entry, held
 
 
@@ -1263,8 +1265,8 @@ def _plan(ns, op):
         gone = {_unit_ref(ns, key) for key in plan["removes"]}
         renamed = {_unit_ref(ns, key) for key in plan.get("renamed") or {}}
         after = _after(found, ns, plan, judged)
-        moved = renames.files(ns, plan.get("renamed") or {})
-        lost = [one for one in _items_that_include(found, renamed, after) if not _follows(found, one, moved)]
+        moved_files = renames.files(ns, plan.get("renamed") or {})
+        lost = [one for one in _items_that_include(found, renamed, after) if not _follows(found, one, moved_files)]
         breaks = _items_that_include(found, gone, after) + lost
         running, on = _running(found, ns), install.on_units(ns)
         # A renamed item waits while it has a container, running or not, as the update will ask (`install.movable`): nothing
@@ -1275,9 +1277,10 @@ def _plan(ns, op):
         def cannot_run(key):
             kind, _, name = key.partition(":")
             return layers.why_not((judged.get(kind) or {}).get(_unit_id(ns, name)) or {}) is not None
-        including = _on_includers(found, ns, plan.get("renamed") or {}, after, moved)
+        including = _on_includers(found, ns, plan.get("renamed") or {}, after, moved_files)
         # What includes a renamed item is asked again when the update is applied, as it is then
-        plan["context"]["including"] = lambda: _on_includers(project.loaded()[0], ns, plan.get("renamed") or {}, after, moved)
+        plan["context"]["including"] = lambda: _on_includers(project.loaded()[0], ns, plan.get("renamed") or {}, after,
+                                                             moved_files)
         plan["hold"] = sorted(old for old, new in (plan.get("renamed") or {}).items() if old in on and cannot_run(new))
         stop = _waiting() or (f"Turn off {next(iter(including.values()))} first" if including else None) or emptied \
             or _turn_off_line(found, ns, list(plan["held"]) + plan["hold"], running)
