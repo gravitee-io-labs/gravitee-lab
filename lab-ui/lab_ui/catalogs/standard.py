@@ -89,8 +89,8 @@ GOLDEN_MESSAGE = "The template changed. Raise level in manifest.json, add a note
 
 
 class TemplateError(Exception):
-    """The template, or what `new` was given, cannot be rendered: one line for the person (3.4: a missing parameter stops `new`
-    with the list of what is missing)."""
+    """The template, or what `new` was given, cannot be rendered: one line for the person (a missing parameter stops `new` with
+    the list of what is missing)."""
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -475,7 +475,7 @@ def wanted(entry: dict, given: dict) -> bool:
 def render_new(params: dict) -> Dict[str, bytes]:
     """{path: bytes} of a new catalog at the Lab's level: the managed files verbatim, the seeded files with their placeholders
     replaced, `.github/standard.json`, the two CODEOWNERS lines and the sample add-on. A folder catalog (`local`) gets the
-    files of 3.1 for one. Deterministic: the same parameters give the same bytes. A TemplateError says what is wrong."""
+    files whose scope is `local` or `both`. Deterministic: the same parameters give the same bytes. A TemplateError says what is wrong."""
     given = values(params)
     local = given["local"]
     found: Dict[str, bytes] = {}
@@ -626,7 +626,7 @@ def golden_now() -> dict:
 
 def golden_problems() -> List[str]:
     """The sentences that say the template changed without a bump: empty when `golden.json` is what the template renders, else
-    the message of 3.4 as it is, followed by the files that differ, indented."""
+    GOLDEN_MESSAGE followed by the files that differ, indented."""
     try:
         recorded = json.loads((TEMPLATE / "golden.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
