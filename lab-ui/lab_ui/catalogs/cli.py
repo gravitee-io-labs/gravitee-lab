@@ -779,7 +779,10 @@ def _on_main(sha):
 def _pin_problems(tree, notes):
     """SD11 for `check --online`: the commit of the Lab that `.github/standard.json` pins has to be a release of the Lab (a tag
     vX.Y.Z on its `origin/main`), as the Lab checkout that runs this knows it. A pin it cannot place is said, never taken for fine."""
-    data = tree.read(".github/standard.json", 4097)
+    try:
+        data = tree.read(".github/standard.json", 4097)
+    except trees.TreeError:
+        return []   # a catalog the check refuses to list: audit.run already says why, in what was not checked
     if data is None or len(data) > 4096:
         return []
     try:

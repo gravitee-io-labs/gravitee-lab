@@ -27,6 +27,7 @@ from lab_ui.docker import compose, envfiles
 from lab_ui.gravitee import license
 from lab_ui import paths
 from lab_ui.catalogs import defaults, gitx, registry
+from lab_ui.catalogs import tree as trees
 from lab_ui.catalogs import store as bare
 from lab_ui.catalogs import firstrun as phases   # the real one: a test replaces it while the command runs
 
@@ -885,6 +886,19 @@ class Linked(Tool):
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out, Reading.HEADER + "✓ catalog.yml\n✓ addons/ledger/compose.yml\n\nAll good\n")
         self.assertIsNone(self.config(), "and it was not linked")
+
+
+class Refused(Tool):
+    """A folder the check refuses to list is a verdict on the catalog, with or without --online."""
+
+    def test_an_online_check_of_a_folder_too_deep_to_read_says_the_refusal_and_is_no_fault_of_the_tool(self):
+        folder = self.author(files={"a/b/c/f.txt": "x"})
+        self.patch(trees, "MAX_DEPTH", 2)
+        self.patch(check, "compose_missing", lambda: "Docker Compose is not installed")   # the items are not what this is about
+        code, out, err = self.run_tool("check", str(folder), "--online")
+        self.assertEqual(code, 1, "a refusal is a verdict on the catalog, not a fault of the tool")
+        self.assertIn("nests folders deeper than the check reads", out)
+        self.assertNotIn("fault of the tool", err)
 
 
 class Explain(Tool):
