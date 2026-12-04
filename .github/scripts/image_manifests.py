@@ -39,6 +39,8 @@ if str(ROOT / "lab-ui") not in sys.path:   # python3 -I puts no folder of the re
     sys.path.insert(0, str(ROOT / "lab-ui"))
 
 from lab_ui import e2e   # noqa: E402
+from lab_ui.docker import compose   # noqa: E402
+from lab_ui.library import project   # noqa: E402
 
 TIMEOUT = 20   # seconds a registry has to answer
 RESOLVE = socket.getaddrinfo   # how a name becomes addresses: given to the tests, which need no network
@@ -204,8 +206,6 @@ def images(item, tested):
     """The images the core and the item pull, on the versions of set `tested` (the core's defaults without one): not those the
     lab builds. ValueError, with the words for a person, when the item is none of the project's, belongs to a machine, is
     blocked, or has no such set. The item is read with the scrubbed environment of Compose."""
-    from lab_ui.docker import compose
-    from lab_ui.library import project   # here and not above: a script that only asks registries needs neither
     built = project.load()
     kind, uid = e2e.target(item, built)
     unit = built[f"{kind}s"][uid]
