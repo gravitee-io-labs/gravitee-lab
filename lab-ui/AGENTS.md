@@ -51,8 +51,8 @@ cd lab-ui/tests/web/js && WRITE_MAIN=1 node --test lists.test.mjs
   modules and CSS: no build step, no framework, no new dependency.
 - **Files are UTF-8 with LF line ends**, and the paths written in project files are POSIX (`posixpath`). A file is replaced
   whole with `paths.write_atomic`.
-- **One responsibility per module**, said in its docstring. Small functions. `model.py` and `project.build()` are pure,
-  so they are tested without Docker.
+- **One responsibility per module**, said in its docstring. Small functions. `model.py` is pure and `project.build()`
+  runs no Docker, so they are tested without Docker.
 - **Imports go one way**: `paths.py` and `products.py`, then `docker/`, then `library/` and `gravitee/` with the
   catalogs they read, then `server/`. A module imports from its own stage or one before it, at the top of its file: a
   function that imports what imports its module hides a cycle. The few imports a function makes say why in

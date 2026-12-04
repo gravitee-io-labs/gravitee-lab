@@ -779,7 +779,7 @@ def gather():
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Building: pure functions over what gather() read
+# Building: over what gather() read, with no Docker
 # ---------------------------------------------------------------------------------------------------------------------
 
 def _ids(files, kind):
@@ -1919,7 +1919,9 @@ def _units_of(inputs, core_names, problems):
 
 
 def build(inputs):
-    """The Project, from what gather() read. Pure: no disk, no Docker, but for the default namespace (paths) and for the
+    """The Project, from what gather() read. No Docker. The disk it still reads: the order each unit's file writes its
+    services in (_written), this Lab's contract.lock (understood.lock), catalogs.json for an imported playground
+    (registry.imported), a published playground's seed folder (understood.of_unit), the default namespace (paths) and the
     `realpath` that gather hands in, through which the policy follows a link in a bind. A unit of a catalog is judged;
     one that is blocked brings no service."""
     default = inputs["default"] if "default" in inputs else paths.default_ns()
