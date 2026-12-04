@@ -335,6 +335,9 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
   .spinner, .activity.running .activity-icon, .job-state:not(.ok, .failed, .warn, .idle) { animation-duration: 2.4s; }
   .dot-status:is(.starting, .stopping), .state.busy::before, .plat-skel > span, .menu-pop, .combo-pop, .drawer, .toast, dialog.catalog-sheet { animation: none; }
   .sidebar, .progress > span, .pbtn-fill, .tip-text, .tip-card, .s-toggle svg, .link svg, .more-options > summary svg, .connect-toggle svg, .choice-summary svg { transition: none; }
+  /* A bubble shown has its own transition, more specific than the line above: it still waits on hover, then shows whole */
+  .tip:hover:not(.dismissed) > :is(.tip-text, .tip-card), .tip-float.shown { transition: visibility 0s var(--delay); }
+  .tip:is(:focus-within, .open):not(.dismissed) > :is(.tip-text, .tip-card) { transition: none; }
 }
 
 /* Windows high contrast: the system's colors only. A state keeps its dot (a disc for what runs, warns or is done, a ring for everything
