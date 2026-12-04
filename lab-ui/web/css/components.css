@@ -129,12 +129,11 @@ input:is([type="checkbox"], [type="radio"]):disabled { cursor: default; }
 .toggle-chip:not(:has(> svg))::before {
   content: ""; flex: none; width: 13px; height: 13px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--muted);
 }
-.toggle-chip:not(:has(> svg)):has(input:checked)::before { box-shadow: none; background: var(--text); }
-/* Its tick, in the color of the surface over the box, in either theme */
-.toggle-chip:not(:has(> svg)):has(input:checked)::after {
-  content: ""; position: absolute; left: 11px; top: 50%; width: 13px; height: 13px; transform: translateY(-50%); background: var(--surface);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.5 3 3 6-7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.5 3 3 6-7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat;
+/* Ticked, the box is filled and its tick cut out of it: the chip's own surface shows through, in either theme, wherever the box sits */
+.toggle-chip:not(:has(> svg)):has(input:checked)::before {
+  box-shadow: none; background: var(--text);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.5 3 3 6-7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.5 3 3 6-7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat, linear-gradient(#000 0 0); mask-composite: exclude;
 }
 
 /* --- Status atoms ------------------------------------------------------------------ */
@@ -348,7 +347,6 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
   }
   .toggle-chip:not(:has(> svg))::before { forced-color-adjust: none; box-shadow: inset 0 0 0 1.5px CanvasText; }
   .toggle-chip:not(:has(> svg)):has(input:checked)::before { background: HighlightText; }
-  .toggle-chip:not(:has(> svg)):has(input:checked)::after { forced-color-adjust: none; background: Highlight; }
   .pill, .state, .chip, .notice { border: 1px solid CanvasText; }
   .nav-item[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .tip-card, .tip-text, .menu-pop, .combo-pop { border: 1px solid CanvasText; }
