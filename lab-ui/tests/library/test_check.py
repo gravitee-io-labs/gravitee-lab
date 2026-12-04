@@ -25,7 +25,7 @@ from lab_ui.library import check, project
 from lab_ui.docker import compose, envfiles
 from lab_ui.gravitee import license, platforms
 from lab_ui import paths
-from lab_ui.catalogs import manifest, registry
+from lab_ui.catalogs import manifest, registry, understood
 
 from .. import Case, fixtures, gitfixture
 from ..catalogs.test_cli import snapshot
@@ -525,6 +525,10 @@ class Playgrounds(Machine):
                 self.assertIn(shape, [{key: one[key] for key in ("file", "message")} for one in self.built["catalog_problems"]["fixture"]])
         self.assertEqual(self.playground(meta={"consoles": ["acme-website", "acme-website"]}),
                          ["x-gravitee.consoles: acme-website is listed twice"])
+        # Without the core, no service is known: what the list says of itself is still told
+        welcome = {**self.built["playgrounds"]["welcome"], "consoles": ["nothing", "nothing"]}
+        self.assertEqual(list(check._consoles(welcome, {**self.built, "core_loaded": False})),
+                         ["x-gravitee.consoles: nothing is listed twice"])
 
     def test_a_console_can_be_shown_again_signed_in_as_one_of_its_accounts(self):
         # A persona's tab: the same service, as the username of one of its accounts, once for each
@@ -724,6 +728,17 @@ class Sharing(Machine):
         check.problems(sharing=WHOAMI)
         alone.assert_not_called()
 
+    def test_a_playground_compose_cannot_read_is_said_so_not_loaded_alone(self):
+        self.whoami()
+        sandbox = unit("local", "playground", "sandbox")
+        self.machine([*self.units, member("local", "playground", "sandbox", ["sandbox"])])
+        del self.given["raw"][sandbox]
+        self.given["problems"].append({"file": sandbox, "message": "boom"})
+        self.built = project.build(self.given)
+        alone = self.patch(check, "_alone", return_value=[])
+        self.assertEqual(self.found(sandbox, sharing=sandbox), [(sandbox, "Compose cannot read it: boom")])
+        alone.assert_not_called()
+
     def test_a_port_published_twice_is_the_problem_of_what_is_of_this_machine(self):
         raw = self.whoami()
         raw["services"]["whoami"]["ports"] = [port(9411)]   # Jade's, which comes first
@@ -788,7 +803,7 @@ class Contract(Machine):
 
     def setUp(self):
         super().setUp()
-        self.lock = self.patch(check, "_lock", return_value=(3, 1, self.ROWS))
+        self.lock = self.patch(check, "_lock", return_value=understood.Lock(3, 1, self.ROWS))
 
     def units(self, *units, **more):
         self.machine(list(units), **more)
@@ -854,7 +869,7 @@ class Contract(Machine):
         rows = {**self.ROWS, ("catalog.key", "x-gravitee-catalog.lab"): 1, ("catalog.key", "x-gravitee-catalog.canary"): 1,
                 ("catalog.key", "x-gravitee-catalog.renamed"): 3, ("catalog.key", "x-gravitee-catalog.renamed.items"): 3,
                 ("catalog.key", "x-gravitee-catalog.renamed.settings"): 3}
-        self.lock.return_value = (3, 1, rows)
+        self.lock.return_value = understood.Lock(3, 1, rows)
         empty = {"items": {}, "settings": {}}
         self.assertEqual(check._catalog_keys({"lab": 1, "canary": [], "renamed": None}, rows),
                          {("catalog.key", "x-gravitee-catalog.lab"): 1}, "an empty list or no renamed uses nothing")
@@ -1752,16 +1767,16 @@ class Authoring(Shared):
 
     def test_a_build_from_a_repository_is_no_folder_to_find(self):
         pinned = "https://example.invalid/app.git#" + "a" * 40
-        unit, folder = {"services": ["svc"]}, self.root / ".lab/catalogs/partner/addons/api"
+        names, folder = ["svc"], self.root / ".lab/catalogs/partner/addons/api"
         config = {"services": {"svc": {"build": {"context": pinned}}}}
         anchors = {"project": os.path.realpath(self.root), "seeder": os.path.realpath(self.root / "seeder"), "plugins": [],
                    "closure": []}
-        self.assertEqual(list(check._geometry(unit, config, folder, {}, anchors)), [])
+        self.assertEqual(list(check._geometry(names, config, folder, {}, anchors)), [])
         for context in ("git@example.invalid:team/app.git", "https://example.invalid/app.git#main"):
             config["services"]["svc"]["build"]["context"] = context
-            self.assertEqual(list(check._geometry(unit, config, folder, {}, anchors)), [], context)
+            self.assertEqual(list(check._geometry(names, config, folder, {}, anchors)), [], context)
         config["services"]["svc"]["build"]["context"] = str(self.root / "somewhere")
-        self.assertEqual(len(list(check._geometry(unit, config, folder, {}, anchors))), 1, "a folder of the project is not its own")
+        self.assertEqual(len(list(check._geometry(names, config, folder, {}, anchors))), 1, "a folder of the project is not its own")
 
     def test_a_unit_the_screen_refused_for_a_word_is_told_which_word(self):
         words = [line for line in self.said("partner", "addons/words/compose.yml") if line.startswith("env_file is refused")]
@@ -1823,13 +1838,13 @@ class FreshClone(Shared):
         self.assertEqual([line for line in said if "outside the folder" in line], [])
 
     def test_the_right_depth_is_still_told_for_a_folder_that_is_not_an_anchor(self):
-        unit, folder = {"services": ["hyssop-gateway"]}, self.root / ".lab/catalogs/partner/addons/hyssop"
+        names, folder = ["hyssop-gateway"], self.root / ".lab/catalogs/partner/addons/hyssop"
         config = {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/other")}]}}}
         anchors = {**check._anchors(project._plugin_folders()), "closure": []}
-        [said] = check._geometry(unit, config, folder, {}, anchors)
+        [said] = check._geometry(names, config, folder, {}, anchors)
         self.assertIn("is outside the folder of this unit", said)
         self.assertEqual(list(check._geometry(
-            unit, {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/apim")}]}}},
+            names, {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/apim")}]}}},
             folder, {}, anchors)), [])
 
 

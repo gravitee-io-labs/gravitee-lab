@@ -1,6 +1,9 @@
 """What /api/state answers: the state, the note and the primary action of the platform and of every add-on, setup
-and playground, what runs behind what is saved, the license and Docker as the banner says them. Pure: everything is
-given, nothing is read here but the names of the license's packs, as license.named() last knew them."""
+and playground, what runs behind what is saved, the license and Docker as the banner says them. Everything is given but
+four things read here: the names of the license's packs (license.named), the default namespace (paths.default_ns), what
+started well on this machine (tested.offered: `.lab/tested.json`, and Docker for the image of a tag that is not a release
+it names) and, for a container that runs another image id than the saved one, whether it is the same image
+(compose.same_image, which asks Docker and keeps an answer once it has one)."""
 
 import re
 
@@ -111,10 +114,11 @@ def up(project, containers):
     a running app, services: the services whose container runs, ready: those of them that are ready as a job judges
     it (healthy, running without a health check: container_steps), created: those that have a container, done: the
     one-shots that ended well}. A seed runs only while it seeds."""
-    alive = {name for name, container in containers.items() if service_state(container, False, False)["running"]}
+    states = {name: service_state(container, False, False) for name, container in containers.items()}
+    alive = {name for name, found in states.items() if found["running"]}
     services = project["services"]
     ready = {name for name in alive if not (services.get(name) or {}).get("oneshot")
-             and service_state(containers[name], False, False)["key"] in ("healthy", "running")}
+             and states[name]["key"] in ("healthy", "running")}
     return {"platform": any(services[name]["owner"]["kind"] == "platform" for name in alive & set(services)),
             "groups": {group["id"] for group in project["groups"]
                        if all(name in alive or services[name]["oneshot"] for name in group["services"])},
@@ -335,15 +339,10 @@ def _late(c, names, owner=""):
     """Why these services, the ones of an owner, run behind what is saved or are not created yet (`why`), as one line
     (reasons.line): "4.12.20 is saved, 4.14.0-alpha.4 still runs." on the owner's own row, "Gateway, Management API:
     ..." when only some of them do, and prefixed with the `owner`'s name ("API Management: ...") for a line that names
-    it; empty when none does."""
+    it; empty when none does. Returned with the same as data (reasons.causes)."""
     late = {name: c["why"][name] for name in names if name in c["why"]}
-    return reasons.line(late, {name: c["services"][name]["label"] for name in late}, owner, whole=len(late) == len(names))
-
-
-def _late_causes(c, names):
-    """The same as data (reasons.causes): the causes of these services that run behind, the ones of one owner."""
-    late = {name: c["why"][name] for name in names if name in c["why"]}
-    return reasons.causes(late, {name: c["services"][name]["label"] for name in late}, whole=len(late) == len(names))
+    labels, whole = {name: c["services"][name]["label"] for name in late}, len(late) == len(names)
+    return reasons.line(late, labels, owner, whole=whole), reasons.causes(late, labels, whole=whole)
 
 
 def _lower(part):
@@ -395,10 +394,13 @@ def license_note(found, features, wanted):
 def _license_block(c, unit):
     """Why a unit cannot start for want of the license, in the word of its note ("Needs a license", "Not in the
     license", "License expired"); None when the license allows it, cannot be told, or the unit works without it but for
-    a part (its note then says which part: "License needed for step 4")."""
+    a part (its note then says which part, "License needed for step 4", or that the license expired)."""
     wanted = license_features(unit.get("requires") or {})
     found = license_note(c["license"], c["features"], wanted) if wanted else None
-    return found["note"] if found and not found["note"].startswith("License needed for") else None
+    if not found or found["note"].startswith("License needed for"):
+        return None
+    # An expired license, like none, lacks every feature: it blocks only what all of the unit needs
+    return None if found["note"] == "License expired" and _parts(wanted, list(wanted)) else found["note"]
 
 
 def _outside(c, unit, is_up):
@@ -477,7 +479,7 @@ def _note(c, unit, state, on, is_up, plan, failure, services, offer=None):
         if unit["kind"] == "playground" and plan["blocked"] == layers.too_old(c["project"], unit):
             return {**_said(NEWER, "warn", plan["blocked"], target={"kind": "image", "id": None}), "note_causes": _needs(c, unit)}
         # An add-on it brings lacks settings: a short label that leads to that add-on's row, its name in the explanation
-        lacking = [aid for aid, addon in c["project"]["addons"].items() if plan["blocked"] == f"{addon['name']} needs settings"]
+        lacking = [aid for aid in c["state"]["missing"] if plan["blocked"] == f"{c['project']['addons'][aid]['name']} needs settings"]
         if lacking:
             return _said(SETTINGS, "warn", plan["blocked"], target={"kind": "addon", "id": lacking[0]})
         # The playground's own: its note names them, and opens its settings
@@ -498,9 +500,9 @@ def _note(c, unit, state, on, is_up, plan, failure, services, offer=None):
                        if aid in c["state"]["effective"])
         if names:
             return _said("Partly on", title="On: " + ", ".join(names))
-    late = _late(c, services)
+    late, causes = _late(c, services)
     if late:   # Apply recreates it as saved, as does its own start
-        return _late_note(late, _late_causes(c, services))
+        return _late_note(late, causes)
     if key == "partly":
         return _said(_culprit(c, services))
     via = _via(c, unit, on)
@@ -765,7 +767,7 @@ def _playground(c, playground, addons, created):
     item = _item(c, playground, _folded(c, names, on), on, is_up, names)
     brought = [name for aid in playground["addons"] if aid in addons for name in addons[aid]["services"]]
     stop, needs = _plan(c, "playground", uid, "stop"), seed_reason(project, c["state"], c["up"], playground)
-    reseed = c["wait"] or c["unread"] or (None if on else f"{playground['name']} is off") or needs
+    reseed = _reason(c) or (None if on else f"{playground['name']} is off") or needs
     return {**item, **{key: playground[key] for key in PLAYGROUND_KEYS},
             # Its apps, then the consoles of its add-ons, then those it lists
             "links": _links(c, playground["services"], brought, frames.names(playground.get("consoles"))),
@@ -808,9 +810,9 @@ def _group_note(c, group, state):
         return c["unlicensed"]
     if state["key"] == "issue":
         return _said(_culprit(c, group["services"]), "err")
-    late = _late(c, group["services"]) if state["key"] not in ("starting", "stopping") else ""
+    late, causes = _late(c, group["services"]) if state["key"] not in ("starting", "stopping") else ("", [])
     if late:
-        return _late_note(late, _late_causes(c, group["services"]))
+        return _late_note(late, causes)
     if state["key"] == "partly":
         return _said(_culprit(c, group["services"]))
     return _said()
@@ -909,8 +911,8 @@ def _behind_rows(c):
     rows = []
     for row in layers.owner_rows(project, set(c["why"])):
         names = owned[row["kind"]](row)
-        rows.append(dict(row, reason=_late(c, names, row["name"]), causes=_late_causes(c, names),
-                         count=sum(name in c["why"] for name in names)))
+        reason, causes = _late(c, names, row["name"])
+        rows.append(dict(row, reason=reason, causes=causes, count=sum(name in c["why"] for name in names)))
     return rows
 
 
@@ -1080,7 +1082,8 @@ def build(project, state, containers, job, failures, license_features, docker, c
         applying = layers.applies(project, sorted(on), {**states, **on_way}, set(causes))
     late = {**{name: reasons.why(project["services"][name], containers[name], cause, (changed or {}).get(name, ()))
                for name, cause in causes.items()}, **{name: {"kind": "absent"} for name in applying["creates"]}}
-    waiting = {name: _unlicensed(license_status) for name in held(project, containers)}
+    unlicensed = _unlicensed(license_status)
+    waiting = dict.fromkeys(held(project, containers), unlicensed)
     services = _services(project, state, containers, states, late, waiting)
     running = up(project, containers)
     # What the job is stopping does not count as running: no other row says that its start would stop it
@@ -1096,7 +1099,7 @@ def build(project, state, containers, job, failures, license_features, docker, c
          "services": services, "created": created, "blind": bool(docker["error"]) or not loaded,
          "changing": changing, "behind": set(causes), "why": late, "applies": applying,
          "license": license_status, "held": set(waiting),
-         "unlicensed": _unlicensed(license_status), "kinds": {record["kind"] for record in platforms},
+         "unlicensed": unlicensed, "kinds": {record["kind"] for record in platforms},
          "unlicensing": license.unapplied(project, containers, license_status["digest"])
          if license_status and license_status["status"] == "none" else [],
          "deployed": deployed or {},
