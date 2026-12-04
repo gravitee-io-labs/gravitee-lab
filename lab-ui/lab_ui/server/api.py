@@ -83,7 +83,7 @@ def _docker_down(body):
     if body["docker"].get("error"):
         return
     down = [one for one in body.get("problems", []) if one.get("file") == paths.CORE_FILE
-            and (compose.unreachable(one.get("message")) or "No such file or directory: 'docker'" in (one.get("message") or ""))]
+            and (compose.unreachable(one.get("message")) or compose.missing(one.get("message")))]
     lacking = requirement()
     if not down and not lacking:
         return

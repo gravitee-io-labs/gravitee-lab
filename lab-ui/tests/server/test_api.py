@@ -2100,6 +2100,20 @@ class DockerDown(Case):
         self.assertEqual(body["docker"], {"error": "Docker Desktop is not running", "warning": None, "title": "Docker is not reachable"})
         self.assertEqual((body["problems"], body["wait"]), ([other], "Docker is not reachable"))
 
+    def test_a_core_that_does_not_load_because_docker_is_not_installed_is_docker_s_notice(self):
+        self.lacking.return_value = "docker not found"
+        self.row.update(state="error", detail="Docker is not installed")
+        problem = {"file": "docker-compose.yml", "message": "[Errno 2] No such file or directory: 'docker'"}
+        body = self.body([problem])
+        api._docker_down(body)
+        self.assertEqual((body["problems"], body["docker"]["title"]), ([], "Docker is not ready"))
+        # The words inside another message, as Compose quotes a file, are a file that does not load
+        self.lacking.return_value = None
+        quoted = {"file": "docker-compose.yml", "message": "services.a.volumes: [Errno 2] No such file or directory: 'docker'"}
+        body = self.body([quoted])
+        api._docker_down(body)
+        self.assertEqual(body, self.body([quoted]))
+
     def test_a_compose_too_old_is_said_though_the_core_loads(self):
         self.lacking.return_value = "Docker Compose 5.0 or later is needed, found: 2.29.7"
         self.row["detail"] = "Compose 2.29.7 is too old: update Docker Desktop to get Compose 5.0 or later"
