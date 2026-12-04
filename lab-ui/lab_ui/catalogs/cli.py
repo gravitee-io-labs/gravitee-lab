@@ -49,6 +49,7 @@ from .. import paths
 from ..docker import compose
 from ..library import check, project
 from . import audit, defaults, gitx, install, manifest, registry, report
+from . import standard as standards
 from . import store as bare
 from . import tree as trees
 from .registry import CatalogError
@@ -787,7 +788,6 @@ def _line_of(text, needle):
 def _on_main(sha):
     """Whether the Lab checkout that runs this holds `sha` as the commit of a release on its `origin/main` (`standard.release_state`):
     "yes", "no", or why it cannot say."""
-    from . import standard as standards   # here and not above: the module of the standard, which the other commands do not need
     return standards.release_state(LAB, sha)
 
 
@@ -808,7 +808,7 @@ def _pin_problems(tree, notes):
     state = _on_main(sha)
     if state == "no":
         line = _line_of(data.decode("utf-8", "replace"), sha)
-        message = _lab("standard").RULES["SD11"].message.format(sha7=sha[:7])
+        message = standards.RULES["SD11"].message.format(sha7=sha[:7])
         return [Problem("SD11", report.ERROR, ".github/standard.json", line, message)]
     if state != "yes":
         notes.append(f"SD11: {state}")
