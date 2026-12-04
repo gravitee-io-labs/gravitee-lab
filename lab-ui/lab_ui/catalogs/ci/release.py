@@ -225,10 +225,6 @@ def images_text(records: Sequence[dict], version: str) -> str:
     return json.dumps({"images": list(records), "schema": 1, "version": version}, indent=2, sort_keys=True, ensure_ascii=True) + "\n"
 
 
-def write(file: str, text: str) -> None:
-    paths.write_atomic(Path(os.path.abspath(file)), text)
-
-
 @entry
 def main(argv, out, err, **seams) -> int:
     """`ci release-notes`."""
@@ -244,8 +240,8 @@ def main(argv, out, err, **seams) -> int:
     release = gather(root, args.tag, seams)
     records = read_records(args.records)
     notes = notes_text(release)
-    write(args.notes, notes)
-    write(args.images, images_text(records, release.version))
+    paths.write_atomic(Path(os.path.abspath(args.notes)), notes)
+    paths.write_atomic(Path(os.path.abspath(args.images)), images_text(records, release.version))
     out.write(f"Notes for {report.printable(args.tag)}: {len(release.new)} new, {len(release.changed)} changed, "
               f"{len(release.removed)} removed, since {report.printable(release.previous) if release.previous else 'the start'}; "
               f"{len(records)} images\n")

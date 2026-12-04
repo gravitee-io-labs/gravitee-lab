@@ -575,11 +575,6 @@ def records_text(records: Sequence[Record]) -> str:
                       ensure_ascii=True) + "\n"
 
 
-def write_text(file: str, text: str) -> None:
-    """A file written whole through a copy beside it, so that nothing reads half of it. A link at the name is replaced, not followed."""
-    paths.write_atomic(Path(os.path.abspath(file)), text)
-
-
 @entry
 def main(argv, out, err, **seams) -> int:
     """`ci publish`. Exit 1 for PB04, PB06 or a build that failed, 2 when the stage cannot run."""
@@ -633,7 +628,7 @@ def main(argv, out, err, **seams) -> int:
         docker_ready(runner)
         outcome = publish_all(chosen, ref, sha, url, license_, platforms, runner, seams.get("sleep") or time.sleep, out)
         records = outcome.records
-    write_text(args.records, records_text(records))
+    paths.write_atomic(Path(os.path.abspath(args.records)), records_text(records))
     if args.github_output:
         write_outputs({"records": json_line([{"digest": each.digest, "name": each.name} for each in
                                              sorted(records, key=lambda one: one.name)])})
