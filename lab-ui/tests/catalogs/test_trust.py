@@ -695,6 +695,10 @@ HIDDEN = {
     "include-binary": "!!binary aW5jbHVkZQ==:\n  - @INC@\n",
     "include-escaped": '"inc\\x6cude":\n  - @INC@\n',
     "include-comment-then-nel": "services: {}\u0085# note\u0085include: [@INC@]\n",
+    # A line that starts with `#` is content inside a quoted scalar: the quote may close on it, and the rest of it is read
+    "comment-in-a-double-quote": '{services: {a: {image: busybox, x-a: "a\n #", env_file: @SECRET@}}}\n',
+    "comment-in-a-single-quote": "{services: {a: {image: busybox, x-a: 'a\n #', env_file: @SECRET@}}}\n",
+    "include-comment-in-a-quote": '{x-b: "a\n #", include: [@INC@]}\n',
     "extends-file": "services:\n  a:\n    extends:\n      file: @BASE@\n      service: b\n",
     "extends-binary": "services:\n  a:\n    extends:\n      !!binary ZmlsZQ==: @BASE@\n      service: b\n",
     # A `\x0a` replaced makes the rest of its line a comment: only the text as written, or its escapes without its folds, shows the key
@@ -707,6 +711,7 @@ ODD = (
     "services:\n  a:\n    ?\tenv_file\n    : /outside\n", 'services:\n  a:\n    "env_\\\n      file": /outside\n',
     "include:\n  - ok.yml\n  - ../x]y\n  - /outside/inc.yml\n", "include:\n  - a, 'b\n  - /outside/inc.yml\n  - c'\n",
     "services:\n  a:\n    env_file: [a 'q, [ x 'r, y ],\n  /outside/secret.env]\n",
+    '{services: {a: {image: x, extends: {service: "b\n #", file: /outside/base.yml}}},\n x-z: q"}\n',
 )
 PLACES = {"@SECRET@": "/outside/secret.env", "@INC@": "/outside/inc.yml", "@BASE@": "/outside/base.yml"}
 
@@ -1197,7 +1202,8 @@ class Screen(Case):
             sample = ("explicit-key-alone", "alias-key", "comment-then-nel", "comment-then-cr", "quote-in-a-word", "binary-key",
                       "binary-percent", "tag-directive", "escaped", "include-explicit", "include-binary", "include-comment-then-nel",
                       "extends-binary", "newline-escape-hides-the-key", "newline-escape-and-fold-hide-the-key",
-                      "include-newline-escape-and-fold")
+                      "include-newline-escape-and-fold", "comment-in-a-double-quote", "comment-in-a-single-quote",
+                      "include-comment-in-a-quote")
             for name in sample + ("plain",):
                 text = HIDDEN.get(name, "services:\n  a:\n    image: busybox\n    env_file: @SECRET@\n")
                 for place, real in (("@SECRET@", base / "outside" / "secret.env"), ("@INC@", base / "outside" / "inc.yml"),
@@ -1327,7 +1333,8 @@ class Overlays(Golden):
 
     def test_t22_a_port_must_be_loopback(self):
         for port, state in (({"host_ip": "127.0.0.1", "target": 1, "published": "2"}, "ok"), ({"target": 1, "published": "2"}, "blocked"),
-                            ({"host_ip": "0.0.0.0", "target": 1}, "blocked"), ("127.0.0.1:2:1", "ok"), ("2:1", "blocked")):
+                            ({"host_ip": "0.0.0.0", "target": 1}, "blocked"), ("127.0.0.1:2:1", "ok"), ("[::1]:2:1", "ok"),
+                            ("2:1", "blocked")):
             def edit(arguments, port=port):
                 arguments["overlaid"] = {"apim-gateway": {"ports": [port]}}
             with self.subTest(port=port):

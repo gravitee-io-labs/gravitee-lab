@@ -204,6 +204,13 @@ def _list(value):
     return value if isinstance(value, list) else []
 
 
+def _loopback(port):
+    """Whether a published port binds the loopback only (T17, T22): `127.0.0.1:` or `[::1]:` in text, a loopback `host_ip` in
+    a mapping."""
+    return isinstance(port, str) and port.startswith(("127.0.0.1:", "[::1]:")) \
+        or isinstance(port, dict) and port.get("host_ip") in LOOPBACK
+
+
 def _true(value):
     """A flag as Compose reads it: true, or a text that says so."""
     return value is True or isinstance(value, str) and value.strip().lower() in ("true", "1", "yes", "on")
@@ -334,7 +341,8 @@ def _allowed(path, roots):
 #   - the text is read every way an escape or a fold can change it (`_readings`): which of them YAML makes depends on a quote
 #     the screen does not track, so a word counts if any reading has it, and one that a fold glued to the line before is refused;
 #   - what follows a key is read by `_Lex`, which starts where the value starts and so needs no guess about what came before.
-# A false Blocked costs an author one line; a miss costs the person a file. Only whole-line comments are skipped.
+# A false Blocked costs an author one line; a miss costs the person a file. Only whole-line comments are skipped, and only
+# up to their first quote: a quoted scalar that a line before opened may close there, and YAML reads the rest of the line.
 #
 # The files an `include` names are another question: the walk of a closure follows them and gives Compose only what it
 # followed, so what it follows must be what Compose reads. `include_targets` answers a name or None, from the text as
@@ -595,7 +603,7 @@ def _value(lines, number, start, end, spent, flow):
         if lex.depth or lex.quote:
             if index - number > FLOW_LINES:
                 return lex, False
-        elif not text:
+        elif not text or text.startswith("#"):
             index += 1
             lex.end = index
             continue
@@ -609,6 +617,16 @@ def _value(lines, number, start, end, spent, flow):
         index += 1
         lex.end = index
     return lex, lex.whole() and spent[0] <= SCREEN_CHARS
+
+
+def _quoted_comment(line):
+    """For a line that starts with `#`, where its first quote ends: a quoted scalar that a line before opened may close on it,
+    and then YAML reads the rest of the line as more than a comment. The length of the line when it has no quote, None for a
+    line that is no comment."""
+    if not line.lstrip(" \t").startswith("#"):
+        return None
+    quote = re.search("[\"']", line)
+    return quote.end() if quote else len(line)
 
 
 def _scan(text, file):
@@ -628,18 +646,18 @@ def _scan(text, file):
     for read, made in _readings(text):
         if _blind("\n".join(read)):
             found.add(files)
-        lines = ["" if line.lstrip(" \t").startswith("#") else line for line in read]
-        for number, line in enumerate(lines):
+        for number, line in enumerate(read):
+            quoted = _quoted_comment(line)
             at = {one.start() for one in _KEY.finditer(line)} if made[number] else ()
             for match in (_LOOSE if made[number] else _KEY).finditer(line):
                 key = match.group(2)
                 wanted = include if key == "include" else files
-                if wanted in found:
+                if wanted in found or quoted is not None and match.start() < quoted:
                     continue
-                if key in ("env_file", "label_file") or made[number] and match.start() not in at:
-                    found.add(wanted)   # refused whatever it names; a key a fold glued to the line before has no value to read
+                if key in ("env_file", "label_file") or quoted is not None or made[number] and match.start() not in at:
+                    found.add(wanted)   # whatever it names: after a quote in a comment or a fold, nothing says where its value is
                     continue
-                readings = [_value(lines, number, match.start(), match.end(), spent, flow) for flow in (False, True)]
+                readings = [_value(read, number, match.start(), match.end(), spent, flow) for flow in (False, True)]
                 if spent[0] > SCREEN_CHARS:
                     found.add(files)
                     return found
@@ -679,7 +697,7 @@ def _block_list(lines, number, match, readings):
     probe.feed(lines[number][match.end():])
     if not probe.whole() or probe.odd:
         return False
-    rows = [row for row in lines[number + 1:max(block.end, flowing.end)] if row.strip()]
+    rows = [row for row in lines[number + 1:max(block.end, flowing.end)] if row.strip() and not row.lstrip(" \t").startswith("#")]
     if any(kind != "|" for kind, _ in probe.tokens):   # `include: [a.yml]`: no row goes on after it
         return not rows
     before = None   # (indent, whether it ends in a key) of the row before
@@ -706,8 +724,9 @@ def include_targets(text, file):
     block list of entries that each close what they open. A name that is absolute, `~`, remote or leaves the project is
     None, as is a file that is not YAML or not text, over 1 MB, one that can spell a key without its letters, a value read
     two ways (the block reading and the flow one differ), a block scalar, an alias, a key of an item other than `path`, and
-    an `include` that an escape or a fold spells. An `include:` that no key can be (prose in a quoted scalar, a comment) is
-    no key. `file` is the project-relative path of the text: a name is relative to its folder.
+    an `include` that an escape or a fold spells, or that follows a quote on a comment's line. An `include:` that no key can
+    be (prose in a quoted scalar, a comment) is no key. `file` is the project-relative path of the text: a name is relative
+    to its folder.
 
     T19 (`prescreen`) is not this: it refuses what is outside the catalog and reads a long form with `required` as clean,
     while the walk cannot follow it and the unit is held. An author's check that wants to say so asks for None here."""
@@ -720,13 +739,19 @@ def include_targets(text, file):
         return None
     for read, made in reads:
         for line, said in zip(read, made):   # a key that only an escape or a fold spells: nothing says what it names
-            if said and not line.lstrip(" \t").startswith("#") and any(one.group(2) == "include" for one in _LOOSE.finditer(line)):
+            after = _quoted_comment(line) or 0
+            if said and any(one.group(2) == "include" and one.start() >= after for one in _LOOSE.finditer(line)):
                 return None
-    lines = ["" if line.lstrip(" \t").startswith("#") else line for line in _plain(text).split("\n")]
+    lines = _plain(text).split("\n")
     found, spent, folder = [], [0], posixpath.dirname(name)
     for number, line in enumerate(lines):
+        quoted = _quoted_comment(line)
         for match in _KEY.finditer(line):
-            if match.group(2) != "include" or not _KEY_PLACE.search(line[:match.start()]):
+            if match.group(2) != "include" or quoted is not None and match.start() < quoted:
+                continue
+            if quoted is not None:   # after a quote that a line before opened: nothing says what it names
+                return None
+            if not _KEY_PLACE.search(line[:match.start()]):
                 continue
             readings = [_value(lines, number, match.start(), match.end(), spent, flow) for flow in (False, True)]
             if not _block_list(lines, number, match, readings):
@@ -935,7 +960,7 @@ def reads(texts, raw=None, merged=()):
     name that no text says is a read too. `merged` are the texts of the files that Compose merged into `raw` besides the
     unit's own (the units it includes): they say how a name is written and are not read for ${NAME}, which is those
     units' own, judged on their own and through the closure (T25)."""
-    from ..docker import compose
+    from ..docker import compose   # here and not above: importing it registers an exit hook, and this module is pure
     names = {key for text in texts for key, _, _ in compose.references(text)}
     written = None
     for service in _dict(_dict(raw).get("services")).values():
@@ -1262,14 +1287,8 @@ class _Run:
 
     def ports(self, service):
         """T17 on the ports a service publishes: loopback only. A port with no address is published to every interface."""
-        for port in _list(service.get("ports")):
-            if isinstance(port, str):
-                host = "127.0.0.1" if port.startswith("127.0.0.1:") else ("::1" if port.startswith("[::1]:") else None)
-            else:
-                host = _dict(port).get("host_ip")
-            if host not in LOOPBACK:
-                self.say("T17")
-                return
+        if not all(_loopback(port) for port in _list(service.get("ports"))):
+            self.say("T17")
 
     def build(self, service):
         """T18 on how a service is built: where from (the unit's folder, the Lab's seeder, or a git repository at a commit),
@@ -1352,8 +1371,7 @@ class _Run:
                     or volume.get("type") == "bind" and _true(volume.get("read_only"))
                     and any(_inside(self.resolve(volume.get("source")), folder) for folder in folders)):
                 return True
-        return any(not (isinstance(port, str) and port.startswith(("127.0.0.1:", "[::1]:"))
-                        or isinstance(port, dict) and port.get("host_ip") in LOOPBACK) for port in _list(added.get("ports")))
+        return not all(_loopback(port) for port in _list(added.get("ports")))
 
     def label(self, name):
         """What a person calls a service: its io.gravitee.name label, else its group, else its name."""
