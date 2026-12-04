@@ -109,7 +109,7 @@ class Errors(unittest.TestCase):
                 self.assertEqual([], found(f"FROM {PIN}\n{head}\nUSER app\n"))
 
     def test_a_here_string_or_a_shift_opens_no_heredoc(self):
-        for run_ in ('grep foo <<< "bar"', "echo $((1<<X))"):
+        for run_ in ('grep foo <<< "bar"', "echo $((1<<X))", 'echo "x <<EOF"', "echo 'x <<EOF'"):
             with self.subTest(run=run_):
                 text = f"FROM {PIN}\nRUN {run_}\nADD https://example.test/a.tgz /opt/\nENV DB_PASSWORD=hunter2\nUSER app\n"
                 self.assertEqual([("DF02", 3), ("DF05", 4)], summary(found(text)))
@@ -228,6 +228,8 @@ class Reading(unittest.TestCase):
         text = f"FROM {PIN}\nCOPY <<-EOT /etc/app.conf\n\tFROM x\n\tEOT\nUSER app\n"
         self.assertEqual([], found(text))
         text = f"FROM {PIN}\nRUN <<A <<B\none\nA\ntwo\nB\nUSER app\n"
+        self.assertEqual([], found(text))
+        text = f"FROM {PIN}\nRUN <<\"EOF\"\nADD https://example.test/x /y\nEOF\nUSER app\n"
         self.assertEqual([], found(text))
 
     def test_onbuild_is_looked_through(self):
