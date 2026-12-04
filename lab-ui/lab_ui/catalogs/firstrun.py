@@ -55,13 +55,14 @@ NAP = 60.0   # the longest the worker sleeps: it then looks again at what has no
 PHASES = {"probe": (0.02, 0.05), "fetch": (0.05, 0.85), "stage": (0.85, 0.97), "commit": (0.97, 1.0)}
 
 # The lines of the first start that are not the ones of the catalogue of errors: nobody asked for this catalog, so "then add it again" would be
-# wrong. Every other line is the catalogue of errors', from `gitx.fail`, `install` and `manifest`: each string exists once
+# wrong; and `lab_old`, which `line_of` words from its code alone, the catalogue's own listed line. Every other line is the catalogue of
+# errors', from `gitx.fail`, `install` and `manifest`: each string exists once
 LINES = {
     "git_missing": "Git is not installed. Install it, then try again.",
     "git_old": "Git{have} is too old. Install Git 2.25 or later, then try again.",
     "docker_missing": "Docker is not ready. The catalog downloads once it is.",
     "no_readable_version": "The catalog needs a newer Gravitee Lab. Run make update, then restart the Lab.",
-    "lab_old": "The catalog is not ready for this version of the Lab. Try again later.",
+    "lab_old": manifest.NOT_READY,
     "failed": "The catalog could not be downloaded. Try again.",
 }
 REWORDED = ("git_missing", "git_old", "docker_missing", "no_readable_version", "no_access")   # what a failure of the first start words again

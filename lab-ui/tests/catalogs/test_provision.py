@@ -791,8 +791,6 @@ class Provision(Served, Case):
         for code, address, have, line in table:
             with self.subTest(code=code, have=have):
                 self.assertEqual(firstrun.line_of(code, address, have), line)
-        self.assertEqual(firstrun.LINES["lab_old"], manifest.compat_error(0, 1, 1, listed=True).message,
-                         "the listed wording of the old catalog is said once, here and in manifest")
 
 
 class Beat(Served, Case):

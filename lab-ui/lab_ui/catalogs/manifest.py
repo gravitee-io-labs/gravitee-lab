@@ -132,6 +132,7 @@ def searched(levels: list, contract: int, contract_min: int, readable) -> tuple:
 
 
 NEWER = "This catalog needs a newer Gravitee Lab. Run make update, then add it again."
+NOT_READY = "The catalog is not ready for this version of the Lab. Try again later."   # lab_old of a catalog the engine lists
 
 
 def compat_error(level, contract: int, contract_min: int, listed: bool = False) -> Optional[CatalogError]:
@@ -144,7 +145,7 @@ def compat_error(level, contract: int, contract_min: int, listed: bool = False) 
     if state == "new":
         return CatalogError("lab_new", NEWER, 400)
     if state == "old" and listed:
-        return CatalogError("lab_old", "The catalog is not ready for this version of the Lab. Try again later.", 400)
+        return CatalogError("lab_old", NOT_READY, 400)
     if state == "old":
         return CatalogError("lab_old", "Written for an older Gravitee Lab. Ask its owners to update it.", 400)
     return None
