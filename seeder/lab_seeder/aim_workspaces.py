@@ -213,7 +213,7 @@ class AiWorkspaces:
             controls.touched()
             log(SECTION, f"  ✓ Router: {len(wanted['request'])} request steps, {len(wanted['response'])} response steps")
         if found:
-            log(SECTION, f"  Router controls are {'on' if controls.protected() else 'off'}: {controls.named(found)}")
+            log(SECTION, f"  Router controls are {controls.mode()}: {controls.named(found)}")
 
     def analytics(self, base, wanted):
         if not contains(self.aim.get(f"{base}/analytics").json()["analytics"], wanted):

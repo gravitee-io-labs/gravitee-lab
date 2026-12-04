@@ -426,7 +426,7 @@ class Agents:
         route = controls.align_subscription(sub.get("status"), found)
         if not found and application.get("linked") and sub.get("status") == "PAUSED":
             route = "_resume"
-        state = "on" if controls.protected() else "off"
+        state = controls.mode()
         if found and not route:
             log(SECTION, f"  Controls of {label} are {state}: {controls.named(found)}")
         if not route:
