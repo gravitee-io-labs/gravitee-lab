@@ -695,6 +695,11 @@ test("an item that needs a catalog says so with a warning beside its Start that 
   state.setups = state.setups.map((s) => (s.id === "@acme-hub/duo" ? { ...s, note: "Needs Partner Bank 2.0 or later", note_target: { kind: "catalog", id: "partner-bank" } } : s));
   draw(state);
   assert.deepEqual([mend().getAttribute("href"), title()], ["#/catalogs/partner-bank", "Needs Partner Bank 2.0 or later"]);
+  // A playground that includes an add-on of that catalog opens on the add-ons the state lists
+  draw(lab({ hotels: { includes: ["kazoo", "@partner/gone"] } }));
+  open("playgrounds", "acme-hostels");
+  assert.ok(row("playgrounds", "acme-hostels").classList.contains("open"));
+  assert.deepEqual(row("playgrounds", "acme-hostels").querySelectorAll(".list-detail .panel-name").map((name) => text(name.querySelector("[data-tip]"))), ["Kazoo"]);
   alone();
 });
 
