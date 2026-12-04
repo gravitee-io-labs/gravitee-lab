@@ -17,6 +17,9 @@ NOT_ANSWERING = (502, 503, 504)   # what a proxy says while what is behind it is
 # What a look says of a UI that does not answer, besides the words of the network (_why)
 TOO_FAR, NOWHERE = "Too many redirects", "Sends the page to what is no web address"
 UNTRUSTED = "Its certificate is not trusted"
+# The hosts the page's own frame-src lets it frame (server/api.py builds its POLICY from it): a UI anywhere else is refused
+# by the browser whatever its headers say, so it takes the notice
+FRAMED = ("localhost", "127.0.0.1")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -54,6 +57,8 @@ def can_frame(url, page, csp=(), options=()):
     framed, ancestor = frames.origin(url), frames.origin(page)
     if not framed or not ancestor:
         return False, "Not an address a frame can show"
+    if framed[1] not in FRAMED:
+        return False, "The Lab UI frames only localhost and 127.0.0.1"
     policies = _policies(csp)
     for sources in policies:
         if not any(_matches(source, framed, ancestor) for source in sources):

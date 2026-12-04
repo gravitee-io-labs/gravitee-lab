@@ -101,11 +101,19 @@ class Judgement(Case):
         self.assertFalse(self.can(url="javascript:alert(1)"))
         self.assertFalse(self.can(page="null"))
 
+    def test_a_ui_on_a_host_the_page_s_own_policy_does_not_frame_is_never_framed(self):
+        for url in ("http://[::1]:8080", "http://host.docker.internal:8080", "http://192.168.1.20:8080"):
+            with self.subTest(url=url):
+                self.assertFalse(self.can(url=url))
+        self.assertTrue(self.can(url="https://localhost:8443"))   # frame-src http://localhost:* lets https in too
+        self.assertTrue(self.can(url="http://127.0.0.1:8086"))
+
     def test_the_reason_names_what_refused(self):
         self.assertEqual(probe.can_frame(GAMMA, PAGE, ["frame-ancestors 'self'"], []), (False, "frame-ancestors 'self'"))
         self.assertEqual(probe.can_frame(GAMMA, PAGE, [], ["DENY"]), (False, "X-Frame-Options: DENY"))
         self.assertEqual(probe.can_frame(GAMMA, PAGE, ["frame-ancestors"], []), (False, "frame-ancestors none"))
         self.assertEqual(probe.can_frame(GAMMA, PAGE, [], []), (True, ""))
+        self.assertEqual(probe.can_frame("http://[::1]:8080", PAGE, [], []), (False, "The Lab UI frames only localhost and 127.0.0.1"))
 
 
 class Ui(BaseHTTPRequestHandler):

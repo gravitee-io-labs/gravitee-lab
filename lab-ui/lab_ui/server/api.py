@@ -57,8 +57,8 @@ POLICY = "; ".join([
     "style-src 'self' https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/ https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/ "
     "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/ 'unsafe-inline'",
     "font-src 'self' https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/",
-    "img-src 'self' data:", "connect-src 'self'", "frame-src http://localhost:* http://127.0.0.1:*", "worker-src 'self' data:",
-    "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
+    "img-src 'self' data:", "connect-src 'self'", "frame-src " + " ".join(f"http://{host}:*" for host in probe.FRAMED),
+    "worker-src 'self' data:", "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
 # It shows the consoles of a playground in frames and holds the keys to the lab (Stop, Reset, Delete): no page frames it. Every
 # answer says so; an HTML one, which a browser runs as a page, says the whole policy
 UNFRAMED = {"Content-Security-Policy": "frame-ancestors 'none'", "X-Frame-Options": "DENY"}
