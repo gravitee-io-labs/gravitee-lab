@@ -1413,7 +1413,7 @@ Some answers come in more than one shape, depending on the list, the release or 
 it meets, from the answer itself: no row of a version decides them. `make compat` checks on each image the shape of each row
 it has a probe for (`READS` in `seeder/compat.py`); the TLS row was read on imports into API Management 4.12. Measured on
 the images of API Management 4.13.0 to 4.13.5, 4.14.3 and amp-demo (4.12 has no Gamma the seeder fills), and of Access
-Management 4.12.0, 4.12.14, 4.13.0 to 4.13.6, 4.14.0 and master:
+Management 4.12.0, 4.12.14, 4.13.0 to 4.13.6, 4.14.0, 4.14.1 and master:
 
 | What comes in more than one shape | What the seed file writes | What the seeder does |
 |---|---|---|
