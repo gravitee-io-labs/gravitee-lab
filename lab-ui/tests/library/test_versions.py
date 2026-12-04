@@ -96,7 +96,9 @@ class Builds(unittest.TestCase):
                 ("latest", "4.13.0-alpha.3", True),
                 ("amp-demo-latest", "amp-demo-latest", True), ("amp-demo-latest-debian", "amp-demo-latest", True),
                 ("4.12.20", "amp-demo-latest", False), ("latest", "amp-demo-latest", False),
-                ("master-latest", "amp-demo-latest", False), ("master-latest", "master-latest", True)):
+                ("master-latest", "amp-demo-latest", False), ("master-latest", "master-latest", True),
+                ("v1.23.0", "v1.22.0", True), ("v1.21.0", "1.22", False), ("1.23.0", "v1.22.0", True),
+                ("v1.21.0", "v1.22.0", False)):
             self.assertEqual(versions.at_least(tag, wanted), enough, (tag, wanted))
 
 

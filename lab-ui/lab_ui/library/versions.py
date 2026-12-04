@@ -22,9 +22,9 @@ def bare(tag):
 
 def split(text):
     """A version as it orders, its system left out (bare): (its numbers, its pre-release identifiers or None).
-    "4.14.0-alpha.3-debian" is ((4, 14, 0), ["alpha", "3"]), "4.13.1-chainguard" ((4, 13, 1), None); None for a tag
-    without numbers."""
-    found = re.match(r"(\d+(?:\.\d+)*)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?", bare(text)[0])
+    "4.14.0-alpha.3-debian" is ((4, 14, 0), ["alpha", "3"]), "4.13.1-chainguard" ((4, 13, 1), None), "v1.22.0" ((1, 22, 0),
+    None) as parse reads it; None for a tag without numbers."""
+    found = re.match(r"v?(\d+(?:\.\d+)*)(?:-([0-9A-Za-z]+(?:\.[0-9A-Za-z]+)*))?", bare(text)[0])
     if not found:
         return None
     return tuple(map(int, found.group(1).split("."))), found.group(2) and found.group(2).split(".")
