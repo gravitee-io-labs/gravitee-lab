@@ -279,11 +279,16 @@ let anchor = null, entries = [];   // the button it belongs to, its items
 let placed = null;                                // what keeps it at its button while it is open (popup.js)
 
 // items: {label, hint, href, disabled, reason, danger, dot, onSelect}, or {separator: true}.
-// A link opens in a new tab; `dot` is a state class of .dot-status ("" for gray).
+// A link opens in a new tab; `dot` is a state class of .dot-status ("" for gray). A separator parts two entries: one that would
+// come first, last or twice in a row is left out, so a caller joins its groups without asking whether each has entries.
 export function openMenu(button, items) {
   const again = anchor === button;
   closeMenu();
   if (again) return;
+  const parted = [];
+  for (const it of items) if (!it.separator || (parted.length && !parted.at(-1).separator)) parted.push(it);
+  if (parted.at(-1)?.separator) parted.pop();
+  items = parted;   // what is drawn and what a click finds by its data-i, the same list
   const menu = $("#menu");
   menu.innerHTML = items.map((it, i) => {
     if (it.separator) return '<div class="menu-sep" role="separator"></div>';

@@ -276,9 +276,8 @@ const sent = (list, name, c) => Object.values(applying).some((a) => a.changes ==
 const drafted = (list) => [...list].filter(([name, c]) => !sent(list, name, c));
 
 // What was chosen, in the page head as in the editor: that it is not applied yet, and its buttons. Applying says
-// first what it installs and restarts, from what the product loads: it waits for that to be read. With nothing chosen, Apply is the
-// platform's while something differs from what is saved, as on Images: one Apply on the page, the head's, with the badge Apply needed
-// beside the title to say why (the banner is not drawn here).
+// first what it installs and restarts, from what the product loads: it waits for that to be read. With nothing chosen, Apply is gray
+// ("No changes"), as on Images: the Apply of what runs behind what is saved is the banner's.
 // Refresh and Apply show their action at work on the product on screen: each is written again only when what it says
 // changes (the product, whether it can be used), and the new one takes at once the look of its action (paintActions).
 function drawActions() {
