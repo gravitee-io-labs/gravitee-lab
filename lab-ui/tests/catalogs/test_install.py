@@ -1419,6 +1419,10 @@ class Repairing(Base):
         self.assertEqual(stat.S_IMODE((self.base / "catalog.yml").stat().st_mode), READ_ONLY)
         self.assertEqual(readme.read_bytes(), (fixtures.CATALOGS / "partner" / LEDGER / "README.md").read_bytes())
 
+    def test_a_catalog_this_machine_does_not_have_is_not_repaired(self):
+        with self.assertRaises(ValueError):
+            install.repair("nobody")
+
     def test_a_link_in_the_place_of_a_file_is_replaced_not_followed(self):
         outside = self.root / "theirs.txt"
         outside.write_text("theirs", encoding="utf-8")

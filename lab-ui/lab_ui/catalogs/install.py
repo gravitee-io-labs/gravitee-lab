@@ -1361,9 +1361,7 @@ def repair(ns: str) -> None:
     (`store.MissingObject`): the caller fetches again and repairs again. Nothing to do for a folder catalog."""
     with registry.flock():
         entry = registry.entry(ns)
-        if entry is None:
-            raise ValueError(f"{ns} is not a catalog of this machine")
-        if entry["kind"] == "folder" and not registry.lock_of(ns).get("shadowed"):
+        if entry is not None and entry["kind"] == "folder" and not registry.lock_of(ns).get("shadowed"):
             return
         _git_entry(ns)
         _settle(ns)
