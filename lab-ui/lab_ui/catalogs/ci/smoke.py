@@ -41,10 +41,12 @@ import hashlib
 import json
 import os
 import re
+import stat
 import time
 from typing import Callable, Dict, FrozenSet, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from ...library import check
+from ...library.project import LICENSE_LABEL
 from ...docker import compose
 from ... import paths
 from .. import report
@@ -59,7 +61,6 @@ UP_TIMEOUT = 900    # seconds for one `up`: the wait, and what is pulled before 
 LOG_LINES = 60      # lines of the log of a container that is not up
 SEED = "seed"
 ROLE = "io.gravitee.role"
-LICENSE_LABEL = "io.gravitee.license"
 STATE = ".state"
 STATE_FOLDERS = 100   # the most state folders a unit has made for it: a handful is what a unit names
 PROJECT = "catalog-smoke"
@@ -261,7 +262,7 @@ def make_state(unit: Loaded, wanted: Sequence[str]) -> List[str]:
                 continue
             except OSError:
                 break
-            if not os.path.isdir(here) or os.path.islink(here) or info.st_mode & 0o170000 == 0o120000:
+            if not stat.S_ISDIR(info.st_mode):   # (lstat: a link is not a folder, whatever it points to)
                 break
     return made
 
@@ -451,8 +452,8 @@ def main(argv, out, err, **seams) -> int:
     outcomes: List[Outcome] = []
     for each in loading.refused:
         if needs_settings(each):
-            problems.append(problem("SM03", each.file, unit=f"{each.kind}:{each.name}"))
-            outcomes.append(Outcome(f"{each.kind}:{each.name}", "not_tried", (), 0.0, "it needs settings or a license"))
+            problems.append(problem("SM03", each.file, unit=each.key))
+            outcomes.append(Outcome(each.key, "not_tried", (), 0.0, "it needs settings or a license"))
         else:
             problems += refusals([each], "tried")
     logs: Dict[str, List[str]] = {}
@@ -461,11 +462,11 @@ def main(argv, out, err, **seams) -> int:
         if unit.kind == "setup":   # (it only includes: its units are the ones that start, when they are touched)
             outcomes.append(Outcome(unit.key, "nothing", (), 0.0, "it only includes other units"))
             continue
-        selection = select(unit)
         if unit.needs_credentials:
             problems.append(problem("SM03", unit.file, unit=unit.key))
             outcomes.append(Outcome(unit.key, "not_tried", (), 0.0, "it needs settings or a license"))
             continue
+        selection = select(unit)
         if not selection.waves:
             why = "; ".join(f"{report.printable(name)}: {why}" for name, why in selection.left[:3]) or "it has no service of its own"
             outcomes.append(Outcome(unit.key, "nothing", (), 0.0, why))

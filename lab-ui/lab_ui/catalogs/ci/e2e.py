@@ -283,7 +283,7 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
         return Planned([], [], [], notes)
     names = [(key.partition(":")[0], key.partition(":")[2]) for key in selected]
     loading = load(where, names)
-    lacking = {f"{each.kind}:{each.name}": each for each in loading.refused if needs_settings(each)}
+    lacking = {each.key: each for each in loading.refused if needs_settings(each)}
     problems += refusals([each for each in loading.refused if not needs_settings(each)], "tried")
     units = {unit.key: unit for unit in loading.units}
     reads: List[str] = []

@@ -436,6 +436,10 @@ class Stage(Case):
         made = smoke.make_state(unit(folder=str(folder)), [".state/inside", ".state"])
         self.assertEqual(made, [])
         self.assertEqual(list(elsewhere.iterdir()), [])
+        (folder / ".state").unlink()
+        (folder / ".state").write_text("x\n", encoding="utf-8")   # (a file is left as it is too)
+        self.assertEqual(smoke.make_state(unit(folder=str(folder)), [".state/inside"]), [])
+        self.assertTrue((folder / ".state").is_file())
 
     def test_no_secret_and_no_variable_of_the_runner_reaches_docker(self):
         self.fake.when(*PS, stdout=ps_lines("bakery-mcp"))

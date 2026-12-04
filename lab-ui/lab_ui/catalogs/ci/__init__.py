@@ -474,6 +474,10 @@ class Refused(NamedTuple):
     code: str = "T27"
     fix: str = ""
 
+    @property
+    def key(self) -> str:
+        return f"{self.kind}:{self.name}"
+
 
 class Loading(NamedTuple):
     units: List[Loaded]
@@ -694,7 +698,7 @@ def refusals(refused: Iterable[Refused], what: str) -> List[Problem]:
     for each in refused:
         reason = report.printable(each.reasons[0] if each.reasons else "the trust policy blocks it")
         found.append(Problem(each.code, ERROR, each.file, 0,
-                             f"{each.kind}:{each.name} was not {what}: {reason}. Fix: {each.fix or 'make check says how.'}"))
+                             f"{each.key} was not {what}: {reason}. Fix: {each.fix or 'make check says how.'}"))
     return found
 
 
