@@ -803,7 +803,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 /* The hybrid gateways of an account, under its environments: a band, then a table of its own, a gateway a row of 48 px (a line with its
    32 px buttons), its name under the names of the environments and its actions in their column. Version and domains are mono. */
 .plat-gws { border-top: 1px solid var(--border); }
-.plat-gw-band { letter-spacing: 0; scroll-margin-top: var(--head); }
+.plat-gw-band { letter-spacing: 0; }
 .plat-gw-grid { grid-template-columns: minmax(120px, 260px) minmax(96px, .6fr) minmax(150px, 1fr) minmax(64px, .4fr) minmax(140px, 1.4fr) 248px; }
 .plat-gw-table { border-top: 0; }
 .plat-gw-row { min-height: var(--h-row-2); border-bottom: 1px solid var(--border); }

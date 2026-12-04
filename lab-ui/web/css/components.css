@@ -579,7 +579,6 @@ button.stack-sep { display: flex; align-items: center; gap: 8px; width: 100%; bo
 .list-head, .stack-head { height: var(--h-head); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .list-rows { list-style: none; margin: 0; padding: 0; }
 .list-item + .list-item { border-top: 1px solid var(--border); }
-.list-item { scroll-margin-top: var(--head); }   /* a row brought into view by its address shows under the page's head */
 /* Two lines at a fixed height: a row never moves when its state changes */
 .list-row { height: var(--h-row); }
 /* A row that opens: a list item on its detail, a group of the Stack on its containers, a pack of the license on its
