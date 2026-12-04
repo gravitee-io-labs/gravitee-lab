@@ -269,6 +269,12 @@ class Scopes(Case):
         with self.assertRaisesRegex(common.SeedError, "^seed/am/domain.yaml: a scope needs a key$"):
             self.seed()
 
+    def test_a_scope_key_with_a_space_stops_the_seed_in_one_line(self):
+        self.files(domain="name: orchid\nscopes: [read orders]\n", agent=None)
+        with self.assertRaisesRegex(common.SeedError, "^seed/am/domain.yaml: the scope 'read orders' holds a space"):
+            self.seed()
+        self.assertEqual(self.platform.sent("POST", SCOPES), [])
+
     def test_a_domain_that_lists_no_scope_asks_for_none(self):
         self.files(domain="name: orchid\n", agent=None)
         self.seed()

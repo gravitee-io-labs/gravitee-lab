@@ -72,7 +72,7 @@ class Control:
         self.id, self.kind = name, targets[0]
         self.target = spec[self.kind]
         self.targets = [self.target]   # what it names: one, but for a list of subscriptions
-        self.failover = False
+        self.failover, self.flow, self.steps = False, None, {}
         if self.kind == "subscription":
             listed = self.target if isinstance(self.target, list) else [self.target]
             if not listed:
@@ -83,7 +83,6 @@ class Control:
             self.target = self.targets[0]
             if set(spec) & {"flow", "steps", "failover"}:
                 raise SeedError(f"{where}: a subscription has no flow, no steps and no failover")
-            self.flow, self.steps = None, {}
             return
         if not isinstance(self.target, str) or not self.target:
             raise SeedError(f"{where}: {self.kind} is the name of the {self.kind}")
@@ -94,13 +93,12 @@ class Control:
                 raise SeedError(f"{where}: only an api has a failover")
             if "flow" in spec or "steps" in spec:
                 raise SeedError(f"{where}: the failover of an API has no flow and no steps")
-            self.failover, self.flow, self.steps = True, None, {}
+            self.failover = True
             return
         if self.kind in ("policy", "approval-rule"):
             if "flow" in spec or "steps" in spec:
                 what = "a policy" if self.kind == "policy" else "an approval rule"
                 raise SeedError(f"{where}: {what} has no flow and no steps")
-            self.flow, self.steps = None, {}
             return
         if "flow" in spec and self.kind not in STEPPED:
             raise SeedError(f"{where}: the router of a workspace is not in a flow")

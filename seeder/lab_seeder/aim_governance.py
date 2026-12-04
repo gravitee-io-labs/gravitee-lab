@@ -261,8 +261,7 @@ class Governance:
             found_controls = controls.of("approval-rule", name)
             if found_controls:
                 body["enabled"] = controls.protected()
-                log(SECTION, f"Controls of {name} are {'on' if controls.protected() else 'off'}: "
-                             f"{controls.named(found_controls)}")
+                log(SECTION, f"Controls of {name} are {controls.mode()}: {controls.named(found_controls)}")
             named = [rule for rule in live if rule["name"] == name]
             found = next((rule for rule in named if rule["id"] in ours), None)
             if named and found is None and len(named) == 1 and adopted(SECTION, "approval-rule", name, named[0]["id"]):

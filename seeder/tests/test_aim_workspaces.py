@@ -38,6 +38,7 @@ class World:
         self.next_id = itertools.count(1)
         self.providers = {"prov-1": {"id": "prov-1", "name": "Acme Bakery Ollama", "slug": "acme-bakery-ollama"}}
         self.workspaces, self.users, self.applications = {}, {}, {}   # applications: id -> workspaces that subscribe
+        self.paused = set()   # (application, workspace) whose subscription is paused
         self.gateway_calls, self.gateway_serves_after, self.gateway_flows_after = [], 0, 0
 
     def new(self, kind):
@@ -237,7 +238,11 @@ class World:
         return 204
 
     def subscriptions_of_application(self, call):
-        return 200, {"data": [{"workspace": w} for w in sorted(self.applications[ids(call)[0]])][:1]}
+        """Those of the statuses asked, accepted ones alone by default, as APIM's v1 route answers."""
+        application, statuses = ids(call)[0], call.params.get("status", "ACCEPTED").split(",")
+        found = [{"workspace": w} for w in sorted(self.applications[application])
+                 if ("PAUSED" if (application, w) in self.paused else "ACCEPTED") in statuses]
+        return 200, {"data": found[:int(call.params["size"])]}
 
     def delete_application(self, call):
         self.applications.pop(ids(call)[0], None)
@@ -672,6 +677,13 @@ class Removal(Workspaces):
         self.world.applications[f"app-{care}"].add("someone-elses-workspace")
         self.remove()
         self.assertEqual(sorted(self.world.applications), sorted([f"app-{care}", "app-user-admin"]))
+
+    def test_an_application_a_paused_subscription_of_another_workspace_holds_stays(self):
+        care = next(u["id"] for u in self.world.users.values() if u["sourceId"] == "team-care")
+        self.world.applications[f"app-{care}"].add("someone-elses-workspace")
+        self.world.paused.add((f"app-{care}", "someone-elses-workspace"))
+        self.remove()
+        self.assertIn(f"app-{care}", self.world.applications)
 
     def test_a_workspace_that_is_gone_is_not_an_error_and_its_users_still_go(self):
         self.world.workspaces.clear()
