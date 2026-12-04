@@ -285,9 +285,8 @@ def entities(spec, slug):
 
 
 def as_wanted(current, wanted):
-    parents = {(p["entityType"], p["entityId"]) for p in current["parents"]}
     return (current["entityType"] == wanted["entityType"] and current["attributes"] == wanted["attributes"]
-            and parents == {(p["entityType"], p["entityId"]) for p in wanted["parents"]} and current.get("active", True))
+            and parents_of(current) == parents_of(wanted) and current.get("active", True))
 
 
 def entity(api, wanted):
@@ -380,9 +379,7 @@ def data_entities(spec):
             raise SeedError(f"{where}: kind is {' or '.join(KINDS)}")
         parents = [pair(parent, f"{where}, parent") for parent in item.get("parents") or []]
         attributes = reference(attributes, where)
-        bodies[entity_id] = {"entityId": entity_id, "kind": kind, "entityType": entity_type, "attributes": attributes,
-                             "parents": [{"entityType": t, "entityId": i} for t, i in parents],
-                             "source": source, "targets": []}
+        bodies[entity_id] = {**entity_body(entity_id, entity_type, kind, attributes, parents), "source": source}
         points[entity_id] = [*parents, *pointed_at(attributes)]
     return source, in_dependency_order(bodies, points)
 
