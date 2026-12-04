@@ -64,7 +64,7 @@ function held(why) {
   const wait = store.wait(), offline = store.offline ? wait : "";
   return { disabled: !!(offline || why), reason: offline || why };
 }
-export const shareEntry = (x) => ({ label: "Share", ...held(""), onSelect: () => share(x) });
+const shareEntry = (x) => ({ label: "Share", ...held(""), onSelect: () => share(x) });
 
 // A flow of a menu: asks the server what it would do (`check`), says it (`ask` answers the body of the request that does it, nothing to
 // stop there), then does it. Both requests show on the item's button, and what they refuse is said in a toast.
@@ -95,8 +95,8 @@ function saveExport(made) {
 
 // A playground in a file, which another Lab imports from its Playgrounds page: one of this machine, or of a catalog that not every Lab
 // has. One of the default catalog (a bare id) comes with every Lab, and has nothing to export.
-export const exportable = (x) => x?.kind === "playground" && /[/@]/.test(String(x.id));
-export const exportEntry = (x) => ({ label: "Export", ...held(""), onSelect: () => exportPlayground(x) });
+const exportable = (x) => x?.kind === "playground" && /[/@]/.test(String(x.id));
+const exportEntry = (x) => ({ label: "Export", ...held(""), onSelect: () => exportPlayground(x) });
 
 // What the export carries, what it needs of the other Lab, and what that Lab will make of it, as the server judges the file it would
 // make with the rules of that Lab; then the file, saved where the browser saves downloads. What would be blocked there is said, and
@@ -122,7 +122,7 @@ const exportPlayground = (x) => planned(x, "export", `/api/playgrounds/${x.id}/e
 // The same playground for Docker Compose alone, with no Lab: a folder with one docker-compose.yml, its .env.example and the guide as its
 // README. Any playground, those of the default catalog too. What it runs and leaves out, what it needs, and what leaves with it from a
 // private catalog are said first, as the server makes the folder.
-export const standaloneEntry = (x) => ({ label: "Export for Docker Compose", ...held(""), onSelect: () => exportStandalone(x) });
+const standaloneEntry = (x) => ({ label: "Export for Docker Compose", ...held(""), onSelect: () => exportStandalone(x) });
 
 const exportStandalone = (x) => planned(x, "export", `/api/playgrounds/${x.id}/standalone`, (plan) => {
   // The features of the license by name while they fit a line, else how many: the README of the folder names each
@@ -141,8 +141,8 @@ const exportStandalone = (x) => planned(x, "export", `/api/playgrounds/${x.id}/s
 
 // An item imported from a file and kept as a catalog of its own becomes the person's own: alone, or with what it brings from the file that
 // nothing else uses. What it moves, what stays and why, and what it replaces in Personal are said first, as the server plans them.
-export const movable = (x) => x?.origin?.id === "imported";
-export const moveEntry = (x) => ({ label: "Move to Personal", ...held(""), onSelect: () => moveToPersonal(x) });
+const movable = (x) => x?.origin?.id === "imported";
+const moveEntry = (x) => ({ label: "Move to Personal", ...held(""), onSelect: () => moveToPersonal(x) });
 
 const moveToPersonal = (x) => planned(x, "move", `/api/${x.kind}s/${x.id}/move`, async (plan) => {
   if (plan.used_by) return void toast(`Used by ${plan.used_by}: move that one to Personal instead`, true);
@@ -167,8 +167,8 @@ const moveToPersonal = (x) => planned(x, "move", `/api/${x.kind}s/${x.id}/move`,
 
 // The person's own version of an item of a catalog, to change as they like: alone, or with what uses it in the catalogs, which is then
 // copied too and uses the copy. What it copies, what of Personal then uses the copy, and what takes more of this machine are said first.
-export const copyable = (x) => !!x && !x.personal && !movable(x) && !x.twin;
-export const copyEntry = (x) => ({ label: "Copy to Personal", ...held(""), onSelect: () => copyToPersonal(x) });
+const copyable = (x) => !!x && !x.personal && !movable(x) && !x.twin;
+const copyEntry = (x) => ({ label: "Copy to Personal", ...held(""), onSelect: () => copyToPersonal(x) });
 
 const copyToPersonal = (x) => planned(x, "copy", `/api/${x.kind}s/${x.id}/copy`, async (plan) => {
   const rows = (p) => [{ label: "Copies", items: p.copies }, { label: "Uses the copy", items: p.switches, note: true },
@@ -186,10 +186,13 @@ const copyToPersonal = (x) => planned(x, "copy", `/api/${x.kind}s/${x.id}/copy`,
   router.replace(x.kind === "playground" ? `#/playgrounds/${copied.id}` : `#/${x.kind}s/${copied.id}`);
 });
 
-// The menu of a playground's head: Export when it can be, Export for Docker Compose, Move to Personal for an imported one, Copy to Personal for one of a catalog,
-// Share and Delete for one of this machine
-const menuOf = (x) => [exportable(x) && exportEntry(x), x.kind === "playground" && standaloneEntry(x), movable(x) && moveEntry(x), copyable(x) && copyEntry(x), x.personal && shareEntry(x),
-  ...(x.personal ? [{ separator: true }, deleteEntry(x)] : [])].filter(Boolean);
+// What an item offers to share or take as its own, on its page and on its row: Export when it can be, Export for Docker Compose for a
+// playground, Move to Personal for an imported one, Copy to Personal for one of a catalog, Share for one of this machine
+export const itemEntries = (x) => [exportable(x) && exportEntry(x), x.kind === "playground" && standaloneEntry(x), movable(x) && moveEntry(x),
+  copyable(x) && copyEntry(x), x.personal && shareEntry(x)];
+
+// The menu of a playground's head: those, then Delete for one of this machine
+const menuOf = (x) => [...itemEntries(x), ...(x.personal ? [{ separator: true }, deleteEntry(x)] : [])].filter(Boolean);
 
 // A file the server made, as base64, saved where the browser saves downloads
 function save(name, data) {
