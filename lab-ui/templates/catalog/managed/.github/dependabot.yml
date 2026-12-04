@@ -16,8 +16,11 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: docker
-    directories:
+    directories:   # every folder where a unit builds an image: a playground's apps, an add-on, its subfolders and its apps
       - "/playgrounds/*/apps/*"
+      - "/addons/*"
+      - "/addons/*/*"
+      - "/addons/*/apps/*"
     schedule:
       interval: weekly
     cooldown:
@@ -27,8 +30,11 @@ updates:
         patterns: ["*"]
 
   - package-ecosystem: pip
-    directories:
+    directories:   # every folder where a unit builds an image: a playground's apps, an add-on, its subfolders and its apps
       - "/playgrounds/*/apps/*"
+      - "/addons/*"
+      - "/addons/*/*"
+      - "/addons/*/apps/*"
     schedule:
       interval: weekly
     cooldown:

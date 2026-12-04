@@ -106,6 +106,14 @@ class Template(unittest.TestCase):
             text = (standard.TEMPLATE / "managed" / each["path"]).read_text(encoding="utf-8")
             self.assertEqual(standard.marker_level(text, each["path"]), standard.LEVEL, each["path"])
 
+    def test_dependabot_updates_every_folder_where_a_unit_builds_an_image(self):
+        text = (standard.TEMPLATE / "managed" / ".github/dependabot.yml").read_text(encoding="utf-8")
+        for ecosystem in ("docker", "pip"):
+            block = text.split("package-ecosystem: " + ecosystem + "\n", 1)[1].split("schedule:", 1)[0]
+            globs = re.findall(r'- "([^"]+)"', block)
+            for folder in ("/playgrounds/shop/apps/api", "/addons/inspector", "/addons/stablecoin/image", "/addons/bank/apps/api"):
+                self.assertTrue(any(re.fullmatch(glob.replace("*", "[^/]+"), folder) for glob in globs), (ecosystem, folder))
+
     def test_no_managed_file_has_a_tab_or_trailing_blank_except_the_make_recipes(self):
         for each in standard.manifest()["files"]:
             if each["class"] == "managed":

@@ -3,7 +3,7 @@
   "managed": {
     ".catalog/standard.mk": "c1db011a4ec9f17e51b159faddd058d5e8ad9387b8cc7e18c6de0c01ea4774ad",
     ".github/actions/lab/action.yml": "083a3a33d0d9e1d65276066bddcdc7e6b0c0628fff653ed7b5bf2bd4935bcbea",
-    ".github/dependabot.yml": "0eadb89a936bdbefdc992d3197108341888d38ceee4962a4d5988a8ca1e91591",
+    ".github/dependabot.yml": "96819fff730af9131a80349d60bcca7015e9904fbb161eda0e923852007f9340",
     ".github/rulesets/default-branch.json": "0fe17aa77e28b8df0112eb47291920b56675045f965f118dbe497890880ba246",
     ".github/rulesets/history.json": "12709a144e0546a80d1456d2ac43c6302496da59ee010a66966fc2993b35bd82",
     ".github/rulesets/protected-paths.json": "2812155318d602f5a69769870528501e2d6ad3efce9a0e78d4f317c21ea73c65",
