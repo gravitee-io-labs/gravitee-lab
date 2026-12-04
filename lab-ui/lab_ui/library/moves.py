@@ -296,10 +296,12 @@ def _copy_file(origin, copy, info):
 
 def _kept_copy(source, target):
     """The rename was refused for want of a right (a folder a container made as root, a read-only folder): the readable
-    part is copied next to `target` and renamed to it, and the original stays."""
+    part is copied next to `target` and renamed to it, and the original stays; "stayed" when none of it can be read."""
     partial = target + ".partial"
     _discard(partial)
     _copy_readable(source, partial)
+    if not os.path.lexists(partial):
+        return "stayed"
     os.rename(partial, target)
     if os.path.isdir(target) and not os.path.islink(target):
         _sealed(target, os.lstat(source))
@@ -345,9 +347,10 @@ def relocate(src, dst) -> str:
     by one rename. A path is relative to the project or absolute. Answers "gone" when `src` is not there (already moved),
     "conflict" when `dst` is (nothing is overwritten or merged), "moved", "copied" when the rename was refused for a right
     and the readable part was copied while the original stays, and "stayed" for a folder on another filesystem or one that
-    is busy. A link moves as a link, never followed. Refused (raises) when a path is empty, when `src` is the
-    project folder or one above it, when git tracks `src`, when `dst` is `src` or inside it; any other error of the
-    disk is raised, never swallowed. The caller's locks keep another writer away between the check and the rename."""
+    is busy, and for a file that can neither be renamed nor read. A link moves as a link, never followed. Refused (raises)
+    when a path is empty, when `src` is the project folder or one above it, when git tracks `src`, when `dst` is `src` or
+    inside it; any other error of the disk is raised, never swallowed. The caller's locks keep another writer away
+    between the check and the rename."""
     if not os.fspath(src).strip() or not os.fspath(dst).strip():   # `_abs` would make of it the project folder
         raise Refused("A path to move is empty")
     source, target = _abs(src).rstrip(os.sep) or os.sep, _abs(dst).rstrip(os.sep) or os.sep

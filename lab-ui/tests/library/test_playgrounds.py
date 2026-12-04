@@ -216,6 +216,9 @@ class Playgrounds(Case):
         read.update(present=False)
         status.return_value = {"status": "none", "digest": "x"}
         self.assertEqual(said(), [("Every feature used is included", None)])
+        # Nor is the license model: a valid license whose model is not known until an image is pulled leaves nothing to do
+        read.update({**usable, "features": None, "model_error": "Not known until apim-gateway is pulled"})
+        self.assertEqual(said(), [("Every feature used is included", None)])
 
     def test_the_license_features_of_the_apis_of_every_environment_of_a_seed_are_needed(self):
         welcome = self.project["playgrounds"]["welcome"]
@@ -733,6 +736,23 @@ class Playgrounds(Case):
         with self.assertRaisesRegex(RuntimeError, "^'Stop Kiosk' is still running$"):
             playgrounds.start(self.project, "welcome", ["version:KIOSK"])
         self.assertEqual({path: (self.root / path).read_text(encoding="utf-8") for path in before}, before)
+
+    def test_a_save_of_versions_that_fails_half_way_puts_back_the_envs_it_wrote(self):
+        # The first .env is written, the second cannot be (a full disk): both are what they were, and no job starts
+        before = self.kiosk_switch()
+        write, written = envfiles.write, []
+
+        def fails_second(path, change):
+            written.append(path)
+            if len(written) > 1:
+                raise OSError("No space left on device")
+            write(path, change)
+        self.patch(envfiles, "write", fails_second)
+        with self.assertRaisesRegex(OSError, "^No space left on device$"):
+            playgrounds.start(self.project, "welcome", ["version:KIOSK"])
+        self.assertEqual(len(written), 2)
+        self.assertEqual({path: (self.root / path).read_text(encoding="utf-8") for path in before}, before)
+        self.jobs.start.assert_not_called()
 
     def kiosk_switch(self):
         """The welcome's app and the add-on Kiosk run the same image, on one version variable, which its start switches:
@@ -2420,6 +2440,10 @@ class HostChecks(Case):
                 found, why = playgrounds._host_check({"check": "http://localhost:11434/api/tags"})
             self.assertFalse(found)
             self.assertRegex(why, r"^Not reachable \(.+\)$")
+        # A character a request line cannot hold fails before any connection, as a line of its own
+        found, why = playgrounds._host_check({"check": "http://localhost:9/api/tags?model=café"})
+        self.assertFalse(found)
+        self.assertRegex(why, r"^Not reachable \(.+\)$")
 
     def test_only_an_http_or_https_address_is_opened(self):
         secret = self.folder() / "secret.txt"
@@ -2437,6 +2461,8 @@ class HostChecks(Case):
         asked = self.proxied()
         for host in ("localhost", "127.0.0.1"):
             self.assertEqual(playgrounds._host_check({"check": f"http://{host}:{port}/api/tags"}), (True, "Ready"))
+        # The machine's own name as Docker gives it is this machine too: whether it resolves here or not, no proxy is asked
+        playgrounds._host_check({"check": f"http://host.docker.internal:{port}/api/tags"})
         self.assertEqual(asked, [])
 
     def test_another_machine_is_asked_through_the_proxy_of_the_environment(self):

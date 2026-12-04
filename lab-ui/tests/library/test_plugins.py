@@ -684,6 +684,8 @@ class Installed(Case):
         # for the Management API already (Compose starts what it depends on first); the add-on's gateway starts alone
         # first, with what it depends on, and the others once it is ready
         project, commands = self.project_sharing_a_folder(), []
+        # The add-on's gateway loads the plugins of a second product too: it starts once, and no `up` names no service
+        project["products"]["am"] = {"folder": "plugins/am", "lib": {}, "services": {"hyssop": "/opt/h/am", "web": "/opt/web/plugins"}}
         job = Job("Start", [])
         job.exec = lambda command, quiet=False: commands.append(command)
         plugins.up(job, project, ["web", "gateway", "hyssop", "hyssop-redis", "api", "mongodb"])

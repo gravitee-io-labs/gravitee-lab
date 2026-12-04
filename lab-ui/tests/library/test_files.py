@@ -15,7 +15,7 @@ from unittest import mock
 
 from lab_ui.server import api
 from lab_ui.docker import compose, envfiles
-from lab_ui.library import files, layers
+from lab_ui.library import files, layers, project as projects
 from lab_ui import paths
 from lab_ui.catalogs import registry
 
@@ -42,7 +42,7 @@ class Sections(Case):
         self.project, self.state = lab(), None
         # On disk: the project's add-ons, setups and playgrounds, and an add-on whose file does not load. A guide is
         # listed when the project folder holds one: an empty folder here, whatever the real project holds.
-        self.folder(paths, files)
+        self.folder(paths, files, projects)
         fixtures.default(self)
         for kind in paths.KINDS:
             for uid in self.project[f"{kind}s"]:
@@ -178,6 +178,13 @@ class Sections(Case):
         guide.unlink()
         self.assertEqual(self.sections(".lab/catalogs/fixture/playgrounds/welcome/compose.yml")[0][2], [".lab/catalogs/fixture/playgrounds/welcome/compose.yml"])
 
+    def test_a_guide_that_is_a_link_is_not_read(self):
+        # It could lead to the core's .env, with the tokens of the platforms: read as the guide route reads it, it is refused
+        self.write(".env", "PLATFORM_X_TOKEN=secret\n")
+        os.symlink("../../../../../.env", self.root / ".lab/catalogs/fixture/playgrounds/welcome/guide.md")
+        with self.assertRaisesRegex(ValueError, "cannot be read"):
+            files.read(".lab/catalogs/fixture/playgrounds/welcome/guide.md")
+
     def test_a_file_that_does_not_load_is_still_shown(self):
         # Under its id, so that it can be repaired
         self.assertEqual(self.sections(".lab/catalogs/fixture/addons/broken/compose.yml"),
@@ -225,7 +232,7 @@ class Sections(Case):
 class Checked(Case):
 
     def setUp(self):
-        self.folder(paths, compose, envfiles, files)
+        self.folder(paths, compose, envfiles, files, projects)
         (self.root / "generated").mkdir()
         self.patch(compose, "scratch", lambda: self.root / "generated")
         for path in ("docker-compose.yml", KAZOO, FEDERATION):
@@ -622,7 +629,7 @@ class Held(Git, Case):
     """The install, as a copy of the fixture catalog with the manifest that a git install has."""
 
     def install(self):
-        fixtures.project(self, paths, compose, envfiles, files)
+        fixtures.project(self, paths, compose, envfiles, files, projects)
         self.write(".lab/catalogs/fixture/.installed.json", "{}\n")   # what makes a folder the install of a git catalog
 
     def test_without_a_name_from_the_registry_the_namespace_stands_in(self):
@@ -648,7 +655,7 @@ class Held(Git, Case):
         self.assertTrue(files.validate(UNIT, ECHO, "services: {}\n")["valid"])
 
     def test_a_link_to_a_folder_is_never_an_install_even_if_the_folder_holds_a_manifest(self):
-        fixtures.project(self, paths, compose, envfiles, files, link=True)
+        fixtures.project(self, paths, compose, envfiles, files, projects, link=True)
         self.write(".lab/catalogs/fixture/.installed.json", "{}\n")   # written in the author's folder, through the link
         self.assertTrue((self.root / ".lab/catalogs/fixture").is_symlink())
         self.inputs.return_value = {"fixture": {"kind": "folder", "name": "Fixture catalog"}}
@@ -695,7 +702,7 @@ class Held(Git, Case):
         self.assertEqual(sorted(found[1]), ["files", "folder", "on", "runs", "title"])   # nothing is added to an editable section
 
     def test_a_project_with_no_catalog_has_nothing_held(self):
-        self.folder(paths, compose, envfiles, files)
+        self.folder(paths, compose, envfiles, files, projects)
         self.write(KAZOO, "services: {}\n")
         self.patch(compose, "run", return_value=(0, "", ""))
         saved = files.save(PROJECT, KAZOO, "services: {kazoo: {}}\n", files._version(KAZOO))
@@ -708,7 +715,7 @@ class Installed(Git, Case):
 
     def install(self):
         gitfixture.require()
-        fixtures.project(self, paths, compose, envfiles, files, kind="git")
+        fixtures.project(self, paths, compose, envfiles, files, projects, kind="git")
 
     def test_the_files_of_the_install_are_read_only_on_disk_too(self):
         self.assertTrue((self.root / ".lab/catalogs/fixture/.installed.json").is_file())
@@ -720,7 +727,7 @@ class Scratch(Case):
     nothing is written beside it. Compose is replaced by a function that looks at what it was given."""
 
     def setUp(self):
-        fixtures.project(self, paths, compose, envfiles, files)
+        fixtures.project(self, paths, compose, envfiles, files, projects)
         holder = tempfile.TemporaryDirectory()   # outside the project folder, as the Lab UI's scratch folder is
         self.addCleanup(holder.cleanup)
         self.scratch = Path(holder.name).resolve()
@@ -918,7 +925,7 @@ class Shapes(Case):
     """What names a unit is the shape of its path and one look at its compose file: no listing of the units."""
 
     def setUp(self):
-        fixtures.project(self, paths, compose, envfiles, files)
+        fixtures.project(self, paths, compose, envfiles, files, projects)
         fixtures.local(self, "scratch")
         fixtures.local(self, "sandbox")
 

@@ -559,6 +559,16 @@ class Copied(Elsewhere):
         self.assertEqual((self.text("new/.env"), self.mode("new/.env"), self.text("old/.env")),
                          ("TOKEN=1\n", 0o600, "TOKEN=1\n"))
 
+    def test_a_file_refused_for_a_right_that_cannot_be_read_stays(self):
+        self.put("old/secret", "closed\n", 0o000)
+        self.addCleanup(os.chmod, self.root / "old/secret", 0o600)
+        if os.access(self.root / "old/secret", os.R_OK):   # root reads it
+            self.skipTest("the file is readable as root")
+        self.failing("old/secret", PermissionError(errno.EACCES, "Permission denied"))
+        self.assertEqual(moves.relocate("old/secret", "new/secret"), "stayed")
+        self.assertEqual((self.exists("old/secret"), self.exists("new/secret"), self.exists("new/secret.partial")),
+                         (True, False, False))
+
     def test_what_cannot_be_read_is_left_out(self):
         self.tree()
         self.put("playgrounds/shop/.state/secret", "closed\n", 0o000)
