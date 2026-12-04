@@ -358,6 +358,12 @@ class Classify(unittest.TestCase):
         text = "#5 0.1 docker: unknown command: docker buildx\n#5 ERROR: process \"x\" did not complete successfully: exit code: 2\n"
         self.assertEqual(build.classify(1, "", text).kind, "process")
 
+    def test_a_program_cannot_say_that_docker_is_down(self):
+        text = ("#5 [2/3] RUN ./test.sh\n#5 0.3 Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n"
+                "#5 ERROR: process \"/bin/sh -c ./test.sh\" did not complete successfully: exit code: 1\n")
+        failure = build.classify(1, "", text)
+        self.assertEqual((failure.kind, failure.code), ("process", 1))
+
     def test_a_log_of_a_megabyte_is_read_in_a_second(self):
         import time
         for text in ("#5 ERROR: " + "toomanyrequests " * 70000, "\n".join(["#5 0.1 " + "x" * 200] * 5000) + "\nERROR: " + "a" * 900000,

@@ -58,6 +58,7 @@ TAIL = 15   # lines of a failed build that the summary shows
 STEP_ERROR = re.compile(r"^#(\d+) ERROR: (.*)$")
 FINAL_ERROR = re.compile(r"^ERROR: (.*)$")
 STEP_HEADER = re.compile(r"^#(\d+) \[(?:[^\]]*?\s)?(\d+)/(\d+)\] (.*)$")
+PROGRAM_LINE = re.compile(r"^#\d+ \d+\.\d+ ")
 PROCESS = re.compile(r"did not complete successfully: exit code: (\d+)")
 NO_BUILDX = re.compile(r"^(?:docker: unknown command: docker buildx|docker: 'buildx' is not a docker command)", re.M)
 
@@ -243,7 +244,7 @@ def classify(code: int, out: str, err: str) -> Failure:
         return Failure("missing" if code == 127 else "stopped", code, None, tuple(last))
     if NO_BUILDX.search(text):
         return Failure("missing", code, None, tuple(last))
-    if compose.unreachable(text):
+    if compose.unreachable("\n".join(line for line in text.splitlines() if not PROGRAM_LINE.match(line))):
         return Failure("unreachable", code, None, tuple(last))
     own: List[str] = []
     step_number = None
