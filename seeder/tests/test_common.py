@@ -319,7 +319,7 @@ class JsonInJson(Seed):
     def test_a_file_that_is_not_json_says_its_line_and_never_what_it_holds(self):
         self.env(PW="S3cr3t-Pw")
         with self.assertRaises(common.SeedError) as raised:
-            common.render_json('{\n"password": "${PW}",\n}', "a.json")
+            common.render_json('{\n"password": "${PW}"\n"x": 1}', "a.json")
         self.assertRegex(str(raised.exception), r"^a\.json: it is not valid JSON once its variables are replaced \(line 3\)$")
         self.assertNotIn("S3cr3t", str(raised.exception))
 
