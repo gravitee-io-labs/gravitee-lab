@@ -1291,9 +1291,6 @@ def rewritten(before, after, changed, name, what="its private label and whose co
         raise CatalogError("label_failed", NOT_WRITTEN.format(name=name, what=what), 409)
 
 
-RENAMES = f"{paths.LAB_DIR}/renames.json"   # {"kind:id in the catalog": {old: new}}: the settings a share renamed, until the item is used
-
-
 def _reads(kind, slug, copy):
     """The settings a copy reads: what its compose file refers to, and what its seed files do."""
     names = {key for key, _, _ in compose.references(copy.text)}
@@ -1367,7 +1364,7 @@ def _remember_renames(to, items, mapping):
     """Keeps on this machine what a share renamed, for each item as the catalog will hold it, until it is used (`moved`)."""
     if not mapping:
         return
-    path = paths.ROOT / RENAMES
+    path = paths.ROOT / renames.SHARED
     kept = paths.read_record(path)   # one that does not read is moved aside, not overwritten
     kept = kept if isinstance(kept, dict) else {}
     for kind, _, slug in items:
@@ -1377,7 +1374,7 @@ def _remember_renames(to, items, mapping):
 
 def _rename_settings(kind, uid):
     """The person's values under the names the catalog's item reads: what a share renamed is renamed in its .env, then forgotten."""
-    path = paths.ROOT / RENAMES
+    path = paths.ROOT / renames.SHARED
     kept = paths.read_record(path)
     if not isinstance(kept, dict):
         return
@@ -1518,7 +1515,7 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
 # ---------------------------------------------------------------------------------------------------------------------
 
 def _kept(kind, slug, rel) -> str:
-    return os.path.join(str(paths.ROOT), moves.MIGRATION, "kept", "local", f"{kind}s", slug, rel)
+    return os.path.join(str(paths.ROOT), moves.KEPT, "local", f"{kind}s", slug, rel)
 
 
 def _stuck(kind, old, new, tops) -> ValueError:
@@ -1573,7 +1570,7 @@ def moved(kind: str, old: str, new: str) -> None:
                 stuck.append(top)
     if stuck:
         raise _stuck(kind, old, new, stuck)
-    personal.follow(*(paths.unit_folder(kind, one) or paths.unit_file(kind, one) for one in (old, new)))
+    renames.follow_file(*(paths.unit_folder(kind, one) or paths.unit_file(kind, one) for one in (old, new)))
     moves.rekey({f"{kind}:{old}": new})
     _rename_settings(kind, new)
 
@@ -1628,7 +1625,7 @@ def _set_aside(kind, uid, slug) -> None:
             stuck.append(rel)
     if stuck:
         raise ValueError(f"{', '.join(f'{paths.unit_folder(kind, uid)}/{one}' for one in stuck)} could not be set aside in "
-                         f"{moves.MIGRATION}/kept. Move {'it' if len(stuck) == 1 else 'them'} by hand, then try again.")
+                         f"{moves.KEPT}. Move {'it' if len(stuck) == 1 else 'them'} by hand, then try again.")
 
 
 def _off(project, kind, name, *ids):

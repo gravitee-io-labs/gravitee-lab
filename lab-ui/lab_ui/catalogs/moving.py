@@ -50,7 +50,7 @@ from pathlib import Path
 
 from .. import paths
 from ..library import moves, personal as personals, project
-from . import kept, registry, resolve, service
+from . import kept, registry, renames, resolve, service
 from .contribute import _fields, labelled, mark as _mark, origins, rewritten, unmark
 from .registry import CatalogError
 
@@ -637,7 +637,7 @@ def copy(kind, uid, users=False, allow=False):
                 (target / "compose.yml").write_text(texts[node], encoding="utf-8")
         said = swap_in(stage(write), [_rel(k, _slug(one)) for k, one in copies])
         for old, new in table if switches else ():
-            personals.follow(old, new)
+            renames.follow_file(old, new)
         project.forget()
     return {"copies": [{"kind": k, "id": f"{paths.LOCAL}/{_slug(one)}"} for k, one in copies], "id": f"{paths.LOCAL}/{_slug(uid)}",
             **({"warning": said} if said else {})}

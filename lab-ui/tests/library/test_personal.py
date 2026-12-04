@@ -10,7 +10,7 @@ import shutil
 import unittest
 from unittest import mock
 
-from lab_ui.catalogs import cli as catalog, standard
+from lab_ui.catalogs import cli as catalog, renames, standard
 
 from lab_ui.gravitee import places
 from lab_ui.library import check, files, personal, playgrounds
@@ -95,6 +95,8 @@ class Setups(Folder):
 
     def test_save_setup_renamed_moves_the_file(self):
         self.own()
+        copy = compose.write_target(SANDBOX, "cloud", {})   # what Sandbox runs on a platform, which the on file names
+        self.write(paths.ON_FILE, f'include:\n  - {{path: "{copy}", project_directory: "{LOCAL}/playgrounds/sandbox"}}\n')
         # Asked first, it says the other file it writes again, and writes nothing
         before = self.tree()
         said = {"file": f"{LOCAL}/setups/other-name.yml", "changes": [SANDBOX], "id": "local/other-name"}
@@ -107,6 +109,7 @@ class Setups(Folder):
         self.assertNotIn("description", self.text(f"{LOCAL}/setups/other-name.yml"))
         # The playground that includes it follows it
         self.assertEqual(compose.includes(SANDBOX), [f"{LOCAL}/setups/other-name.yml", WHOAMI])
+        self.assertIn("../../setups/other-name.yml", self.text(copy), "its copy for a platform is made again")
         # Saved again under its name, it is itself, not another setup that has the name
         self.project["setups"]["local/other-name"] = self.project["setups"].pop("local/mine")
         saved = personal.save_setup(self.project, "Other name", "", ["kiosk"], sid="local/other-name")
@@ -537,7 +540,7 @@ class Following(Folder):
     def test_an_include_of_what_moved_names_its_new_place(self):
         self.write(MINE, "include:\n  - ../addons/whoami/compose.yml   # mine\n  - ../../fixture/addons/kiosk/compose.yml\n")
         other = f"{FIXTURE}/addons/whoami"
-        personal.follow(f"{LOCAL}/addons/whoami", other)
+        renames.follow_file(f"{LOCAL}/addons/whoami", other)
         self.assertEqual(self.text(MINE), "include:\n  - ../../fixture/addons/whoami/compose.yml   # mine\n"
                                           "  - ../../fixture/addons/kiosk/compose.yml\n")
         self.assertEqual(self.text(SANDBOX), "include:\n  - ../../setups/mine.yml\n  - ../../../fixture/addons/whoami/compose.yml\n")
@@ -545,17 +548,17 @@ class Following(Folder):
 
     def test_what_names_nothing_that_moved_is_not_written_again(self):
         before = {path: (self.root / path).stat().st_mtime_ns for path in (WHOAMI, MINE)}
-        personal.follow(f"{LOCAL}/addons/other", f"{FIXTURE}/addons/other")
+        renames.follow_file(f"{LOCAL}/addons/other", f"{FIXTURE}/addons/other")
         self.assertEqual({path: (self.root / path).stat().st_mtime_ns for path in (WHOAMI, MINE)}, before)
 
     def test_repeating_a_move_changes_nothing(self):
-        personal.follow(f"{LOCAL}/addons/whoami", f"{FIXTURE}/addons/whoami")
+        renames.follow_file(f"{LOCAL}/addons/whoami", f"{FIXTURE}/addons/whoami")
         before = (self.root / SANDBOX).stat().st_mtime_ns
-        personal.follow(f"{LOCAL}/addons/whoami", f"{FIXTURE}/addons/whoami")
+        renames.follow_file(f"{LOCAL}/addons/whoami", f"{FIXTURE}/addons/whoami")
         self.assertEqual((self.root / SANDBOX).stat().st_mtime_ns, before)
 
     def test_a_setup_moves_as_a_file_and_the_playground_that_includes_it_follows(self):
-        personal.follow(MINE, f"{FIXTURE}/setups/mine.yml")
+        renames.follow_file(MINE, f"{FIXTURE}/setups/mine.yml")
         self.assertIn("  - ../../../fixture/setups/mine.yml\n", self.text(SANDBOX))
 
     def test_a_file_that_is_a_link_or_is_not_text_is_left(self):
@@ -563,7 +566,7 @@ class Following(Folder):
         os.symlink(self.root / MINE, self.root / SANDBOX)
         self.write(f"{LOCAL}/addons/binary/compose.yml")
         (self.root / f"{LOCAL}/addons/binary/compose.yml").write_bytes(b"\xff\xfe include")
-        personal.follow(f"{LOCAL}/addons/whoami", f"{FIXTURE}/addons/whoami")
+        renames.follow_file(f"{LOCAL}/addons/whoami", f"{FIXTURE}/addons/whoami")
         self.assertEqual((self.root / f"{LOCAL}/addons/binary/compose.yml").read_bytes(), b"\xff\xfe include")
         self.assertTrue((self.root / SANDBOX).is_symlink())
 

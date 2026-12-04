@@ -17,7 +17,7 @@ from unittest import mock
 from lab_ui.library import check, files, moves, project
 from lab_ui.docker import compose, envfiles
 from lab_ui import paths
-from lab_ui.catalogs import contribute, gitx, manifest, registry, understood
+from lab_ui.catalogs import contribute, gitx, manifest, registry, renames, understood
 from lab_ui.catalogs.registry import CatalogError
 
 from .. import Case, fixtures, gitfixture
@@ -1225,9 +1225,9 @@ class Copied(Seam):
         text = "services:\n  notes-app:\n    environment: {A: \"${TEAM_NOTES_LEVEL}\", B: \"${LAB_NEW_NOTES_URL}\"}\n"
         self.assertEqual(contribute._renames([("addon", "notes", contribute.Copy({}, text, text, []))], "lab--new"),
                          {"TEAM_NOTES_LEVEL": "LAB_NEW_NOTES_LEVEL"}, "the prefix T20 gives the catalog: dashes are one underscore")
-        (self.root / contribute.RENAMES).write_text("not json")   # an edit gone wrong: kept aside, not overwritten
+        (self.root / renames.SHARED).write_text("not json")   # an edit gone wrong: kept aside, not overwritten
         self.share("local/demo", "lab-new", "playground")
-        self.assertEqual(len(list(self.root.glob(contribute.RENAMES + ".bad-*"))), 1)
+        self.assertEqual(len(list(self.root.glob(renames.SHARED + ".bad-*"))), 1)
         copied = (self.target / "addons/notes/compose.yml").read_text()
         self.assertIn("${LAB_NEW_NOTES_LEVEL:-info}", copied)
         self.assertIn("${OLLAMA_URL:-x}", copied)
@@ -1235,8 +1235,8 @@ class Copied(Seam):
         env.write_text("TEAM_NOTES_LEVEL=debug\nOTHER=1\n")
         contribute._rename_settings("addon", "@lab-new/notes")
         self.assertEqual(env.read_text(), "LAB_NEW_NOTES_LEVEL=debug\nOTHER=1\n", "the person's value, under the new name")
-        self.assertNotIn("addon:@lab-new/notes", json.loads((self.root / contribute.RENAMES).read_text()))
-        (self.root / contribute.RENAMES).write_text("[]")
+        self.assertNotIn("addon:@lab-new/notes", json.loads((self.root / renames.SHARED).read_text()))
+        (self.root / renames.SHARED).write_text("[]")
         contribute._rename_settings("addon", "@lab-new/notes")   # not an object: nothing to rename
         self.assertEqual(env.read_text(), "LAB_NEW_NOTES_LEVEL=debug\nOTHER=1\n")
 

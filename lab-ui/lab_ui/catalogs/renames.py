@@ -14,7 +14,7 @@ by `moves.relocate`, which never overwrites (an entry whose place is taken is ke
 one that cannot be moved whole stops the operation: `stuck`); its
 line in the on file, and the copy written for a platform it runs on; the includes of it in the items of this machine and of the
 imported playgrounds; `copy_of` in the person's copies of it; its star and its tested sets (`moves.rekey`); the settings a share
-renamed for it (`contribute.RENAMES`); and the copies written for a platform of the items of this machine that include it. The
+renamed for it (`SHARED`); and the copies written for a platform of the items of this machine that include it. The
 settings of `settings` are renamed in the `.env` of every item of the catalog, values kept, and never over a setting that is
 set under the new name. An update that renames an item waits while the item has a container (`service._plan`): nothing is
 moved under a container, and none is left that the files no longer name.
@@ -23,7 +23,6 @@ Idempotent and judged by the disk: a run that stopped is run again by the operat
 finished by `recover()`), and running it twice changes nothing more. Nothing here runs Docker or git, but for the read of a
 catalog.yml from the store (`between`). It never asks the project for anything: it runs under the project lock."""
 
-import json
 import os
 import posixpath
 import re
@@ -40,8 +39,7 @@ from .registry import CatalogError
 
 PARTS = manifest.PARTS["renamed"]
 NONE = {part: {} for part in PARTS}
-KEPT = f"{moves.MIGRATION}/kept"   # where an entry whose place was taken is kept, by catalog, kind and old name
-SHARED = f"{paths.LAB_DIR}/renames.json"   # contribute.RENAMES: what a share renamed, by the item as the catalog holds it
+SHARED = f"{paths.LAB_DIR}/renames.json"   # {"kind:id in the catalog": {old: new}}: what a share renamed, until used
 # A setting's line in a .env: the name, after `export` and spaces
 _LINE = r"(?m)^(\s*(?:export\s+)?){}(?==)"
 _COPY_OF = r"""(copy_of:\s*)(["']?){}\2(?=\s*(?:[,}}#]|$))"""
@@ -148,7 +146,7 @@ def _content(ns) -> set:
 
 
 def _kept(ns, kind, name, rel):
-    return paths.ROOT / KEPT / ns / f"{kind}s" / name / rel
+    return paths.ROOT / moves.KEPT / ns / f"{kind}s" / name / rel
 
 
 def _aside(ns, kind, away, top, here, there):
@@ -322,10 +320,7 @@ def _copies(old_uid, new_uid, step):
 def _shared(kind, old_uid, new_uid):
     """What a share renamed for the item, kept until the person uses the catalog's version, is kept under its new id."""
     file = paths.ROOT / SHARED
-    try:
-        kept = json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
+    kept = paths.read_record(file)
     if not isinstance(kept, dict) or f"{kind}:{old_uid}" not in kept:
         return
     kept.setdefault(f"{kind}:{new_uid}", kept.pop(f"{kind}:{old_uid}"))
@@ -356,6 +351,12 @@ def _quiet(label):
     return None
 
 
+def follow_file(old, new, step=_quiet):
+    """Writes again, in the files `_compose_files` names, the place `new` that the file or folder `old` (relative to the project)
+    has now, and makes again the copies written for a platform of those files (`_retarget`)."""
+    _retarget(_includes(old, new, step), step)
+
+
 def follow(ns: str, found: Dict[str, Dict[str, str]], step=_quiet) -> List[dict]:
     """Follows the renames `found` (`resolve`, `between`) on disk for catalog `ns`, as its install is now: an item pair counts
     when the new item is a unit of the install and the old one is not. `step` is the hook of the operation that runs it
@@ -373,7 +374,7 @@ def follow(ns: str, found: Dict[str, Dict[str, str]], step=_quiet) -> List[dict]
         old_uid, new_uid = paths.unit_id(ns, away), paths.unit_id(ns, home)
         result = _machine(ns, kind, away, home, step)
         _on_file(paths.CATALOG_FILES[kind].format(ns=ns, name=away), paths.CATALOG_FILES[kind].format(ns=ns, name=home), step)
-        _retarget(_includes(_where(ns, kind, away), _where(ns, kind, home), step), step)
+        follow_file(_where(ns, kind, away), _where(ns, kind, home), step)
         _copies(old_uid, new_uid, step)
         moves.rekey({f"{kind}:{old_uid}": new_uid})
         _shared(kind, old_uid, new_uid)

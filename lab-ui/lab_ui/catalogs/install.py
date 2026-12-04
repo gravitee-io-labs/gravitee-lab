@@ -1507,7 +1507,7 @@ def shadow(ns: str, folder: str) -> dict:
 
 
 def _kept_path(ns, rel):
-    return os.path.join(paths.ROOT, moves.MIGRATION, "kept", "catalogs", ns, rel)
+    return os.path.join(paths.ROOT, moves.KEPT, "catalogs", ns, rel)
 
 
 def _plan_into(source, target, rel, plan):

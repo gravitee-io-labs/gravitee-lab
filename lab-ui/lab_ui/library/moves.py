@@ -29,6 +29,7 @@ from .. import paths
 STEP = None
 
 MIGRATION = f"{paths.LAB_DIR}/migration"   # what was kept aside
+KEPT = f"{MIGRATION}/kept"   # an entry whose place was taken: <catalog>/ by a rename, local/ by a share, catalogs/<catalog>/ by a link
 STARRED = f"{paths.LAB_DIR}/starred.json"
 TESTED = f"{paths.LAB_DIR}/tested.json"
 TESTED_KEPT = 20   # per playground: the latest sets
