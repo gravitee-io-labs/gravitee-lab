@@ -11,8 +11,8 @@ import { runJob, busy, showOutput, cancelJob, jobTitle } from "../activity/jobs.
 import { openFile, openSettings } from "../dialogs/editor.js";
 import { share } from "../dialogs/create.js";
 import { addCatalog, tryAgain } from "../dialogs/catalog.js";
-import { MACHINE, THIS_MACHINE, registered, goes, whyNot, entry, keepPlace, chosenPlace, chosenId, holding, barred, placesOf,
-  recordName, deployTo, startPlayground, fixPlace } from "../platform/places.js";
+import { MACHINE, THIS_MACHINE, registered, goes, whyNot, keepPlace, chosenPlace, chosenId, holding, barred, placesOf,
+  deployTo, startPlayground, fixPlace, seeded, records, at, unreachable, keepOrDelete } from "../platform/places.js";
 import { License } from "../dialogs/license.js";
 import { markdownHtml } from "../components/markdown.js";
 import { Combo } from "../components/combo.js";
@@ -50,8 +50,6 @@ function turn(href) {
 
 // The plugins a playground requires, whatever the product
 const requiredPlugins = (item) => Object.values(item.requires.plugins || {}).flat();
-// What its seed created in Gravitee, as a person counts it: "3 APIs", "1 Application"
-export const seeded = (item) => item.created.map((c) => `${c.count} ${c.count === 1 ? c.what.replace(/ies$/, "y").replace(/s$/, "") : c.what}`);
 
 // --- Items of this machine and of catalogs ----------------------------------------------
 
@@ -237,26 +235,6 @@ const keyOf = (item) => `playground:${item.id}`;
 
 // Whether the seed recorded something in a place of a platform
 const holds = (item, place) => (item.deployed || []).some((d) => d.place === place.id && d.created.length);
-
-// What the seed recorded in each place, This machine first: [{id, name, what}], `what` as seeded() counts it. A place
-// without a record is not listed.
-function records(item) {
-  const local = seeded(item);
-  return [...(local.length ? [{ id: MACHINE, name: THIS_MACHINE.name, what: local }] : []),
-    ...(item.deployed || []).filter((d) => d.created.length).map((d) => ({ id: d.place, name: recordName(d), what: seeded(d) }))];
-}
-const at = (record) => `${record.what.join(", ")} in ${record.name}`;
-
-// Why what a remote place holds cannot be deleted now: the playground is off (the seed runs only then), an entry of the on
-// file cannot be read (Compose finds the seed in the files it names), or the place cannot be reached; "" when it can
-const TOKENS = { unset: "No Cloud Token", expired: "Cloud Token expired", refused: "Cloud Token refused" };
-function unreachable(item, record) {
-  if (!item.on) return `${item.name} is off`;
-  if (store.state?.unread) return store.state.unread;
-  const place = entry(store.places, record.id);
-  if (!place) return store.placesRead ? "Account not connected" : "Loading";
-  return place.state === "unusable" ? place.reason : TOKENS[place.token?.state] || "";
-}
 
 // What stops the playground, as the server words it: its Stop while it runs, its Turn off while it is on and does not
 // run; the primary action, or the one of its menu
@@ -827,19 +805,6 @@ function render(state) {
 // Where a remote place holds a record too, each place says what stays or goes, and the deletion waits for the first one
 // that cannot be reached. What else it starts, stops, turns off, keeps or restarts is said first. The list of playgrounds
 // stops one the same way.
-// The choice of what a playground created in Gravitee when it stops (its own Stop, or the start of another that stops it): kept,
-// or deleted from This machine and from every place that holds a record. `dialog` is the dialog of the action, whose steps it
-// shares between the two. Null when there is nothing to choose: nothing was created, or the seed cannot delete it.
-function keepOrDelete(item, dialog) {
-  const found = records(item), remove = item.stop.delete, remote = found.some((r) => r.id !== MACHINE);
-  if (!found.length || !remove) return null;
-  const why = found.map((r) => (r.id === MACHINE ? !remove.enabled && remove.reason : unreachable(item, r))).find(Boolean) || "";
-  const rows = (word, tone) => (remote ? found.map((r) => ({ label: word, items: [at(r)], tone })) : [{ label: word, items: found[0].what, tone }]);
-  return { steps: planRows({ ...dialog, keeps: (dialog.keeps || []).filter((row) => row.kind !== "data") }),
-    options: [{ value: false, label: "Keep what it created", rows: remote ? rows("Stays") : [] },
-      { value: true, label: "Delete what it created", disabled: !!why, reason: why, rows: rows("Deletes", "danger") }] };
-}
-
 export async function stopPlayground(item) {
   const action = stopOf(item), label = action?.label || "Stop", plan = action?.dialog || item.stop;
   const choice = keepOrDelete(item, plan);
@@ -851,29 +816,6 @@ export async function stopPlayground(item) {
   if (deletes === null) return;
   runJob(() => api(`/api/playgrounds/${item.id}/stop`, { remove: deletes, accept: accepted(plan) }),
     { key: keyOf(item), verb: "stop" });
-}
-
-// What a start asks first. On images it was not tested with, and not older than it asks (then its own plan switches them), the server
-// offers the start that goes to those it was tested with (`offer`, its dialog): its steps, as when it must switch, with a second button
-// that starts on the images as they are. When it stops a playground that created something in Gravitee, what to do with it, as that
-// one's Stop asks. Resolves with {accept, remove, switch?} once confirmed, null when canceled, and undefined when there is nothing to
-// ask beyond the plan's own dialog.
-export async function confirmStart(item, label, dialog, { offer } = {}) {
-  let plan = dialog, more = {};
-  if (offer) {
-    const switching = await effectsDialog({ title: `${label} ${item.name}`, options: [{ value: true, rows: planRows(offer) }],
-      action: () => `Switch and ${label.toLowerCase()}`, danger: () => !!offer.goes_back?.length,
-      other: { label: `${label} without switching`, value: false } });
-    if (switching === null) return null;
-    if (switching) [plan, more] = [offer, { switch: true }];
-  }
-  const leaving = (plan?.keeps || []).find((row) => row.kind === "data");
-  const gone = leaving && store.item("playground", leaving.id);
-  const choice = gone && keepOrDelete(gone, plan);
-  if (!choice) return offer ? { accept: accepted(plan || {}), remove: false, ...more } : undefined;
-  const deletes = await effectsDialog({ title: `${label} ${item.name}`, steps: choice.steps, options: choice.options,
-    action: (chosen) => (chosen ? `${label} and delete` : label), danger: (chosen) => chosen });
-  return deletes === null ? null : { accept: accepted(plan), remove: deletes, ...more };
 }
 
 // Re-seed, or Deploy: the same job on a remote place, which holds nothing yet for a Deploy
