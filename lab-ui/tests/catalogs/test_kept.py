@@ -29,11 +29,13 @@ class Kept(Case):
         return file
 
     def test_what_is_kept_is_listed_where_it_came_from_and_goes_at_the_persons_word(self):
+        reads = []
+        self.patch(kept.paths, "read_record", lambda path, real=kept.paths.read_record: reads.append(path) or real(path))
+        self.assertEqual((kept.listed(), reads), ([], []), "nothing kept: the record is not read")
         where, failed = self.made("evil")
         self.made(kept.LOCAL, "addons/echo-tool", name="Echo Tool")
         self.assertEqual(failed, [])
-        reads = []
-        self.patch(kept.paths, "read_record", lambda path, real=kept.paths.read_record: reads.append(path) or real(path))
+        reads.clear()
         rows = kept.listed()
         self.assertEqual(len(reads), 1, "the record is read once, not once for each folder")
         self.assertEqual(sorted((row["from"], row["items"]) for row in rows),

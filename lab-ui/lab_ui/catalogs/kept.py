@@ -178,11 +178,12 @@ def remove_but(folder: Path, spared):
 def listed():
     """What is kept, for the page: [{folder, personal (whether it came from Personal), from (Personal, or the name of the
     imported playground, its id when its line has none), items [{name, kinds}], at}], newest first. The page shows each on the row it came from: Personal's, or Imported's."""
-    base, rows, known = paths.ROOT / KEPT_DIR, [], record()
+    base, rows = paths.ROOT / KEPT_DIR, []
     try:
         entries = list(base.iterdir()) if base.is_dir() else []
     except OSError:
         return []
+    known = record() if entries else {}   # read once, and not at all on the poll of a Lab that keeps nothing
     for folder in entries:
         match = FOLDER.fullmatch(folder.name)
         try:   # what goes while it is read, or cannot be read, is no row: the state is still answered
