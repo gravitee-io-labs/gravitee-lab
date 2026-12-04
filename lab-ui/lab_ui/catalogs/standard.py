@@ -37,7 +37,8 @@ from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from .. import paths
-from . import defaults, gitx
+from . import defaults, gitx, registry
+from .manifest import NAME_LIMIT, RESERVED_NAMES, with_legacy
 from .report import ERROR, INFO, WARNING, Problem, printable
 from .rules import catalog_meta, say, table
 from .rules.codeowners import OwnerError, maintainers as parse_maintainers, parse as parse_owners
@@ -246,10 +247,9 @@ def _listed() -> List[str]:
 def _name_taken(name: str, ident: str) -> bool:
     """Whether the Lab refuses this name for the catalog `ident`, as `check` does: a name that reads as a seal the Lab never
     gives (`Official`), or the name of a catalog the Lab lists that this one is not. Case and look-alikes do not matter."""
-    from . import manifest, registry   # here and not above: the template is rendered without them
-    shown = registry.shown(name, manifest.NAME_LIMIT).lower()
-    listed = {registry.shown(one["name"], manifest.NAME_LIMIT).lower() for one in defaults.read() if one["id"] != ident}
-    return shown in manifest.RESERVED_NAMES or shown in listed
+    shown = registry.shown(name, NAME_LIMIT).lower()
+    listed = {registry.shown(one["name"], NAME_LIMIT).lower() for one in defaults.read() if one["id"] != ident}
+    return shown in RESERVED_NAMES or shown in listed
 
 
 def lab_repository_ok(value) -> bool:
@@ -853,7 +853,6 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
     else:
         files.append(_entry(STANDARD, CURRENT, "seeded"))
     if "legacy_lab" in options:   # what `catalog.py check` names as the fix of a `lab` that is not true
-        from .manifest import with_legacy   # here and not above: the reader of catalog.yml, which nothing else here needs
         text = meta_raw.decode("utf-8", "replace")
         legacy = with_legacy(text, options["legacy_lab"])
         if legacy != text:
