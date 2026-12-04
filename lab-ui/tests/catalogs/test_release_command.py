@@ -300,6 +300,15 @@ class Version(unittest.TestCase):
         self.assertEqual(old, "1.0.0")
         self.assertEqual(new, text.replace("  version: 1.0.0", "  version: 1.1.0"))
 
+    def test_a_quoted_block_key_or_version_key_is_read_as_yaml_reads_it(self):
+        for block in ('"x-gravitee-catalog":', "'x-gravitee-catalog':", "x-gravitee-catalog:"):
+            for key in ('"version"', "'version'", "version"):
+                with self.subTest(block=block, key=key):
+                    text = f"{block}\n  id: a\n  {key}: 1.0.0   # raised by make release\n"
+                    new, old = release.edit_version(text, "1.1.0")
+                    self.assertEqual(old, "1.0.0")
+                    self.assertEqual(new, text.replace("1.0.0", "1.1.0"))
+
     def test_a_hostile_file_costs_little(self):
         import time
         text = "x-gravitee-catalog:\n  version: 1.0.0\n" + ("  # " + "x" * 1000000 + "\n")
