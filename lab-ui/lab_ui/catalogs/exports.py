@@ -59,7 +59,6 @@ from . import store as bare
 from .moving import STUCK, _rel, _slug
 from .registry import CatalogError
 
-IMPORTS_DIR = paths.IMPORTS_DIR   # where an imported playground's catalog is kept: the Lab's own folder
 VERSION = "1.0.0"
 NS = re.compile(paths.NS)   # what a catalog id is (registry.check_namespace has the rest)
 MAX_ARCHIVE = 64 << 20   # the largest file an import reads: a catalog keeps at most 100 MB, compressed it is far less
@@ -449,10 +448,7 @@ def _members(archive):
 
 def _name_of(archive, top):
     """The name catalog.yml gives, for the words of a refusal; the id when it says none."""
-    return registry.scan(archive.read(f"{top}/catalog.yml")[:65536]).get("name") or top
-
-
-MACHINE_FILES, KEPT_DIR = kept.MACHINE_FILES, kept.KEPT_DIR
+    return registry.scan(archive.read(f"{top}/catalog.yml")[:registry.SUMMARY_LIMIT]).get("name") or top
 
 
 def _kept_view(top, content):
@@ -461,7 +457,7 @@ def _kept_view(top, content):
     listed, used = kept.found(top), kept.used_by(top, content)
     if not listed:
         return None
-    return {"used": used is not None, "where": f"{KEPT_DIR}/{(used or listed[0][0]).name}"}
+    return {"used": used is not None, "where": f"{kept.KEPT_DIR}/{(used or listed[0][0]).name}"}
 
 
 def added(ns, data):
@@ -488,7 +484,7 @@ def _sweep(replacing=None):
     preview is of the files it judged, which the new ones replace. A half-written folder younger than a preview may be another
     import at work. What of the person's a folder still holds (a Remove the Lab did not finish) goes to the kept settings first,
     and what cannot be moved stays."""
-    base = paths.ROOT / IMPORTS_DIR
+    base = paths.ROOT / paths.IMPORTS_DIR
     used = {os.path.realpath(one.get("path") or "") for one in registry.entries() if one.get("kind") == "folder"}
     waiting = service.imports()
     for child in (base.iterdir() if base.is_dir() else ()):
@@ -513,7 +509,7 @@ def _snapshot(folder: Path, people=True):
     for path in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
         rel = path.relative_to(folder).as_posix()
         parts = rel.split("/")
-        if not people and len(parts) > 2 and parts[0] in ("addons", "playgrounds") and parts[2] in MACHINE_FILES:
+        if not people and len(parts) > 2 and parts[0] in ("addons", "playgrounds") and parts[2] in kept.MACHINE_FILES:
             continue
         found[rel] = (0o755 if os.stat(path).st_mode & 0o111 else 0o644, path.read_bytes())
     return found
@@ -678,7 +674,7 @@ def to_personal(ticket, allow=False):
     warning}."""
     data = service._held(ticket, "add")
     folder = Path(getattr(data.get("address"), "path", "") or "")
-    base = (paths.ROOT / IMPORTS_DIR).resolve()
+    base = (paths.ROOT / paths.IMPORTS_DIR).resolve()
     if not folder.is_dir() or folder.resolve().parent != base or not data.get("imported"):
         raise _fail("not_an_import", "This is not a playground being imported. Choose its file again.", 409)
     blocked = data.get("blocked") or []
@@ -735,7 +731,7 @@ def _kept_to_personal(top, content, items):
     if not stayed:
         kept.forget(top, folder)
         return None
-    return {"items": list(dict.fromkeys(stayed)), "where": f"{KEPT_DIR}/{folder.name}"}
+    return {"items": list(dict.fromkeys(stayed)), "where": f"{kept.KEPT_DIR}/{folder.name}"}
 
 
 def _waiting(preview):
@@ -760,7 +756,7 @@ def receive(data):
     archive = _opened(data)
     with archive:
         top, members = _members(archive)
-        base = paths.ROOT / IMPORTS_DIR
+        base = paths.ROOT / paths.IMPORTS_DIR
         base.mkdir(parents=True, exist_ok=True)
         incoming = base / f".incoming-{secrets.token_hex(4)}"
         os.mkdir(incoming, 0o755)
@@ -871,13 +867,13 @@ def _judged_import(final, top, content, reused):
 def _leftover(archive, top):
     """The refusal of an import whose folder holds what an earlier one left and the Lab cannot delete: the person's settings
     among it are named first, to copy out, so that what is said to remove never takes them."""
-    held = [f"{rel}/{name}" for rel, name in kept.settings_of(paths.ROOT / IMPORTS_DIR / top)]
+    held = [f"{rel}/{name}" for rel, name in kept.settings_of(paths.ROOT / paths.IMPORTS_DIR / top)]
     if held:
         return _fail("import_leftover", f"What an earlier import of {_name_of(archive, top)} left cannot be deleted, and holds its "
-                                        f"settings {', '.join(held)}. Fix: copy them out of {IMPORTS_DIR}/{top}, then remove that "
+                                        f"settings {', '.join(held)}. Fix: copy them out of {paths.IMPORTS_DIR}/{top}, then remove that "
                                         "folder with administrator rights, and import it again.", 409)
     return _fail("import_leftover", f"What an earlier import of {_name_of(archive, top)} left cannot be deleted. Fix: remove the "
-                                    f"folder {IMPORTS_DIR}/{top} with administrator rights, then import it again.", 409)
+                                    f"folder {paths.IMPORTS_DIR}/{top} with administrator rights, then import it again.", 409)
 
 
 def forget_folder(entry, keep_settings=True):
@@ -887,7 +883,7 @@ def forget_folder(entry, keep_settings=True):
     is, and is said with where it is; what else cannot be deleted stays apart from the kept settings, and is said. Answers that
     warning, or None. Called under the lock of the change, which no import gets in between."""
     where = os.path.realpath((entry or {}).get("path") or "")
-    base = os.path.realpath(paths.ROOT / IMPORTS_DIR)
+    base = os.path.realpath(paths.ROOT / paths.IMPORTS_DIR)
     if not (where.startswith(base + os.sep) and posixpath.dirname(where) == base):
         return None
     folder = Path(where)
@@ -899,8 +895,8 @@ def forget_folder(entry, keep_settings=True):
     kept.remove_but(folder, [folder / rel / name for rel, name in failed])
     if failed:
         return NOT_KEPT.format(paths=", ".join(f"{area}/{item}/{name}" for area, item, name in
-                                               ((*rel.split("/", 1), name) for rel, name in failed)), where=f"{IMPORTS_DIR}/{ns}")
-    return STUCK.format(where=f"{IMPORTS_DIR}/{folder.name}") if os.path.lexists(where) else None
+                                               ((*rel.split("/", 1), name) for rel, name in failed)), where=f"{paths.IMPORTS_DIR}/{ns}")
+    return STUCK.format(where=f"{paths.IMPORTS_DIR}/{folder.name}") if os.path.lexists(where) else None
 
 
 NOT_KEPT = ("The settings of {paths} could not be kept and are still in {where}: copy them out, then remove that folder with "
@@ -916,7 +912,7 @@ def _keep_settings(folder: Path, ns, content):
         with contextlib.suppress(OSError):
             names[rel] = _named((folder / rel / "compose.yml").read_text(encoding="utf-8", errors="replace"), rel.rsplit("/", 1)[-1])
     try:
-        title = registry.scan((folder / "catalog.yml").read_bytes()[:65536]).get("name") or ns
+        title = registry.scan((folder / "catalog.yml").read_bytes()[:registry.SUMMARY_LIMIT]).get("name") or ns
     except OSError:
         title = ns
     _, failed = kept.keep(ns, content, [(folder / rel / name, f"{rel}/{name}") for rel, name in settings], names, title)

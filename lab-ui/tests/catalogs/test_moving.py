@@ -44,7 +44,7 @@ class Moving(Base):
         for rel in ("playgrounds/sandbox", "addons/scratch"):   # what was exported is no longer of this machine: it comes back imported
             shutil.rmtree(self.local(rel))
         service.add(exports.receive(data)["ticket"])
-        (paths.ROOT / exports.IMPORTS_DIR / "sandbox" / "addons" / "scratch" / ".env").write_text("SCRATCH_NOTES_VERSION=1.35\n")
+        (paths.ROOT / paths.IMPORTS_DIR / "sandbox" / "addons" / "scratch" / ".env").write_text("SCRATCH_NOTES_VERSION=1.35\n")
         project.forget()
 
     def test_the_plan_says_what_each_choice_moves(self):
@@ -60,7 +60,7 @@ class Moving(Base):
         self.assertIn("../../../fixture/addons/echo/compose.yml", self.local("addons/scratch/compose.yml").read_text())
         self.assertEqual(self.local("addons/scratch/.env").read_text(), "SCRATCH_NOTES_VERSION=1.35\n", "its settings come along")
         self.assertIsNone(registry.entry("sandbox"), "the import whose items all moved is removed")
-        self.assertFalse((paths.ROOT / exports.IMPORTS_DIR / "sandbox").exists())
+        self.assertFalse((paths.ROOT / paths.IMPORTS_DIR / "sandbox").exists())
         found = project.load()
         self.assertIn("local/sandbox", found["playgrounds"])
         self.assertIsNone(found["playgrounds"]["local/sandbox"].get("blocked"))
@@ -82,7 +82,7 @@ class Moving(Base):
         self.assertIsNone(plan["together"], "nothing else can move with it: the one choice is alone")
         self.assertEqual((plan["alone"]["moves"], plan["alone"]["stays"]), (["Sandbox"], [{"name": "Scratch", "why": "Used by Notes"}]))
         moving.move("playground", "@sandbox/sandbox", True)
-        self.assertTrue((paths.ROOT / exports.IMPORTS_DIR / "sandbox" / "addons" / "scratch").is_dir(), "Scratch stays for Notes")
+        self.assertTrue((paths.ROOT / paths.IMPORTS_DIR / "sandbox" / "addons" / "scratch").is_dir(), "Scratch stays for Notes")
 
     def test_an_item_that_one_which_does_not_move_includes_cannot_move(self):
         plan = moving.plan("addon", "@sandbox/scratch")
@@ -147,7 +147,7 @@ class Moving(Base):
     def nothing_moved(self, mine, before):
         self.assertEqual(self.files_of(mine), before, "the person's item is as it was")
         self.assertFalse(self.local("addons/scratch").exists(), "nothing half written is in Personal")
-        imported = paths.ROOT / exports.IMPORTS_DIR / "sandbox"
+        imported = paths.ROOT / paths.IMPORTS_DIR / "sandbox"
         self.assertTrue((imported / "playgrounds/sandbox/compose.yml").is_file() and (imported / "addons/scratch/compose.yml").is_file())
         self.assertIsNotNone(registry.entry("sandbox"))
         self.assertFalse(list((paths.ROOT / paths.LAB_DIR).glob(".swap-*")), "no swap is left half in")
@@ -180,7 +180,7 @@ class Moving(Base):
         (mine / "secrets/both").write_text("mine\n")
         (mine / ".state").mkdir()
         (mine / ".state/created.json").write_text('{"mine": 1}\n')
-        imported = paths.ROOT / exports.IMPORTS_DIR / "sandbox" / "playgrounds/sandbox"
+        imported = paths.ROOT / paths.IMPORTS_DIR / "sandbox" / "playgrounds/sandbox"
         (imported / ".env").write_text("TYPED_WHILE_IMPORTED=1\n")
         (imported / "secrets").mkdir()
         (imported / "secrets/a").write_text("import a\n")
@@ -189,7 +189,7 @@ class Moving(Base):
         (imported / ".state/created.json").write_text('{"import": 1}\n')
         project.forget()
         done = moving.move("playground", "@sandbox/sandbox", False)
-        kept = next((paths.ROOT / exports.KEPT_DIR).glob("local-*"))
+        kept = next((paths.ROOT / exports.kept.KEPT_DIR).glob("local-*"))
         self.assertEqual(done["warning"], "Settings of Sandbox that the new version replaced are kept: see Kept settings on the Catalogs page.")
         ours = {rel: data.decode() for rel, data in self.files_of(mine).items() if rel.split("/")[0] in (".env", "secrets", ".state")}
         self.assertEqual(ours, {".env": "TYPED_WHILE_IMPORTED=1\n", "secrets/a": "import a\n", "secrets/b": "my own b\n",
@@ -207,7 +207,7 @@ class Moving(Base):
         (mine / ".state/root.json").write_text("{}\n")
         (mine / ".state/root.json").chmod(0o000)   # what Docker made as root: neither moved nor read
         self.addCleanup(lambda: [one.chmod(0o600) for one in paths.ROOT.rglob("root.json")])
-        imported = paths.ROOT / exports.IMPORTS_DIR / "sandbox" / "playgrounds/sandbox"
+        imported = paths.ROOT / paths.IMPORTS_DIR / "sandbox" / "playgrounds/sandbox"
         (imported / ".state").mkdir()
         (imported / ".state/created.json").write_text("{}\n")
         project.forget()
@@ -267,12 +267,12 @@ class Moving(Base):
         mine = self.local("playgrounds/sandbox")
         (mine / "secrets/tls").mkdir(parents=True)
         (mine / "secrets/tls/key.pem").write_text("my key\n")
-        imported = paths.ROOT / exports.IMPORTS_DIR / "sandbox" / "playgrounds/sandbox"
+        imported = paths.ROOT / paths.IMPORTS_DIR / "sandbox" / "playgrounds/sandbox"
         (imported / "secrets").mkdir()
         (imported / "secrets/tls").write_text("a file here\n")
         project.forget()
         done = moving.move("playground", "@sandbox/sandbox", False)
-        kept = next((paths.ROOT / exports.KEPT_DIR).glob("local-*"))
+        kept = next((paths.ROOT / exports.kept.KEPT_DIR).glob("local-*"))
         self.assertIn("Settings of Sandbox that the new version replaced are kept: see Kept settings on the Catalogs page.", done["warning"])
         self.assertEqual((kept / "playgrounds/sandbox/secrets/tls/key.pem").read_text(), "my key\n")
         self.assertFalse(list((paths.ROOT / paths.LAB_DIR).glob(".swap-*")))
@@ -280,7 +280,7 @@ class Moving(Base):
         exports.receive(evil_zip(playground=evil_playground(privileged=False)))   # the next change goes through
 
     def test_what_the_import_cannot_delete_after_a_move_is_said_and_the_move_completes(self):
-        made = paths.ROOT / exports.IMPORTS_DIR / "sandbox" / "addons" / "scratch" / "data"
+        made = paths.ROOT / paths.IMPORTS_DIR / "sandbox" / "addons" / "scratch" / "data"
         made.mkdir()
         (made / "db").write_text("what a container wrote\n")
         made.chmod(0o500)   # what Docker made as root: this user cannot delete what is in it
@@ -296,7 +296,7 @@ class Moving(Base):
         self.assertNotIn("@sandbox/scratch", found["addons"])
 
     def test_what_the_import_cannot_delete_of_an_item_that_moved_alone_names_that_items_folder(self):
-        made = paths.ROOT / exports.IMPORTS_DIR / "sandbox" / "playgrounds" / "sandbox" / "data"
+        made = paths.ROOT / paths.IMPORTS_DIR / "sandbox" / "playgrounds" / "sandbox" / "data"
         made.mkdir()
         (made / "db").write_text("what a container wrote\n")
         made.chmod(0o500)
