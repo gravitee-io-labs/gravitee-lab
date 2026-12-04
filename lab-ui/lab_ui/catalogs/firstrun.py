@@ -269,11 +269,10 @@ def _stand_in(ns: str, entry: Optional[dict], row: Optional[dict]) -> dict:
     return {"id": ns, "kind": "git", "url": row["url"], **({"branch": row["branch"]} if row.get("branch") else {})}
 
 
-def _download(ns: str, entry: Optional[dict], row: Optional[dict]) -> None:
+def _download(ns: str, entry: Optional[dict], row: Optional[dict], stand_in: dict) -> None:
     """The download and install of a catalog with no copy. `entry` is its entry in catalogs.json (None for a listed catalog
-    the person does not have, whose entry `install.commit_add` writes) and `row` the file's row for it (None when the
-    catalog is not listed)."""
-    stand_in = _stand_in(ns, entry, row)
+    the person does not have, whose entry `install.commit_add` writes), `row` the file's row for it (None when the
+    catalog is not listed) and `stand_in` the entry it is read at (`_stand_in`)."""
     address = _address(stand_in)
     if address is None:
         raise gitx.fail("bad_address")
@@ -325,14 +324,16 @@ def _read(staged, address: gitx.Address, contract: dict, ns: str, listed: bool) 
     """catalog.yml of the staged tree, read as an Add reads it and checked to be the catalog expected: this
     Lab reads its legacy level and every key of it (a key it does not know needs a newer Gravitee Lab), and its `id` is the
     one asked for (`wrong_catalog`)."""
-    here = [one["id"] for one in defaults.read() if registry.display_address(one["url"]) == address.display]
-    borrowed = [one["name"] for one in defaults.read() if one["id"] not in here]
+    rows = defaults.read()
+    here = [one["id"] for one in rows if registry.display_address(one["url"]) == address.display]
+    borrowed = [one["name"] for one in rows if one["id"] not in here]
     meta = manifest.read_catalog(os.path.relpath(Path(staged.path) / manifest.FILE, paths.ROOT), address, borrowed, published=True)
     refusal = manifest.compat_error(meta["lab"], contract["contract"], contract["contract_min"], listed)
     if refusal is not None:
         raise refusal
-    if manifest.unread(meta):
-        raise manifest.not_understood(manifest.unread(meta))
+    found = manifest.unread(meta)
+    if found:
+        raise manifest.not_understood(found)
     if meta["id"] != ns:
         raise install.not_expected(address.repo or address.display)
     return meta
@@ -382,7 +383,7 @@ def provision(ns: str) -> dict:
         row = next((one for one in defaults.read() if one["id"] == ns), None)
         stand_in = _stand_in(ns, entry, row)
         try:
-            _download(ns, entry, row)
+            _download(ns, entry, row, stand_in)
         except CatalogError as error:
             if error.code == "already_added":   # another process finished it while this fetched
                 return _row(ns)
