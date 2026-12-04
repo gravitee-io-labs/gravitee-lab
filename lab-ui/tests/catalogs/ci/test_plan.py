@@ -262,6 +262,21 @@ class Limit(unittest.TestCase):
         self.assertIn("it changes 25 apps", found.problems[0].message)   # big (15) and big2 (10), which includes it and is built again
         self.assertEqual([each.code for each in found.problems], ["BD06"])
 
+    def test_a_pull_request_that_builds_nothing_is_never_split(self):
+        self.assertEqual(plan_of(self.big(22), ["playgrounds/big/README.md"]).problems, [])
+
+    def test_a_unit_whose_includes_are_unknown_is_built_and_not_counted(self):
+        files = catalog()
+        for n in range(21):
+            files[f"playgrounds/p{n}/compose.yml"] = "include:\n  - ../../../gravitee/addons/x/compose.yml\nservices: {}\n"
+            files[f"playgrounds/p{n}/apps/a/Dockerfile"] = "FROM busybox:1.36\n"
+        for changed in (["addons/plain/compose.yml"], ["playgrounds/p0/apps/a/x.py"]):
+            with self.subTest(changed=changed):
+                found = plan_of(files, changed)
+                self.assertEqual(found.problems, [])
+                self.assertTrue(found.compile)
+                self.assertEqual(sum(key.startswith("playground:p") for key in found.units), 21)   # (all of them are still built)
+
     def test_a_push_or_a_change_to_the_standard_is_never_split(self):
         self.assertEqual(plan_of(self.big(30), [], event="push").problems, [])
         self.assertEqual(plan_of(self.big(30), ["catalog.yml"]).problems, [])

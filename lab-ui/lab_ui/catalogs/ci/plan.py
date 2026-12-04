@@ -18,12 +18,13 @@ It writes four outputs, each one line: a flag it computed or `json.dumps(..., en
 
 The scope is **everything** on push, schedule and workflow_dispatch, on a first push (the base is all zeros or no commit), when
 git cannot say what changed, and when the change touches catalog.yml, `.github/`, `.catalog/` or the Makefile (they change
-what every unit is judged by). On a pull request that changes more than 20 apps the plan fails with BD06 and writes nothing:
-a step that wrote nothing makes the result job red.
+what every unit is judged by). On a pull request that builds and changes more than 20 apps (those of the units it changes and
+of the units that name one in `include:`) the plan fails with BD06 and writes nothing: a step that wrote nothing makes the result
+job red.
 
 A unit whose `include:` lines the text screen cannot read (an include of another catalog, a spelling that YAML may read
 another way) cannot be followed: it is taken to include every unit, so a change to any unit touches it. That costs a build,
-never a miss.
+never a miss; such a unit is built, not counted for BD06, since no split of the change would leave it out.
 
 Python 3.9 and later, standard library only."""
 
@@ -234,25 +235,28 @@ def compute(tree, event: str, changed: Optional[List[str]], base: str = "", plat
     grid, problems = matrix_of(tree, platforms)
     existing = set(found.units)
     if scope:
-        touched = set(existing)
+        touched = counted = set(existing)
     else:
         moved = {unit_of(path) for path in (changed or ())} - {None}
         needs = {unit: included(tree, unit, file) for unit, file in found.units.items()}
         touched = closure(moved, needs) & existing
+        # (BD06 counts what the change and the units that name it in include: build; a unit taken in only because its includes
+        # are unknown is built as a precaution, and no split of the change would leave it out)
+        counted = closure(moved, {unit: inner or set() for unit, inner in needs.items()}) & existing
     ordered = sorted(touched, key=lambda each: each.key)
-    apps = sum(len(found.dockerfiles.get(unit, ())) for unit in ordered)
-    if event == "pull_request" and not scope and apps > LIMIT:
-        problems.append(problem("BD06", "", 0, n=apps))
     paths_changed = changed or []
     whole = bool(scope)
     # (a change to a file of a unit that is no README: what is changed outside the units builds nothing)
     more_than_readme = whole or any(not is_readme(path) for path in paths_changed if unit_of(path) is not None)
+    builds = bool(more_than_readme and any(found.dockerfiles.get(unit) for unit in ordered))
+    apps = sum(len(found.dockerfiles.get(unit, ())) for unit in counted)
+    if event == "pull_request" and not scope and builds and apps > LIMIT:
+        problems.append(problem("BD06", "", 0, n=apps))
     seeds = any(unit in found.seeds for unit in ordered)
     touches_tests = whole or any(path.startswith("tests/") for path in paths_changed)
     own_tests = found.tests and (touches_tests or bool(ordered))
-    return Plan([unit.key for unit in ordered], bool(seeds or own_tests),
-                bool(more_than_readme and any(found.dockerfiles.get(unit) for unit in ordered)), grid or {"include": []},
-                scope or "change", problems)
+    return Plan([unit.key for unit in ordered], bool(seeds or own_tests), builds, grid or {"include": []}, scope or "change",
+                problems)
 
 
 def lines_of(plan: Plan) -> List[str]:
