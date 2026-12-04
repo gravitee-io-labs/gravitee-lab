@@ -318,7 +318,7 @@ def _kind_state(ns, found, held, entry, contract):
                       next="Run make update, then restart the Lab.")
     if key == "lab_old":
         if listed:
-            return _state(key, reason="The catalog is not ready for this version of the Lab. Try again later.")
+            return _state(key, reason=manifest.NOT_READY)
         return _state(key, reason="This version is too old for this Lab.",
                       next=f"Update it, or ask the owners of {found.get('name') or ns} to update it.")
     if key == "damaged":
@@ -575,11 +575,6 @@ def problems():
 # Judging a staged tree
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _contract():
-    """The level this Lab reads: its lock's (understood.levels); 1 and 1 without a lock."""
-    return understood.levels() or {"contract": 1, "contract_min": 1}
-
-
 def _row_of_candidate(meta, kind, audience, listed, host, ignored, units):
     """The row of `registry.inputs()` for a catalog that is staged, as the project reads it for the judgement."""
     return {"name": meta["name"], "description": meta.get("description") or "", "version": meta["version"],
@@ -683,8 +678,7 @@ def _git(ns):
     for, a ValueError for a plain folder, which has no versions."""
     entry = _entry(ns)
     held = registry.lock_of(ns)
-    if held.get("shadowed") or (entry["kind"] == "folder" and entry.get("shadows")):
-        raise CatalogError("linked", install.LINKED, 409)
+    install.refuse_linked(entry, held)
     if entry["kind"] != "git":
         raise ValueError(f"{held.get('name') or ns} is a folder on this machine: it has no versions")
     return entry, held
@@ -762,7 +756,7 @@ def check_address(address, branch=None):
     audience = _audience(found_at)
     ticket = secrets.token_hex(8)
     store_path, staged = registry.new_store_dir(ticket), None
-    contract = _contract()
+    contract = understood.levels()
     try:
         with _lock:
             _checking[ticket] = None
@@ -806,7 +800,7 @@ def _check_folder(asked):
     """The Add check of a folder catalog: nothing is fetched, the stage is a link to the folder, and the same judgement is
     made of what is in it."""
     ticket, staged = secrets.token_hex(8), None
-    contract = _contract()
+    contract = understood.levels()
     try:
         kept, ignored = bare.selected(install.walk(asked.path))
         with _one_stage():
@@ -960,7 +954,7 @@ def _ask(ns, entry):
     lock. The network steps hold no lock; the lock is written at the end. A refusal is the caller's (`check_now` keeps it).
     A release the owners moved is a history that changed: it is said as one, and Update asks to confirm it."""
     tip, answered = _fetch_tip(ns, entry)
-    store_path, contract = registry.store_dir(ns), _contract()
+    store_path, contract = registry.store_dir(ns), understood.levels()
     held = registry.lock_of(ns)   # it may have changed during the fetch
     pin = held.get("pin")
     roots = bare.roots(store_path, tip)
@@ -992,7 +986,6 @@ def _ask(ns, entry):
 
 
 UPDATES = ("update", "rewritten")   # the states whose row offers Update: they say the version on offer and its impact
-IMPACT = ("removed", "renamed", "new", "changed")   # what an update does to the items, in the order the row says it
 
 
 def _impact(store_path, pin, target):
@@ -1127,7 +1120,7 @@ def _targeted(ns, op, held):
         if not held.get("previous"):
             raise CatalogError("no_previous", NO_PREVIOUS, 409)
         return held["previous"], False
-    store_path, contract = registry.store_dir(ns), _contract()
+    store_path, contract = registry.store_dir(ns), understood.levels()
     tip = bare.resolve(store_path, "tip") if store_path.is_dir() else None
     if tip is None:
         tip = held.get("tip")
@@ -1234,7 +1227,7 @@ def _plan(ns, op):
         target, moved = _targeted(ns, op, held)
     if target is None:
         return {"upToDate": True}
-    context = {"on": _on_keys(ns), "contract": _contract(), "moved": moved}
+    context = {"on": _on_keys(ns), "contract": understood.levels(), "moved": moved}
     with _changing():
         try:
             plan = install.plan_update(ns, target, context)
@@ -1507,8 +1500,7 @@ def _stays(found, ns):
 def _removal(ns, entry):
     """Remove with check: {held, items, folder, breaks, stays}."""
     held = registry.lock_of(ns)
-    if held.get("shadowed") or (entry["kind"] == "folder" and entry.get("shadows")):
-        raise CatalogError("linked", install.LINKED, 409)
+    install.refuse_linked(entry, held)
     found = project.loaded()[0]
     units = registry.units_of(ns)
     going = {(kind, paths.unit_id(ns, name)) for kind, names in units.items() for name in names}

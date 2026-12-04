@@ -85,6 +85,12 @@ PARTIAL = ("Some files were created by Docker and could not be deleted. Remove t
            "administrator rights.")
 
 
+def refuse_linked(entry, held):
+    """`linked` for a catalog that a working copy stands in for: a git one marked `shadowed`, or the folder that shadows it."""
+    if held.get("shadowed") or (entry["kind"] == "folder" and entry.get("shadows")):
+        raise CatalogError("linked", LINKED, 409)
+
+
 def _step(label):
     if STEP is not None:
         STEP(label)
@@ -1253,7 +1259,7 @@ def _roll(ns, frm, to, label, meta=None):
     found = movable(ns, frm, to, label)
     prepared = _prepared(ns, to, kept, ignored)
     with _exclusive():   # what follows the files (the renames), that a reader must see with them
-        _apply(ns, to, kept, label, prepared)
+        _apply(ns, kept, label, prepared)
         _follow(ns, found, label)
     if meta is not None:
         fields = _lock_fields(meta)
@@ -1299,8 +1305,8 @@ def _prepared(ns, commit, kept, ignored):
     return stage_dir, _document(ns, commit, kept, ignored, _write_stage(stage_dir, registry.store_dir(ns), kept))
 
 
-def _apply(ns, commit, kept, label, prepared):
-    """Brings the install of `ns` to exactly the files `kept` of `commit` from the staging folder `prepared` made, and
+def _apply(ns, kept, label, prepared):
+    """Brings the install of `ns` to exactly the files `kept` from the staging folder `prepared` made, and
     writes its manifest last. The caller holds the project lock. Only the files that differ are replaced, each in one
     step. The files the old manifest listed and `kept` does not are deleted first, and the folders they leave empty, so that a
     file that becomes a folder finds its place free. A file that is not listed anywhere is the machine's and is not touched."""
@@ -1408,8 +1414,8 @@ def remove(ns: str, keep_settings: bool = True) -> dict:
         raise ValueError(f"{ns!r} is not a catalog")
     with registry.flock():
         entry, held = registry.entry(ns), registry.lock_of(ns)
-        if entry is not None and (held.get("shadowed") or (entry["kind"] == "folder" and entry.get("shadows"))):
-            raise CatalogError("linked", LINKED, 409)
+        if entry is not None:
+            refuse_linked(entry, held)
         if entry is None and registry.config_problem():
             raise Unsafe("the file that lists the catalogs cannot be read", ns)
         if entry is not None:
@@ -1627,7 +1633,7 @@ def _unshadow_run(ns, record) -> dict:
         if os.path.islink(root):
             os.unlink(root)
         _step("unshadow:install")
-        _apply(ns, held["pin"], kept, "unshadow", prepared)
+        _apply(ns, kept, "unshadow", prepared)
         for one in record["moves"]:
             if one["result"] not in ("moved", "copied"):
                 continue

@@ -254,11 +254,6 @@ def _shown(entry: dict) -> str:
 
 # ---------------------------------------------------------------- one download
 
-def _contract() -> dict:
-    """The level this Lab reads: its lock's (understood.levels); 1 and 1 without a lock."""
-    return understood.levels() or {"contract": 1, "contract_min": 1}
-
-
 def _stand_in(ns: str, entry: Optional[dict], row: Optional[dict]) -> dict:
     """The entry a catalog is read at: its own in catalogs.json, or for a listed catalog the person does not have the one
     its commit will write (`not_listed` for any other)."""
@@ -290,7 +285,7 @@ def _download(ns: str, entry: Optional[dict], row: Optional[dict], stand_in: dic
     try:
         tip = bare.fetch(address, remote["branch"], store_path, progress=lambda fraction: _set(ns, "fetch", fraction))
         roots = bare.roots(store_path, tip)
-        contract = _contract()
+        contract = understood.levels()
         offered = manifest.offer(store_path, tip, contract["contract"], contract["contract_min"], address,
                                  readable=install.readable(store_path))
         commit, tip_state = offered.commit, offered.tip
