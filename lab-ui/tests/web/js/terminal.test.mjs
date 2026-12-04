@@ -43,8 +43,8 @@ test("a shell let go while the libraries load makes no terminal and opens no str
 });
 
 test("a shell that is gone no longer follows the system's theme", async () => {
-  for (const id of ["acme", "acme"]) {
-    const shell = new Shell(screen(), id, () => {});
+  for (let i = 0; i < 2; i++) {
+    const shell = new Shell(screen(), "acme", () => {});
     await shell.connect();
     shell.dispose();
   }

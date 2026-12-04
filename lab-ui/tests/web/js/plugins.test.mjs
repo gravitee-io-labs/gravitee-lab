@@ -169,6 +169,7 @@ test("a plugin applied on one product stays applied when another product is appl
   applied.am = added;
   await ended("j1", 1);
   await applyOne();
+  pluginsPage.render(store.state);   // the product buttons, as the next state draws them
   assert.ok(!unsaved("am"), "Access Management holds no draft: what it applied is not one again");
   await choose("am");
   assert.equal(section.querySelectorAll("#plugins tr.pending").length, 0, "the plugin it applied is installed, no change left");
