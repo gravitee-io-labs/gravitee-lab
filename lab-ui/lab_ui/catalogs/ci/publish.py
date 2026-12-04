@@ -332,7 +332,7 @@ def platforms_of(tree) -> Tuple[List[str], List[Problem]]:
 
 
 def tag_gates(root: str, meta: dict, ref: Ref, sha: str) -> List[Problem]:
-    """PB01, PB02 and PB05 for a tag: what needs no network."""
+    """PB01 and PB02 for a tag: what needs no network (PB05 is `prefix_gate`)."""
     problems: List[Problem] = []
     have = meta.get("version", "")
     if have != ref.version or not releases.VERSION.fullmatch(ref.version):
