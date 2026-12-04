@@ -755,10 +755,11 @@ def remove(records):
     gamma.connect(SECTION, lambda: api.get("/policies", params={"page": 1, "perPage": 1}), "Authorization Management")
     for x in mine:
         if x["kind"] == "entities":
-            for entity_id in reversed(x.get("ids", [])):   # a child before its parent
+            ids = x.get("ids", [])
+            for entity_id in reversed(ids):   # a child before its parent
                 api.delete(PATHS["entity"].format(quote(entity_id, safe="")))
             forget(x)
-            log(SECTION, f"✓ Deleted {len(x.get('ids', []))} {x['label']} of '{x.get('source', x['name'])}'")
+            log(SECTION, f"✓ Deleted {len(ids)} {x['label']} of '{x['name']}'")
             continue
         api.delete(PATHS[x["kind"]].format(quote(x["id"], safe="")))
         forget(x)
