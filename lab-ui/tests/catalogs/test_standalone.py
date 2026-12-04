@@ -55,6 +55,7 @@ class Pieces(Case):
     def test_a_service_is_written_in_the_forms_a_person_writes(self):
         service = {"command": None, "labels": None, "networks": {"edge": None, "internal": None},
                    "ports": [{"mode": "ingress", "host_ip": "127.0.0.1", "target": 8000, "published": "8193", "protocol": "tcp"},
+                             {"mode": "ingress", "host_ip": "127.0.0.1", "target": 8090, "protocol": "tcp"},
                              {"target": 53, "protocol": "udp"}],
                    "volumes": [{"type": "bind", "source": "./seed", "target": "/seed", "read_only": True, "bind": {}},
                                {"type": "volume", "source": "data", "target": "/data", "volume": {}},
@@ -63,7 +64,7 @@ class Pieces(Case):
                    "build": {"context": "./apps/web", "dockerfile": "Dockerfile"}, "image": "web:1", "restart": "no"}
         tidy = standalone._tidy(service)
         self.assertEqual(list(tidy), ["image", "build", "restart", "depends_on", "volumes", "ports", "networks"])
-        self.assertEqual(tidy["ports"], ["127.0.0.1:8193:8000", "53/udp"])
+        self.assertEqual(tidy["ports"], ["127.0.0.1:8193:8000", "127.0.0.1::8090", "53/udp"])
         self.assertEqual(tidy["volumes"], ["./seed:/seed:ro", "data:/data", {"type": "tmpfs", "target": "/tmp"}])
         self.assertEqual((tidy["depends_on"], tidy["build"], tidy["networks"]), (["db"], "./apps/web", ["edge", "internal"]))
         kept = standalone._tidy({"depends_on": {"db": {"condition": "service_healthy", "required": True}}})

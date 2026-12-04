@@ -273,7 +273,9 @@ def _without(services, dropped):
 def _short_port(port):
     host = f"{port['host_ip']}:" if port.get("host_ip") else ""
     proto = "" if port.get("protocol", "tcp") == "tcp" else "/" + port["protocol"]
-    return f"{host}{port['published']}:{port['target']}{proto}" if port.get("published") else f"{port['target']}{proto}"
+    if not host and not port.get("published"):
+        return f"{port['target']}{proto}"
+    return f"{host}{port.get('published') or ''}:{port['target']}{proto}"   # 127.0.0.1::8090: loopback, any host port
 
 
 def _short_volume(volume):
