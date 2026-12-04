@@ -553,10 +553,8 @@ class _Audit:
 
     def _companion(self, key: str) -> list:
         """The request that creates the history ruleset of `key`, when the repository does not have it."""
-        body = self.templates[COMPANIONS[key]]
-        have = any(item["name"] == body["name"] and item["target"] == body["target"] and item["source"] == "Repository"
-                   for item in self.rulesets())
-        return [] if have else [self._ruleset_request(COMPANIONS[key])]
+        found = self._ruleset_request(COMPANIONS[key])
+        return [found] if found["method"] == "POST" else []
 
     def _ruleset_request(self, key: str):
         body = self.templates[key]

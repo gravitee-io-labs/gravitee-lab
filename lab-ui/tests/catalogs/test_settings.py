@@ -826,6 +826,11 @@ class Audit(Case):
             return found
         self.assertEqual(OK, Scene("public-standard").finding("rules.deploy_key").status, "no deploy key passes: nothing to keep")
         self.assertEqual(OK, scene().finding("rules.deploy_key").status)
+        kept = scene()
+        weaken(kept, "pull_request", required_approving_review_count=0)
+        self.assertEqual([("PUT", "repos/acme-labs/lab-hub/rulesets/1001")],
+                         [(method, path) for method, path, _ in requests_of(kept.finding("rules.pull_request"))],
+                         "the history ruleset is there: it is not created again")
         found = scene(with_history=False).finding("rules.deploy_key")
         self.assertEqual(FAIL, found.status)
         self.assertIn("nothing keeps a deploy key from deleting or rewriting main", found.now)
