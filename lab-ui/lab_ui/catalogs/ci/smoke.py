@@ -49,8 +49,8 @@ from ...docker import compose
 from ... import paths
 from .. import report
 from ..report import Problem
-from . import (Loaded, Refused, Unavailable, conclude, docker_ready, entry, fence, load, parse_units, parsed, parser, problem,
-               refusals, run_docker, seconds, tail)
+from . import (Loaded, Refused, Unavailable, catalog_of, conclude, docker_ready, entry, fence, load, parse_units, parsed, parser,
+               problem, refusals, run_docker, seconds, tail)
 from .build import local_tag
 
 WAIT = 240          # seconds `up --wait` gives the services of a wave to become healthy
@@ -282,17 +282,7 @@ def project_session(folder: str):
     """The default session: the folder is linked into a temporary copy of the Lab's project (`check.temporary_link`) for the length
     of the block, as `check` reads it, so the units' relative paths (the seeder, a sibling's folder) are what the Lab sees and
     nothing is linked into the Lab or written to it. The catalogs the unit includes from have to be the Lab's own."""
-    from .. import defaults, registry
-    summary = check.folder_summary(folder)
-    ns = summary.get("id")
-    if not isinstance(ns, str) or not re.fullmatch(paths.NS, ns):
-        raise Unavailable("catalog.yml gives no id this machine can use, so its units were not started: make check says why")
-    try:
-        registry.check_namespace(ns, listed=[one["id"] for one in defaults.read()])
-        needs = sorted(summary.get("requires_catalogs") or {})
-        check.needs_here(ns, needs, registry.inputs())
-    except (registry.CatalogError, check.Unavailable) as error:
-        raise Unavailable(str(getattr(error, "message", None) or error)) from None
+    ns, needs = catalog_of(folder, "started")
     with check.temporary_link(folder, ns, needs) as linked:
         def files(unit: Loaded) -> List[str]:
             return compose.all_files([paths.CATALOG_FILES[unit.kind].format(ns=ns, name=unit.name)])

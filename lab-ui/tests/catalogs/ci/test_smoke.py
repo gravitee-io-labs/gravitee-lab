@@ -358,6 +358,13 @@ class Stage(Case):
         self.assertIn("build it first (catalog.py ci build)", self.err.getvalue())
         self.assertEqual(len(self.fake.commands(*DOWN)), 1)
 
+    def test_a_folder_with_no_id_this_machine_can_use_is_not_started(self):
+        with mock.patch.object(ci, "LOADER", loader(unit(services={"bakery-mcp": service()}))):
+            code = smoke.main([str(self.catalog), "--units", '["playground:bank"]'], self.out, self.err, sleep=self.slept.append)
+        self.assertEqual(code, 2)
+        self.assertIn("catalog.yml gives no id this machine can use, so its units were not started", self.err.getvalue())
+        self.assertEqual(self.fake.commands(*UP), [])
+
     def test_a_docker_that_does_not_run_is_said_and_nothing_is_started(self):
         self.fake.when("version", code=1, stderr="Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
         self.assertEqual(self.run_stage(unit(services={"bakery-mcp": service()})), 2)

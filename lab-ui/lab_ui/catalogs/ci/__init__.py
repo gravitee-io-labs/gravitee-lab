@@ -54,7 +54,7 @@ from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequenc
 from ...library import check, layers
 from ...docker import compose
 from ... import paths
-from .. import explain, report, standard, store, tree as trees, trust
+from .. import defaults, explain, registry, report, standard, store, tree as trees, trust
 from ..report import ERROR, Problem
 from ..rules import say
 
@@ -599,6 +599,23 @@ def hidden_units(ns: str, units: Iterable[Tuple[str, str]]):
         paths.names = before
 
 
+def catalog_of(folder: str, verb: str) -> Tuple[str, List[str]]:
+    """The id of the catalog in `folder` and the catalogs it includes from, sorted, once this machine can use them: an id it can use
+    and that no listed catalog of another source holds (`registry.check_namespace`), and every catalog it needs installed or linked
+    here (`check.needs_here`). Otherwise Unavailable, whose message says its units were not `verb`."""
+    summary = check.folder_summary(folder)
+    ns = summary.get("id")
+    if not isinstance(ns, str) or not re.fullmatch(paths.NS, ns):
+        raise Unavailable(f"catalog.yml gives no id this machine can use, so its units were not {verb}: make check says why")
+    try:
+        registry.check_namespace(ns, listed=[one["id"] for one in defaults.read()])
+        needs = sorted(summary.get("requires_catalogs") or {})
+        check.needs_here(ns, needs, registry.inputs())
+    except (registry.CatalogError, check.Unavailable) as error:
+        raise Unavailable(str(getattr(error, "message", None) or error)) from None
+    return ns, needs
+
+
 def _resolver(folder: str, ns: str, needs: Sequence[str], source: str, scrubbed: dict) -> Callable:
     """`resolve` of a unit: its JSON again, with the variables of a set of versions on top of the scrubbed environment, read in a
     temporary project of its own (the one the unit was read in is gone), every profile on."""
@@ -618,17 +635,7 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
     built. The catalogs it includes from have to be the Lab's own (installed or linked). `hidden`: units of the catalog that the
     project is not to read at all (`hidden_units`)."""
     from ... import e2e
-    from .. import defaults, registry
-    summary = check.folder_summary(folder)
-    ns = summary.get("id")
-    if not isinstance(ns, str) or not re.fullmatch(paths.NS, ns):
-        raise Unavailable("catalog.yml gives no id this machine can use, so its units were not read: make check says why")
-    try:
-        registry.check_namespace(ns, listed=[one["id"] for one in defaults.read()])
-        needs = sorted(summary.get("requires_catalogs") or {})
-        check.needs_here(ns, needs, registry.inputs())
-    except (registry.CatalogError, check.Unavailable) as error:
-        raise Unavailable(str(getattr(error, "message", None) or error)) from None
+    ns, needs = catalog_of(folder, "read")
     scrubbed = compose.scrubbed_environment()
     found: List[Loaded] = []
     refused: List[Refused] = []
