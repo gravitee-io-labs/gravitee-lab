@@ -27,8 +27,9 @@ It uses what your machine has, adds only what is missing, then opens the Lab UI 
    name that holds something else stops it.
 3. **Settings**: it makes `.env` and the demo certificates (`make init`).
 4. **Command**: it links the command `gravitee-lab` into `~/.local/bin`. When that folder is not on your `PATH`, it adds one
-   line, marked `# Added by Gravitee Lab`, to the profile of your shell (`~/.zshrc`, `~/.bashrc`, `~/.bash_profile` on
-   macOS, fish's `conf.d`, or `~/.profile`): open a new terminal to use the command.
+   line, marked `# Added by Gravitee Lab`, to the profile of your shell: `~/.zshrc`; `~/.bashrc`, or on macOS the first of
+   `~/.bash_profile`, `~/.bash_login` and `~/.profile` that exists (else a new `~/.bash_profile`); fish's `conf.d`; or
+   `~/.profile`. Open a new terminal to use the command.
 
 Run it again at any time: it skips what is done and never deletes anything. Next time, run `gravitee-lab`. Keep the terminal
 open while you use the Lab UI: Ctrl+C stops the Lab UI, and the containers keep running.

@@ -1,6 +1,7 @@
 """image_manifests.py: how an image is read, what a registry is asked and what its answer says. No network: the registries are given."""
 
 import contextlib
+import http.client
 import io
 import ipaddress
 import json
@@ -130,7 +131,9 @@ class ExistsTest(Offline):
         for answer in (503, 429, 307, Response(401, {"WWW-Authenticate": "Basic realm=x"})):
             with self.subTest(answer=answer):
                 self.assertIsNone(image_manifests.exists("graviteeio/apim-gateway:4.13.0", registry({("HEAD", self.URL, False): answer})))
-        self.assertIsNone(image_manifests.exists("graviteeio/apim-gateway:4.13.0", mock.Mock(side_effect=OSError("no route"))))
+        for error in (OSError("no route"), http.client.BadStatusLine("garbage")):
+            with self.subTest(error=error):
+                self.assertIsNone(image_manifests.exists("graviteeio/apim-gateway:4.13.0", mock.Mock(side_effect=error)))
 
     def test_a_registry_on_the_network_of_the_machine_is_not_asked(self):
         """An image names its registry in a file anyone wrote, the runner that asks is inside that network, and it connects by
@@ -191,6 +194,7 @@ class ExistsTest(Offline):
         self.assertIsNone(image_manifests.token("Basic realm=x", registry({})))
         self.assertIsNone(image_manifests.token(None, registry({})))
         self.assertIsNone(image_manifests.token(self.CHALLENGE, registry({})), "a refusal of the realm is no token")
+        self.assertIsNone(image_manifests.token(self.CHALLENGE, mock.Mock(side_effect=http.client.IncompleteRead(b""))))
 
 
 class Context(ssl.SSLContext):

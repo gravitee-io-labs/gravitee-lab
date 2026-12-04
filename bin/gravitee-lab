@@ -20,8 +20,8 @@ marker='# Added by Gravitee Lab'
 uninstall() {
     link="$HOME/.local/bin/gravitee-lab"
     [ -L "$link" ] && rm -f "$link" && echo "Removed $link"
-    for profile in "$HOME/.zshrc" "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.profile" \
-        "$HOME/.config/fish/conf.d/gravitee-lab.fish"; do
+    for profile in "$HOME/.zshrc" "${ZDOTDIR:-$HOME}/.zshrc" "$HOME/.bashrc" "$HOME/.bash_profile" "$HOME/.bash_login" \
+        "$HOME/.profile" "$HOME/.config/fish/conf.d/gravitee-lab.fish"; do
         if [ ! -f "$profile" ] || ! grep -q "$marker" "$profile"; then
             continue
         fi

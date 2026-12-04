@@ -478,7 +478,14 @@ clone() {
 profile() {
     case ${SHELL##*/} in
         zsh) echo "${ZDOTDIR:-$HOME}/.zshrc" ;;
-        bash) [ "$system" = macOS ] && echo "$HOME/.bash_profile" || echo "$HOME/.bashrc" ;;
+        bash)
+            [ "$system" = macOS ] || { echo "$HOME/.bashrc"; return; }
+            # A login shell, which a terminal of macOS opens, reads only the first of these that exists: a new one would hide the others
+            for name in .bash_profile .bash_login .profile; do
+                [ -f "$HOME/$name" ] && { echo "$HOME/$name"; return; }
+            done
+            echo "$HOME/.bash_profile"
+            ;;
         fish) echo "$HOME/.config/fish/conf.d/gravitee-lab.fish" ;;
         *) echo "$HOME/.profile" ;;
     esac
