@@ -361,6 +361,17 @@ function reading(name) {
   slot("primary", waiting("Reading", "Reading the catalog"));
 }
 
+// The preview has come: its rows, its one button, and the keyboard on the choice when there is one, else on the button, but on Cancel when
+// the button is an allowance
+function previewed(preview, verb, button, host) {
+  rowsEl.removeAttribute("aria-busy");
+  shown = { kind: "add", preview, host };
+  effectsScreen(`${verb} ${preview.catalog?.name ?? ""}`.trim());
+  drawRows();
+  slot("primary", button);
+  ($$("input", choiceEl).find((el) => el.checked) || $(allowsPersonal(preview) ? "[data-cancel]" : "#catalog-primary button", dialog))?.focus();
+}
+
 async function read(text, branch, direct, host = false) {
   const mine = ++seq;
   asked = { text, branch };
@@ -369,13 +380,7 @@ async function read(text, branch, direct, host = false) {
   try {
     const preview = await api("/api/catalogs/check", branch ? { address: text, branch } : { address: text });
     if (mine !== seq) return;
-    rowsEl.removeAttribute("aria-busy");
-    shown = { kind: "add", preview, host };
-    effectsScreen(`Add ${preview.catalog?.name ?? ""}`.trim());
-    drawRows();
-    slot("secondary", "");
-    slot("primary", actionButton({ key: `catalog-op:${preview.catalog.id}`, verb: "add", label: "Add" }));
-    ($$("input", choiceEl).find((el) => el.checked) || $("#catalog-primary button", dialog))?.focus();
+    previewed(preview, "Add", actionButton({ key: `catalog-op:${preview.catalog.id}`, verb: "add", label: "Add" }), host);
   } catch (err) {
     if (mine !== seq) return;
     // A known address that cannot be read leaves the person on the address, which they can mend, with the refusal in the server's words
@@ -488,13 +493,7 @@ async function importFile(file) {
     const preview = { ...await api("/api/catalogs/import", { data: base64(new Uint8Array(await file.arrayBuffer())) }), file: file.name };
     if (mine !== seq) return;
     dest = (preview.blocked || []).length ? "imported" : "personal";
-    rowsEl.removeAttribute("aria-busy");
-    shown = { kind: "add", preview, host: false };
-    effectsScreen(`Import ${preview.catalog?.name ?? ""}`.trim());
-    drawRows();
-    slot("secondary", "");
-    slot("primary", importButton(preview));
-    ($$("input", choiceEl).find((el) => el.checked) || $(allowsPersonal(preview) ? "[data-cancel]" : "#catalog-primary button", dialog))?.focus();
+    previewed(preview, "Import", importButton(preview), false);
   } catch (err) {
     if (mine !== seq) return;
     fileScreen();
