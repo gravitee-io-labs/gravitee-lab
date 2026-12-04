@@ -39,7 +39,7 @@ class AsOwn(Case):
     def setUpClass(cls):
         super().setUpClass()
         for target, name, how in ((paths, "default_ns", {"return_value": "fixture"}), (project, "_tier", {"return_value": "local"}),
-                                  (project, "_apart", {"side_effect": lambda problems, given: (problems, {})})):
+                                  (project, "_split_problems", {"side_effect": lambda problems, given: (problems, {})})):
             patcher = mock.patch.object(target, name, **how)
             patcher.start()
             cls.addClassCleanup(patcher.stop)
@@ -1529,7 +1529,7 @@ class Gathered(AsOwn):
     def test_the_environment_of_the_process_is_gathered(self):
         self.folder(paths, project, envfiles, files={CORE: ""})
         self.patch(project, "_resolved", return_value={})
-        self.patch(project, "_raw", lambda path: ({"services": {}}, None))
+        self.patch(project, "_raw", lambda path, **how: ({"services": {}}, None))
         self.patch(compose, "includes", return_value=[])
         self.patch(compose, "variables", return_value=[])
         with mock.patch.dict("os.environ", {"WELCOME_PASSWORD": "shell"}):
@@ -1546,7 +1546,7 @@ class License(AsOwn):
         self.folder(paths, project, envfiles, files={CORE: ""})
         self.patch(project, "_cache", {"key": None, "project": None, "inputs": None})
         self.patch(project, "_resolved", return_value={})
-        self.patch(project, "_raw", lambda path: (self.CORE_LICENSE, None))
+        self.patch(project, "_raw", lambda path, **how: (self.CORE_LICENSE, None))
         self.patch(compose, "includes", return_value=[])
         self.patch(compose, "variables", return_value=[])
         # A license is genuine when its text says so
@@ -1565,7 +1565,7 @@ class License(AsOwn):
                 self.assertIs(project.gather()["license_usable"], usable)
 
     def test_nothing_reads_a_license_when_no_core_service_does(self):
-        self.patch(project, "_raw", lambda path: ({"services": {"gateway": {}}}, None))
+        self.patch(project, "_raw", lambda path, **how: ({"services": {"gateway": {}}}, None))
         self.write(".env", "GRAVITEE_LICENSE=genuine\n")
         self.assertIs(project.gather()["license_usable"], False)
 
@@ -2418,6 +2418,17 @@ class Own(Case):
             with self.subTest(name):
                 inputs, found = self.sandbox(seed={"apim/token.txt": "token=${%s}\n" % name})
                 self.assertEqual(found["verdict"]["notes"], notes)
+        with self.subTest("no unit of a catalog on the machine"):   # the core is still read to judge it against
+            def more(case):
+                (fixtures.local(case, "sandbox") / "seed" / "apim" / "token.txt").write_text("token=${APIM_TOKEN}\n", encoding="utf-8")
+                scratch = case.root / ".lab/catalogs/local/addons/scratch/compose.yml"
+                scratch.write_text(scratch.read_text(encoding="utf-8").replace(
+                    "include:\n  - ../../../fixture/addons/echo/compose.yml\n", ""), encoding="utf-8")
+                for sub in ("addons", "setups", "playgrounds"):
+                    shutil.rmtree(case.root / ".lab/catalogs/fixture" / sub, True)
+            inputs, built = read(self, local=("scratch",), more=more)
+            found = built["playgrounds"]["local/sandbox"]
+            self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.SEED_TOKEN, None))
 
     def test_a_seed_the_screen_cannot_read_whole_is_a_seed_that_may_read_the_token(self):
         for name, make in (("a link", lambda folder, outside: (folder / "seed" / "apim" / "link").symlink_to(outside)),
@@ -2813,6 +2824,17 @@ class ReadAgain(Case):
         self.edited(file, json.dumps(definition), 5)
         self.assertIn("AUDIT_FIXTURE_TOKEN", project.loaded()[1]["seed_references"][sandbox])
 
+    def test_a_project_none_of_whose_files_changed_is_not_read_again(self):
+        # The first load watches what it read too: the closures and the seed's files
+        gathered = self.patch(project, "gather", wraps=project.gather)
+        project.loaded()
+        project.loaded()
+        self.assertEqual(gathered.call_count, 0)
+        self.edited(".lab/catalogs/local/playgrounds/sandbox/seed/apim/apis/sandbox.json", "{}", 6)
+        project.loaded()
+        project.loaded()
+        self.assertEqual(gathered.call_count, 1)
+
 
 class Exclusive(Case):
     """The project's one lock, held by whoever changes the catalogs."""
@@ -2822,7 +2844,7 @@ class Exclusive(Case):
         loads = []
         self.patch(project, "gather", lambda: loads.append("gather") or {})
         self.patch(project, "build", lambda inputs: {"built": len(loads)})
-        self.patch(project, "fingerprint", lambda: "same")
+        self.patch(project, "fingerprint", lambda inputs=None: "same")
         done = threading.Event()
         with project.exclusive():
             project.forget()
@@ -3333,6 +3355,9 @@ class Reading(Case):
             self.assertEqual(project._seed_scan("many")[1], ["Reads files outside its folder"])
         with mock.patch.object(project, "SEED_BYTES", 2):
             self.assertEqual(project._seed_scan("many")[1], ["Reads files outside its folder"])
+        with mock.patch.object(project, "SEED_BYTES", 4):   # bytes, not characters
+            self.write("wide/a.yaml", "ééé")
+            self.assertEqual(project._seed_scan("wide")[1], ["Reads files outside its folder"])
         with mock.patch.object(project, "SEED_DEPTH", 1):
             self.write("deep/a/b/c.yaml", "x")
             self.assertEqual(project._seed_scan("deep")[1], ["Reads files outside its folder"])
