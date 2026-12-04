@@ -160,6 +160,8 @@
 .dash-cell.dash-storage { grid-template-columns: auto auto; grid-template-areas: "label tail" "value tail"; justify-content: start; column-gap: var(--sp-5); }
 .dash-tail { grid-area: tail; display: inline-flex; align-items: center; gap: var(--sp-2); }
 .dash-unused { display: inline-flex; }
+/* The load's label says which containers weigh most: its popover opens on the label, which shows its mark and takes no more room */
+.dash-weigh .tip-btn { gap: 6px; padding: 0; color: inherit; font: inherit; }
 /* The memory of Docker running out: its figure warms, then reddens, before a container is killed for want of it */
 [data-value][data-level="warn"] { color: var(--warn); }
 [data-value][data-level="err"] { color: var(--err); }
