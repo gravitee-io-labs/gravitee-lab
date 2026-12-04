@@ -7,8 +7,9 @@ are no link and no tag. A line that starts an HTML block (a `<div>`, say) ends t
 renderer sees it, and `<pre>`, `<script>`, `<style>`, `<textarea>` and a comment until their closing line, so a fence inside one
 hides nothing. A file with a NUL byte is read like any other (`text_of`). What the scan cannot tell it reads as the stricter thing.
 
-Hostile input is what this module is written for. Every pattern is bounded or linear, a tag or a target is read for a few
-thousand characters at most and two readings never overlap, so a guide of a megabyte on one line takes a fraction of a second.
+Hostile input is what this module is written for. Every pattern is bounded or linear, a target is read for a few thousand
+characters at most, an SVG tag whole in one pass, and two readings never overlap, so a guide of a megabyte on one line takes a
+fraction of a second.
 Pure: it reads the tree and writes nothing, follows no link and fetches nothing."""
 
 import base64
@@ -55,7 +56,9 @@ _RAW = (
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:")
 _RUNS = re.compile(r"`+")
 _INLINE = re.compile(r"\]\(\s{0,4}(?:<([^<>\n]{0,2000})>|((?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.){0,500}\)){1,2000}))", re.S)
-_REFERENCE = re.compile(r"^ {0,3}\[[^\]\n]{1,200}\]:[ \t]{0,8}(?:<([^<>\n]{0,2000})>|(\S{1,2000}))", re.M)
+# A definition may sit in a block quote or a list item, nested: `> - [x]: url` defines `[x]` as well
+_REFERENCE = re.compile(r"^ {0,3}(?:(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))[ \t]{0,4}){0,8}\[[^\]\n]{1,200}\]:[ \t]{0,8}"
+                        r"(?:<([^<>\n]{0,2000})>|(\S{1,2000}))", re.M)
 _AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]{0,2000})>")
 _ATTRIBUTE = re.compile(r"(?<![A-Za-z0-9_:-])(href|src|xlink:href)\s*=\s*(?:\"([^\"<>]{0,2000})\"|'([^'<>]{0,2000})'|"
                         r"([^\s\"'<>=`]{1,2000}))", re.I)
@@ -63,8 +66,9 @@ _TAGS = re.compile(r"<(script|iframe|object|embed|form)(?![A-Za-z0-9_-])", re.I)
 _TAGSTART = re.compile(r"<[A-Za-z]")
 _EVENT = re.compile(r"(?<![A-Za-z0-9_-])(on[a-z]{3,20})\s*=", re.I)
 _SRCDOC = re.compile(r"(?<![A-Za-z0-9_-])srcdoc\s*=", re.I)
-_SVG_TAG = re.compile(r"<[A-Za-z][^<>]{0,4000}>")
-_USE = re.compile(r"<use\b[^<>]{0,4000}>", re.I)
+# A start tag up to its `>`, a quoted value read whole (it may hold a `>`, never a `<` in XML): linear, however long the tag
+_SVG_TAG = re.compile(r"<[A-Za-z](?:[^<>\"']|\"[^\"<]*\"|'[^'<]*')*")
+_USE = re.compile(r"<use\b(?:[^<>\"']|\"[^\"<]*\"|'[^'<]*')*", re.I)
 _USE_HREF = re.compile(r"(?:xlink:)?href\s{0,10}=\s{0,10}[\"']?\s{0,10}([^\s\"'>]{1,500})", re.I)
 _SVG_EVENT = re.compile(r"[\s\"'/]on[a-z]{3,20}\s{0,10}=", re.I)
 
@@ -292,7 +296,7 @@ def svg_active(text: str) -> Optional[str]:
         return "javascript: URL"
     if " on" in low or '"on' in low or "'on" in low or "/on" in low:
         for tag in _SVG_TAG.finditer(text):
-            if _SVG_EVENT.search(tag.group()[:4000]):
+            if _SVG_EVENT.search(tag.group()):
                 return "an event attribute"
     return None
 

@@ -47,7 +47,8 @@ class Links(unittest.TestCase):
         message = "docs/guide.md:{}: the link {} does not resolve inside the catalog. Fix: link to a file that is there."
         cases = [("[id]: missing.md\n", 1, "missing.md"), ('<a href="missing.html">x</a>\n', 1, "missing.html"),
                  ("![alt](img/missing.png)\n", 1, "img/missing.png"), ("<img src='img/none.png'>\n", 1, "img/none.png"),
-                 ('<a href=missing.html>x</a>\n', 1, "missing.html"), ("[x](<missing here.md>)\n", 1, "missing here.md")]
+                 ('<a href=missing.html>x</a>\n', 1, "missing.html"), ("[x](<missing here.md>)\n", 1, "missing here.md"),
+                 ("> [id]: missing.md\n", 1, "missing.md")]
         for text, line, target in cases:
             with self.subTest(text=text):
                 one(self, "GD01", line, message.format(line, target), text)
@@ -75,6 +76,8 @@ class Links(unittest.TestCase):
         one(self, "GD02", 3, message.format("javascript"), 'x\n\n<a href="javascript:void(0)">x</a>\n')
         one(self, "GD02", 3, message.format("javascript"), "x\n\n<javascript:alert(1)>\n")
         one(self, "GD02", 3, message.format("vbscript"), "x\n\n[x]: vbscript:msgbox\n")
+        one(self, "GD02", 3, message.format("javascript"), "x\n\n> [x]: javascript:alert(1)\n>\n> [click][x]\n")
+        one(self, "GD02", 3, message.format("javascript"), "x\n\n- [x]: javascript:alert(1)\n\n[click][x]\n")
 
     def test_gd02_a_scheme_hidden_by_a_character_a_browser_drops_is_still_the_scheme(self):
         self.assertEqual("javascript", guides.scheme_of("java\tscript:alert(1)"))
@@ -245,7 +248,9 @@ class Svg(unittest.TestCase):
 
     def test_gd05_a_script_spelled_in_odd_ways_is_one(self):
         for content in ("<svg><SCRIPT>x</SCRIPT></svg>", "<svg><Script\n>x</script></svg>", "<svg><a href=' java\tscript:x'><a/></svg>",
-                        "<svg><rect ONLOAD = 'x'/></svg>", "<svg><a href='jav&#97;script:x'/></svg>"):
+                        "<svg><rect ONLOAD = 'x'/></svg>", "<svg><a href='jav&#97;script:x'/></svg>",
+                        "<svg><rect " + "a='b' " * 800 + "onload='x'/></svg>", "<svg><use " + "a='b' " * 800 + "href='https://x.example/a.svg#i'/></svg>",
+                        "<svg><rect title='>' onload='x'/></svg>", "<svg><use title='>' href='https://x.example/a.svg#i'/></svg>"):
             with self.subTest(content=content):
                 self.assertEqual(["GD05"], [each.code for each in run(guides, {"docs/a.svg": content})])
 
@@ -295,7 +300,8 @@ class Hostile(unittest.TestCase):
               " onclick=", "`", "``", "` ", "```", "~~~", "\n```\n", "\n~~~\n", "[x]:", "\n[x]: ", "<https://", "<a:", "data:", "data:text/html",
               "javascript:", "&#", "&amp;", "href=\"", "src='", "srcdoc=", "(", ")", "\\", "\\(", "<!--", "-->", "<div>\n", "a", " ", "\t",
               "![a](" + "(" * 50, "[" * 100, "](" * 3 + "x)", "<pre>\n\n", "</pre>\n", "<script>\n\n", "\n\n", "<!--\n", "<?", "<![CDATA[",
-              "<a onerror" + " " * 40 + "=", "onerror" + " " * 5000, "src" + " " * 3000 + "=" + " " * 3000, "<img ", "<p " + "x " * 500]
+              "<a onerror" + " " * 40 + "=", "onerror" + " " * 5000, "src" + " " * 3000 + "=" + " " * 3000, "<img ", "<p " + "x " * 500,
+              "\n> - 1. " + " " * 10, "\n> "]
 
     def test_every_form_the_scanner_looks_for_finishes(self):
         for piece in self.PIECES:
@@ -306,7 +312,7 @@ class Hostile(unittest.TestCase):
             self.assertLess(seconds, 3.0, f"{piece[:30]!r}: {seconds:.2f} s")
 
     def test_an_svg_of_a_megabyte_finishes_too(self):
-        for piece in ("<use ", "<a ", "on", " onx=", "javascript:", "<", "<svg ", "href=", " "):
+        for piece in ("<use ", "<a ", "on", " onx=", "javascript:", "<", "<svg ", "href=", " ", "<a ' onxx=", '<use "'):
             text = piece * (1024 * 1024 // len(piece))
             _, seconds = support.timed(guides.svg_active, text)
             self.assertLess(seconds, 3.0, f"{piece!r}: {seconds:.2f} s")
