@@ -176,7 +176,8 @@ class Scanning(Fixture):
 
     def test_a_network_failure_whose_text_holds_404_is_not_an_image_that_is_not_there(self):
         self.docker.failures[f"{PREFIX}/bakery-api:latest"] = (
-            1, "", 'Error response from daemon: Head "https://ghcr.io/v2/team404/lab-hub/bakery-api/manifests/latest": net/http: TLS handshake timeout')
+            1, "", 'Error response from daemon: Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io on 127.0.0.11:53: '
+               'read udp 127.0.0.1:40404->127.0.0.11:53: i/o timeout')
         self.assertEqual(self.run_stage(), 2)
         self.assertIn("could not be pulled", self.err.getvalue())
 

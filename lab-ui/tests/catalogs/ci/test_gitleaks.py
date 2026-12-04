@@ -309,7 +309,7 @@ class Scan(support.WithGit):
                  ("no image", {}, ("pull", dict(code=1, stderr="manifest unknown")), "could not be pulled"),
                  ("container failed", {}, ("run", dict(code=1, stderr="fatal: bad revision")), "gitleaks did not run (exit 1)"),
                  ("git failed in it", {}, ("run", dict(code=0, stderr="ERR [git] fatal: not a git repository: /x/.git/worktrees/wt\n"
-                                                                  'ERR failed to scan Git repository error="stderr is not empty"')),
+                                                                  'ERR error="stderr is not empty"')),
                   "gitleaks could not read the history"))
         for name, env, rule, said in cases:
             with self.subTest(name):
