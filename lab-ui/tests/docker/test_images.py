@@ -466,6 +466,18 @@ class Images(Case):
                     images.tags(self.project, cid)
                 self.assertEqual(str(failed.exception), words.format(where))
 
+        class Answer(io.BytesIO):
+            headers = {}
+        # A web site, or a registry's own page, that answers every address
+        hub, ghcr = ("ELASTICSEARCH_VERSION", "Docker Hub"), ("MALT_LENS_VERSION", "ghcr.io")
+        for body, (cid, where) in ((b"<html>a page</html>", hub), (b"<html>a page</html>", ghcr), (b"[]", hub), (b"[]", ghcr),
+                                   (b"{}", hub)):
+            compose.CACHE.drop("tags:")
+            self.patch(images.urllib.request, "urlopen", lambda request, timeout: Answer(body))
+            with self.subTest(body=body, where=where), self.assertRaises(RuntimeError) as failed:
+                images.tags(self.project, cid)
+            self.assertEqual(str(failed.exception), f"{where} answered what is not a list of tags")
+
     def test_a_long_list_of_tags_is_read_page_by_page(self):
         # The registry API lists a thousand at most, by name, and says where the next ones are (Link): the newest
         # releases, last by name, are not cut off. As many pages as OCI_PAGES at most

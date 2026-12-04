@@ -452,6 +452,8 @@ def tags(project, component, registry=None):
             return _azure_tags(host, repository) if AZURE.fullmatch(host) else _oci_tags(host, repository)
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
             raise RuntimeError(web_error(error, host or "Docker Hub")) from error
+        except (ValueError, LookupError, TypeError, AttributeError) as error:   # an answer that is not a registry's
+            raise RuntimeError(f"{host or 'Docker Hub'} answered what is not a list of tags") from error
     return compose.CACHE.get(f"tags:{host}:{repository}", 600, ask)
 
 
