@@ -1225,7 +1225,9 @@ class Copied(Seam):
         answer = self.share("local/demo", "lab-new", "playground", True)
         self.assertEqual(answer["renames"], [{"from": "TEAM_NOTES_LEVEL", "to": "LAB_NEW_NOTES_LEVEL"}],
                          "a setting that names no item is left as it is")
+        (self.root / contribute.RENAMES).write_text("not json")   # an edit gone wrong: kept aside, not overwritten
         self.share("local/demo", "lab-new", "playground")
+        self.assertEqual(len(list(self.root.glob(contribute.RENAMES + ".bad-*"))), 1)
         copied = (self.target / "addons/notes/compose.yml").read_text()
         self.assertIn("${LAB_NEW_NOTES_LEVEL:-info}", copied)
         self.assertIn("${OLLAMA_URL:-x}", copied)
@@ -1234,6 +1236,9 @@ class Copied(Seam):
         contribute._rename_settings("addon", "@lab-new/notes")
         self.assertEqual(env.read_text(), "LAB_NEW_NOTES_LEVEL=debug\nOTHER=1\n", "the person's value, under the new name")
         self.assertNotIn("addon:@lab-new/notes", json.loads((self.root / contribute.RENAMES).read_text()))
+        (self.root / contribute.RENAMES).write_text("[]")
+        contribute._rename_settings("addon", "@lab-new/notes")   # not an object: nothing to rename
+        self.assertEqual(env.read_text(), "LAB_NEW_NOTES_LEVEL=debug\nOTHER=1\n")
 
     def test_a_rename_changes_what_reads_the_setting_not_the_names_a_container_and_its_seed_are_given(self):
         compose_text = ("x-gravitee: {kind: playground, name: Kc}\nservices:\n  kc-app:\n    image: busybox:1.36\n"

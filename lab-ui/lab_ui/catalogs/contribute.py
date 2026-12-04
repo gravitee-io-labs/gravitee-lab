@@ -1381,10 +1381,8 @@ def _remember_renames(to, items, mapping):
     if not mapping:
         return
     path = paths.ROOT / RENAMES
-    try:
-        kept = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        kept = {}
+    kept = paths.read_record(path)   # one that does not read is moved aside, not overwritten
+    kept = kept if isinstance(kept, dict) else {}
     for kind, _, slug in items:
         kept[f"{kind}:{_uid(to, slug)}"] = dict(mapping)
     paths.write_atomic(path, json.dumps(kept, indent=2, sort_keys=True) + "\n")
@@ -1393,9 +1391,8 @@ def _remember_renames(to, items, mapping):
 def _rename_settings(kind, uid):
     """The person's values under the names the catalog's item reads: what a share renamed is renamed in its .env, then forgotten."""
     path = paths.ROOT / RENAMES
-    try:
-        kept = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    kept = paths.read_record(path)
+    if not isinstance(kept, dict):
         return
     mapping = kept.pop(f"{kind}:{uid}", None)
     env = paths.unit_env(kind, uid)
