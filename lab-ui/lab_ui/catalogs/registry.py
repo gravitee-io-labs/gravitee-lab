@@ -289,15 +289,18 @@ def _namespace(ns):
 
 
 def _clean_url(url):
-    """The address without the user name (and password) of an https address, and without the password of an ssh one: an
-    address is credential-free by construction, and one that is not is never used or shown as it is. The user
-    information is everything between the scheme and the first slash, up to the last @ there: a space in it does not
-    keep it."""
+    """The address without the user name (and password) of an https address, and without the password of an ssh one or
+    of an scp one (`user:token@host:path`): an address is credential-free by construction, and one that is not is never
+    used or shown as it is. The user information is everything between the scheme and the first slash, up to the last @
+    there: a space in it does not keep it."""
     found = re.match(r"(?i)https?://([^/]*)@", url)
     if found:
         return url[:found.start(1)] + url[found.end():]
     found = re.match(r"(?i)ssh://([^/@:]*):[^/]*@", url)
-    return url[:found.start(1)] + found.group(1) + "@" + url[found.end():] if found else url
+    if found:
+        return url[:found.start(1)] + found.group(1) + "@" + url[found.end():]
+    found = re.match(r"([^@/:\s]+):[^/]*@", url)
+    return url[:found.end(1)] + "@" + url[found.end():] if found else url
 
 
 # ---------------------------------------------------------------- the default configuration (another module's)
@@ -1078,7 +1081,7 @@ def display_address(url_or_path: str) -> str:
         host = scheme.group(2).rpartition("@")[2].lower()
         body = _bare_repo(scheme.group(3) or "")
         return f"/{body}" if scheme.group(1).lower() == "file" else f"{host}/{body}".rstrip("/")
-    scp = re.fullmatch(r"[^@:/\s]+@([^:/@\s]+):(.+)", text, re.S)
+    scp = re.fullmatch(r"[^@/]+@([^:/@\s]+):(.+)", text, re.S)
     if scp:
         return f"{scp.group(1).lower()}/{_bare_repo(scp.group(2))}"
     short = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+)", text)

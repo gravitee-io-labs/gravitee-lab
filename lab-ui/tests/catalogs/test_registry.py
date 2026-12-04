@@ -1104,7 +1104,7 @@ class Addresses(Disk):
     def test_no_credential_is_ever_shown(self):
         for text in ("https://user:secret@github.com/a/b.git", "ssh://git:secret@github.com/a/b.git",
                      "see https://user:secret@github.com/a/b", "weird://user:secret@host/x", "ftp://secret@host/x",
-                     "https://secret@[::1]:99/x"):
+                     "https://secret@[::1]:99/x", "ada:secret@github.com:acme/x.git", "ada:secret x@github.com:acme/x.git"):
             with self.subTest(text):
                 self.assertNotIn("secret", registry.display_address(text))
 
@@ -1937,7 +1937,8 @@ class Privacy(Disk):
                            ("https://user:to k@example.invalid/acme/hub", "https://example.invalid/acme/hub"),
                            ("https://user\u00a0name:tok@example.invalid/acme/hub", "https://example.invalid/acme/hub"),
                            ("HTTP://a b@example.invalid/x.git", "HTTP://example.invalid/x.git"),
-                           ("ssh://u:p w@example.invalid/x", "ssh://u@example.invalid/x")):
+                           ("ssh://u:p w@example.invalid/x", "ssh://u@example.invalid/x"),
+                           ("ada:tok@example.invalid:acme/hub.git", "ada@example.invalid:acme/hub.git")):
             with self.subTest(url):
                 self.config(git_entry("acme-hub", url=url))
                 self.assertEqual(registry.entries()[0]["url"], clean)
