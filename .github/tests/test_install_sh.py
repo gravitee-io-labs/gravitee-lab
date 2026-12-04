@@ -346,7 +346,7 @@ class Launcher(unittest.TestCase):
     def test_uninstall_takes_off_the_link_and_the_lines_it_added_and_keeps_the_rest(self):
         for profile in (".zshrc", ".bash_login"):
             (self.home / profile).write_text(f"alias ll='ls -l'\nexport PATH=\"$HOME/.local/bin:$PATH\"  {MARKER}\n")
-        fish =self.home / ".config" / "fish" / "conf.d" / "gravitee-lab.fish"
+        fish = self.home / ".config" / "fish" / "conf.d" / "gravitee-lab.fish"
         fish.parent.mkdir(parents=True)
         fish.write_text(f'fish_add_path -g "$HOME/.local/bin"  {MARKER}\n')
         code, out, _ = self.run_it("uninstall")
