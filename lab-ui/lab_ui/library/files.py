@@ -15,12 +15,11 @@ import re
 import threading
 
 from ..docker import compose, envfiles
-from . import layers
+from . import layers, project as projects
 from .. import paths
 from ..catalogs import registry
 from ..catalogs.resolve import shown
 from ..paths import CORE_FILE, ENV_FILE, ON_FILE, ROOT, write_atomic
-from .project import brought
 
 SECTIONS = (("Secrets", "secret"), ("Settings", "setting"))
 POSITION = re.compile(r"L(\d+)\.C(\d+)")
@@ -165,7 +164,7 @@ def sections(project, path):
     else:
         kind, uid = belongs
         unit = _unit(project, kind, uid)
-        units, ids = [(kind, uid)], brought(unit) if unit else []
+        units, ids = [(kind, uid)], projects.brought(unit) if unit else []
     units += [("setup", sid) for kind, uid in units for sid in _unit(project, kind, uid).get("setups", [])]
     addons = sorted((_unit_section(project, on, running, "addon", aid) for aid in ids),
                     key=lambda section: section["title"].lower())
@@ -209,8 +208,13 @@ def _version(path):
 
 
 def read(path):
-    """A file's text, with the version that tells whether it changed on disk since."""
-    return {"content": _file(path).read_text(encoding="utf-8"), "version": _version(path)}
+    """A file's text, with the version that tells whether it changed on disk since. Read as a catalog's file is
+    (project._read): one that is a link, a pipe, over a megabyte or not UTF-8 text is none the editor shows."""
+    _file(path)
+    text, why = projects._read(path)
+    if why:
+        raise ValueError(f"{path} cannot be read: it is not a plain text file of at most 1 MB")
+    return {"content": text, "version": _version(path)}
 
 
 def _first_use(content, key):
@@ -250,7 +254,7 @@ def _including(project, path):
     kind, uid = paths.unit_of(path) or (None, None)
     if kind == "addon":
         units = [*project["addons"].values(), *project.get("playgrounds", {}).values()]
-        return {unit["file"] for unit in units if uid in brought(unit)}
+        return {unit["file"] for unit in units if uid in projects.brought(unit)}
     if kind == "setup":
         return {playground["file"] for playground in project["playgrounds"].values() if uid in playground["setups"]}
     return set()
