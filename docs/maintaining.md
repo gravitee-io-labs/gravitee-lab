@@ -132,8 +132,9 @@ the header of `.github/workflows/ci.yml` lists them.
 ## Gravitee versions
 
 The core runs the latest Gravitee release by default, so that a first start shows no update on the Dashboard. Gravitee's own
-images follow its releases as soon as they are out; the other images, the actions and the Python requirements wait a week
-(Dependabot's `cooldown`), the usual time a release published to do harm is withdrawn.
+images follow its releases as soon as they are out. The defaults of the core's databases (MongoDB, Elasticsearch, Redis) are
+reviewed by hand ([Pins to review by hand](#pins-to-review-by-hand)). The images of the Dockerfiles, the actions and the Python
+requirements wait a week (Dependabot's `cooldown`), the usual time a release published to do harm is withdrawn.
 
 Every morning, the workflow *Gravitee versions* compares the defaults of `docker-compose.yml` with the releases on Docker Hub. A
 newer one opens an issue with the label `gravitee-versions`, or updates the one that is open; the issue closes by itself once the

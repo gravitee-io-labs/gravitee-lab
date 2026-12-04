@@ -1,6 +1,6 @@
 """The Gravitee releases newer than the defaults of the core: the core follows Gravitee's releases as soon as they are out
-(docs/maintaining.md), so that a first start runs the latest one and the Dashboard shows no update. The other images keep
-Dependabot's week.
+(docs/maintaining.md), so that a first start runs the latest one and the Dashboard shows no update. The defaults of the
+other images, the databases, are reviewed by hand: the header of .github/workflows/ci.yml lists them.
 
     python3 -I .github/scripts/gravitee_versions.py [--github-output]
 
