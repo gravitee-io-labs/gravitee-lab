@@ -47,9 +47,13 @@ CATALOG = Paging(first=1, size=200)      # the catalog, providers and credential
 
 # --- The client -------------------------------------------------------------------------
 
+# The keys a paged list holds its rows under: compat.py's probe gamma-lists holds each list the seeder reads to them
+SHAPES = ("content", "data", "items")
+
+
 def page_of(body, path):
     """The rows of one page of a list, and the total it announces (None when it announces none)."""
-    key = next((key for key in ("content", "data", "items") if isinstance(body, dict) and key in body), None)
+    key = next((key for key in SHAPES if isinstance(body, dict) and key in body), None)
     if key is None:
         raise SeedError(f"GET {path}: this is not a paged list")
     return body[key], body.get("totalElements", body.get("total", (body.get("pagination") or {}).get("totalCount")))
