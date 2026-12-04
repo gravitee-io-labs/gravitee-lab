@@ -75,11 +75,11 @@ def tabs(links, consoles, accounts=()):
         link = next((link for link in links if link["service"] == name), None)
         if not link or not origin(link["url"]) or (user is not None and user not in users):
             continue
-        label, host = (link["label"], None) if user is None else (f"{link['label']} as {who(users[user])}", persona(user))
-        tab_id = name if host is None else f"{name}@{host}"
+        label, slug = (link["label"], None) if user is None else (f"{link['label']} as {who(users[user])}", persona(user))
+        tab_id = name if slug is None else f"{name}@{slug}"
         if not any(tab["id"] == tab_id for tab in found):
             found.append({"id": tab_id, "label": label, "url": link["url"], "service": name,
-                          **({"persona": host, "as": user} if host else {})})
+                          **({"persona": slug, "as": user} if slug else {})})
     return found
 
 
