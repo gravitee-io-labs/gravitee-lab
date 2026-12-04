@@ -480,7 +480,7 @@ def _dump(document):
     return text
 
 
-def _set_aside(file):
+def _set_aside(file) -> None:
     """Keeps the file `file` as `<name>.bad-<utc>` (with a number if that name is taken) before a write replaces it. A
     regular file is copied, not moved: until the write succeeds the file is still where it was, so a write that fails never
     turns a damaged file into a missing one, which would read as a first run.
@@ -496,12 +496,11 @@ def _set_aside(file):
     try:
         regular = stat.S_ISREG(os.lstat(file).st_mode)
     except FileNotFoundError:
-        return None
-    if not regular:
+        return
+    if regular:
+        shutil.copy(file, target)   # with its mode: a file edited by hand can hold an address with a token
+    else:
         os.rename(file, target)
-        return target
-    shutil.copy(file, target)   # with its mode: a file edited by hand can hold an address with a token
-    return target
 
 
 def _write(relative, text, problems):
