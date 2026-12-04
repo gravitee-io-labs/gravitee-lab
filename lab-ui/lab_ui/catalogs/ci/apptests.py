@@ -186,11 +186,9 @@ def run_python(image: str, run: Runner, guide: Optional[str] = None) -> Tuple[st
     if code == 124:
         stopped(run, name)
     text = (out or "") + (err or "")
-    if code == 0 and not ran_none(text):
-        return "passed", 0, text
     if ran_none(text):
         return "none", 0, text
-    return "failed", failures(text), text
+    return ("passed", 0, text) if code == 0 else ("failed", failures(text), text)
 
 
 def run_js(app: str, node: str, run: Runner) -> Tuple[str, int, str]:
@@ -235,8 +233,5 @@ def run_app(app: str, image: str, run: Runner, node: Optional[str] = None, guide
     if found.js:
         js, count, text = run_js(app, node, run)
         failed, output = failed + (count if js == "failed" else 0), output + text
-    if "failed" in (python, js):
-        return Outcome("failed", failed, python, js, output)
-    if python == "none" and js == "none":
-        return Outcome("none", 0, python, js, output)
-    return Outcome("passed", 0, python, js, output)
+    status = "failed" if "failed" in (python, js) else "none" if python == js == "none" else "passed"
+    return Outcome(status, failed, python, js, output)
