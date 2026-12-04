@@ -45,8 +45,8 @@ be independent, it makes at the same time:
   after it was made, or a search missed one): one environment at a time makes them, behind a lock, and looks for a new user
   until the platform lists it.
 - **Waits.** The seed does not wait for the gateway: what the management API holds is what the seed made, and the gateway takes
-  it within seconds. `SEED_WAIT_GATEWAY=1` brings the waits back (every API served, the protections and the budgets in force, a
-  chat through every LLM proxy). What the seed must wait for to be right stays: an API that is replaced leaves the gateway
+  it within seconds. `SEED_WAIT_GATEWAY=1` makes the seed wait for it (every API served, the protections and the budgets in force,
+  a chat through every LLM proxy). What the seed must wait for to be right stays: an API that is replaced leaves the gateway
   before it is imported again, a user that a group has just made is looked for until the platform lists it, and with `AM_GATEWAY_URL` the AM gateway
   serves the domain and knows each application that has a secret, which a service that starts after the seed signs in with
   at once.

@@ -50,8 +50,8 @@ def log(section, message):
 # --- Running in parallel ------------------------------------------------------------------
 # What the seed does at the same time is bounded in one place: at most WORKERS requests are in flight at any moment, whatever
 # the number of threads that wait for their answers, so the load on the platform is the same for a seed that is sequential
-# in one place and parallel in another. SEED_WORKERS=1 runs everything in order, as a seed used to. A step that fails stops
-# the others at their next request or pause, and the seed reports that first failure alone.
+# in one place and parallel in another. SEED_WORKERS=1 runs everything in order. A step that fails stops the others at their
+# next request or pause, and the seed reports that first failure alone.
 
 WORKERS = 1
 STOP = threading.Event()   # set by the first failure
