@@ -19,22 +19,24 @@ export const KINDS = { cloud: { name: "Gravitee Cloud", url: "https://eu.cloud.g
 const [FIRST] = Object.values(KINDS);   // there is one kind: nothing to choose
 
 // A secret is hidden as it is typed and has its eye, which shows it while a person checks what they pasted
-const eye = (shown = false) => `<button type="button" class="icon-btn" data-reveal-secret aria-label="${shown ? "Hide" : "Show"}" data-tip="${shown ? "Hide" : "Show"}">${icon(shown ? "eye-off" : "eye")}</button>`;
+const eye = () => `<button type="button" class="icon-btn" data-reveal-secret aria-label="Show" data-tip="Show">${icon("eye")}</button>`;
 const input = (id, attrs = "") => `<div class="search"><input id="${id}" spellcheck="false" ${attrs}>${attrs.includes("data-secret") ? eye() : ""}</div>`;
 const secret = 'type="password" autocomplete="off" required data-secret';
 const select = (id) => `<select id="${id}" required></select>`;
 const options = (environments, chosen) => environments.map((env) =>
   `<option value="${esc(env.id)}" ${env.id === chosen ? "selected" : ""}>${esc(env.name)}</option>`).join("");
 // The environments of a platform, as its page lists them: the ones given, else asked of the platform. Nothing when it
-// cannot be asked, which is said in a toast.
+// cannot be asked, or the platform refuses or does not answer, which is said in a toast.
 async function environmentsOf(platform, given) {
   if (given) return given;
   try {
-    return (await api(`/api/platforms/${platform.id}/check`, {})).environments;
+    const found = await api(`/api/platforms/${platform.id}/check`, {});
+    if (found.state === "ok") return found.environments;
+    toast(found.message || "Its environments cannot be read", true);
   } catch (err) {
     toast(err.message, true);
-    return null;
   }
+  return null;
 }
 
 // What a gateway made for an environment is called: its own, so that two of them are told apart in Gravitee Cloud. The Cloud takes
@@ -92,9 +94,9 @@ const gatewayFields = `<div class="field" id="gateway-choice"><label for="gatewa
 const openGateway = formDialog("gateway", gatewayFields, { key: "new:gateway", verb: "create", label: "Create" },
   () => api(`/api/platforms/${creating.platform.id}/gateways`, { environmentId: $("#gateway-environment").value,
     name: $("#gateway-name").value.trim() }),
-  (answer) => {
+  (answer, stay) => {
     toast("Created");
-    creating.done(answer);
+    creating.done(stay ? answer : {});   // a gateway made once the dialog was closed is not started
   });
 
 // A hybrid gateway in one of the environments of `platform` ({id, name}), `environmentId` first; `environments`
@@ -227,7 +229,7 @@ function connectLacks() {
 }
 
 // The account is registered, then its environments are read, in the same wait of the button: what could not be read is no refusal,
-// since the account is connected, and ends the wizard with a toast
+// since the account is connected, and ends the wizard with a toast, as a dialog closed meanwhile does
 async function connect() {
   const platform = await api("/api/platforms", { url: $("#platform-url").value.trim(), token: $("#platform-token").value.trim(),
     account: $("#platform-account").value.trim() });
@@ -241,13 +243,13 @@ async function connect() {
 }
 
 let connecting = null;   // what opened Connect: {added(platform), runs(platform), done(platform, check, made)}
-function connected({ platform, check }) {
+function connected({ platform, check }, stay) {
   $("#platform-token").value = "";   // kept by the Lab now: the dialog holds it no longer
   connecting.added(platform);   // the pages show the account behind the dialog
   const environments = check.state === "ok" ? check.environments || [] : [];
-  if (!environments.length) {
+  if (!environments.length || !stay) {
     wizard.close();
-    toast(`${platform.name} connected${check.state === "ok" ? ", with no environment yet" : ""}`);
+    toast(`${platform.name} connected${check.state === "ok" && !environments.length ? ", with no environment yet" : ""}`);
     if (check.state !== "ok") toast(check.message || "Its environments cannot be read", true);
     return;
   }
@@ -294,12 +296,24 @@ function sync() {
   }
 }
 
-async function useEnvironment() {
+// A part that was done is done even when the dialog is closed without the other: the page reads the platform and says so
+function report(run) {
+  if (!run?.finished.size || run.reported) return;
+  run.reported = true;
+  store.refresh();
+  run.done({});
+}
+
+// What it sends is read at the click, and the environment it is for kept: the dialog may be closed, and opened for another, before the
+// answers come
+async function useEnvironment(live) {
   if (using.list) using.environment = using.list.find((env) => env.id === $("#use-environment").value) || using.environment;
-  const { platform, environment, finished } = using, left = wanted();
-  const mark = (name) => {
-    finished.add(name);
-    const [box] = STEPS.find((entry) => entry[2] === name);
+  const run = using, { platform, environment, finished } = run, left = wanted();
+  const token = $("#use-token").value.trim(), name = $("#use-gateway-name").value.trim();
+  const mark = (part) => {
+    finished.add(part);
+    if (!live()) return;   // the dialog was closed meanwhile: its boxes may be another environment's now
+    const [box] = STEPS.find((entry) => entry[2] === part);
     $(`#${box}`).checked = false;
     $(`#${box}`).disabled = true;
     $(`#${box}-done`).hidden = false;
@@ -307,15 +321,20 @@ async function useEnvironment() {
     pick(false);   // what is left is for the environment that part was done for
   };
   const made = {};
-  if (left.includes("token")) {
-    await api(`/api/platforms/${platform.id}/environments/${encodeURIComponent(environment.id)}/token`, { token: $("#use-token").value.trim() });
-    mark("token");
+  try {
+    if (left.includes("token")) {
+      await api(`/api/platforms/${platform.id}/environments/${encodeURIComponent(environment.id)}/token`, { token });
+      mark("token");
+    }
+    if (left.includes("gateway")) {
+      made.gatewayId = (await api(`/api/platforms/${platform.id}/gateways`, { environmentId: environment.id, name })).gateway?.id;
+      mark("gateway");
+    }
+  } catch (err) {
+    if (!live()) report(run);   // closed while it was at work: what was done before the refusal is on the page all the same
+    throw err;
   }
-  if (left.includes("gateway")) {
-    made.gatewayId = (await api(`/api/platforms/${platform.id}/gateways`, { environmentId: environment.id, name: $("#use-gateway-name").value.trim() })).gateway?.id;
-    mark("gateway");
-  }
-  return made;
+  return { run, made };
 }
 
 const STEP_NAMES = ["Account", "Environment"];
@@ -323,19 +342,13 @@ const wizard = dialogOf("connect", [
   { fields: connectFields, action: { key: "new:platform", verb: "connect", label: "Connect" }, submit: connect, after: connected,
     lacks: connectLacks, stays: true },
   { fields: useFields, action: { key: "use:environment", verb: "setup", label: "Set up" }, submit: useEnvironment,
-    after: (made) => {
-      using.reported = true;
-      toast(`${using.environment.name} is set up`);
-      using.done(made);
+    after: ({ run, made }, stay) => {
+      run.reported = true;
+      toast(`${run.environment.name} is set up`);
+      run.done(stay ? made : {});   // a gateway made once the dialog was closed is not started
     }, lacks: () => (wanted().length ? "" : "Choose a step") },
 ], { large: true, steps: STEP_NAMES,
-  // A part that was done is done even when the dialog is closed without the other: the page says so
-  closed: () => {
-    if (!using?.finished.size || using.reported) return;
-    using.reported = true;
-    store.refresh();
-    using.done({});
-  } });
+  closed: () => report(using) });
 const [connectForm, useForm] = wizard.forms;
 
 // The note of an account that is connected already leads to the form that replaces its Account Token

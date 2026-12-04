@@ -31,7 +31,7 @@ const page = installDom({ stored, fetch: async (path, options = {}) => {
   const call = { method: options.method || "GET", path, body: options.body ? JSON.parse(options.body) : undefined };
   if (path !== "/api/state") server.calls.push(call);
   if (path === "/api/state") return reply(store.state);
-  if (path.startsWith("/api/platforms/")) return reply({ environments: ENVIRONMENTS });   // the forms read the environments of a platform
+  if (path.startsWith("/api/platforms/")) return reply({ state: "ok", environments: ENVIRONMENTS });   // the forms read the environments of a platform
   if (path.includes("/check")) return reply({ checks: [], dialog: server.dialog });
   return reply(JOB);
 } });

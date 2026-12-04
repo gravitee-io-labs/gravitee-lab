@@ -1258,14 +1258,46 @@ test("Escape and Cancel drop the secret that was typed", async () => {
   await open(ok([]));
   section.querySelector("[data-new]").click();
   typed(form, "platform-token", "a-secret");
+  const eye = form.querySelector("[data-reveal-secret]");
+  eye.click();
   form.querySelector("[data-cancel]").click();
   assert.ok(!isOpen(form));
   assert.equal(field("platform-token").value, "", "the dialog holds no secret once closed");
+  assert.deepEqual([field("platform-token").getAttribute("type"), eye.getAttribute("aria-label")], ["password", "Show"], "a secret shown is hidden again");
   section.querySelector("[data-new]").click();
   typed(form, "platform-token", "a-secret");
   wizard.querySelector("[data-close]").click();
   assert.ok(!isOpen(form), "the cross closes it as Cancel does");
   assert.equal(field("platform-token").value, "");
+  platformsPage.hide();
+});
+
+test("Cancel and Escape stay live while Connect is at work: the account connected meanwhile is said and shown, and nothing opens", async () => {
+  await open(ok([]));
+  let release;
+  server.hold = new Promise((resolve) => { release = resolve; });
+  page.ids.toasts.replaceChildren();
+  section.querySelector("[data-new]").click();
+  typed(form, "platform-token", "a-token");
+  typed(form, "platform-account", "4b2f6a1e-8c3d-4e57-9a10-7d5c2b8e3f46");
+  server.check = ok([]);
+  form.dispatchEvent(new Ev("submit"));
+  await flush();
+  const cancel = form.querySelector("[data-cancel]");
+  assert.equal(cancel.disabled, false);
+  assert.equal(wizard.querySelector("[data-close]").disabled, false);
+  const escape = new Ev("cancel");
+  wizard.dispatchEvent(escape);
+  assert.equal(escape.defaultPrevented, false);
+  cancel.click();
+  assert.ok(!isOpen(form));
+  server.hold = null;
+  server.calls = [];
+  release();
+  await settle();
+  assert.ok(!isOpen(form) && !isOpen(step2()), "the answer that came after opens nothing");
+  assert.deepEqual(toasts(), ["My Account connected"], "it says so, with no second step");
+  assert.ok(server.calls.some((c) => c.method === "GET" && c.path === "/api/platforms"), "the page shows the account");
   platformsPage.hide();
 });
 
@@ -1343,6 +1375,19 @@ test("a gateway made from the page is started at once, through the plan and the 
   assert.equal(effects().title, "Start Gravitee Lab - Test");
   await answer(true);
   assert.deepEqual(posted("/start").map((c) => c.path), ["/api/platforms/cloud-eu/gateways/g-made/start"]);
+  // A form closed while it was at work: the gateway made is said and read, not started
+  await open(ok([], { Test: VALID }));
+  await click('[data-do="create-gateway"]');
+  field("gateway-environment").value = "env-test";
+  server.check = ok([gateway({ id: "g-made", name: "Gravitee Lab - Test", environmentId: "env-test", kept: true })], { Test: VALID });
+  page.ids.toasts.replaceChildren();
+  create.dispatchEvent(new Ev("submit"));
+  create.querySelector("[data-cancel]").click();
+  await settle();
+  assert.equal(posted("/gateways").length, 1);
+  assert.deepEqual(toasts(), ["Created"]);
+  assert.ok(server.calls.some((c) => c.path.endsWith("/check")), "the platform is read again");
+  assert.ok(!server.calls.some((c) => c.path.endsWith("/plan")), "nothing is started once the person left");
   store.state = state();
   platformsPage.hide();
 });
@@ -1494,6 +1539,21 @@ test("a platform that cannot be read says so in a toast and opens no form", asyn
   globalThis.fetch = fetchWas;
   assert.ok(!isOpen(form));
   assert.deepEqual(toasts(), ["Lab UI offline"]);
+  // A platform that refuses or does not answer is no list of environments: its own words, not an empty form
+  const create = formOf("gateway-name");
+  create.parent.close();
+  for (const [check, said] of [
+    [{ state: "invalid", message: "Gravitee Cloud refuses this token", environments: [], gateways: [] }, "Gravitee Cloud refuses this token"],
+    [{ state: "unreachable", environments: [], gateways: [] }, "Its environments cannot be read"],
+  ]) {
+    server.check = check;
+    page.ids.toasts.replaceChildren();
+    await openCreateGateway({ platform: PLATFORM, environmentId: "x", done: () => {} });
+    await openCloudToken({ platform: PLATFORM, environmentId: "x", done: () => {} });
+    assert.ok(!isOpen(create) && !isOpen(form));
+    assert.deepEqual(toasts(), [said, said]);
+  }
+  server.check = null;
 });
 
 // --- Use an environment ----------------------------------------------------------------
@@ -1716,6 +1776,29 @@ test("a step that was done stays done when the dialog is closed after a refusal:
   assert.ok(server.states > states, "and the other pages hear of it");
   assert.deepEqual(used().map((r) => text(r.querySelector(".plat-env"))), ["Test"], "the token that was kept makes it an environment in use");
   assert.deepEqual(toasts().filter((t) => /set up/.test(t)), [], "it is not said set up: the gateway was not made");
+  platformsPage.hide();
+});
+
+test("Set up closed while it is at work goes on with what was sent, for its environment: it is said and read again, and the gateway is not started", async () => {
+  await open(ok([]));
+  await click('[data-do="set-up"][data-env="env-test"]');
+  typed(use, "use-token", "a-cloud-token");
+  server.calls = [];
+  page.ids.toasts.replaceChildren();
+  use.dispatchEvent(new Ev("submit"));
+  use.querySelector("[data-cancel]").click();
+  section.querySelector('[data-do="set-up"][data-env="env-production"]').click();   // opened again for another, before the answer came
+  await settle();
+  assert.deepEqual(server.calls.filter((c) => c.method === "POST" && !c.path.endsWith("/check")).map((c) => [c.path, c.body]),
+    [["/api/platforms/cloud-eu/environments/env-test/token", { token: "a-cloud-token" }],
+      ["/api/platforms/cloud-eu/gateways", { environmentId: "env-test", name: "Gravitee Lab - Test" }]]);
+  assert.deepEqual(toasts(), ["Test is set up"]);
+  assert.ok(server.calls.some((c) => c.path.endsWith("/check")), "the platform is read again");
+  assert.ok(!server.calls.some((c) => c.path.endsWith("/plan")), "the gateway made is not started");
+  assert.equal(titleOf(use), "Set up Production");
+  assert.deepEqual([field("use-gateway").checked, field("use-deploys").checked, field("use-deploys-done").hidden], [true, true, true],
+    "the dialog opened since is not marked done");
+  use.querySelector("[data-cancel]").click();
   platformsPage.hide();
 });
 

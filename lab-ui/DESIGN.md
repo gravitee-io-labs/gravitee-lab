@@ -1230,6 +1230,8 @@ The Containers page acts on containers and keeps what is on (`stack.py`).
   A refusal stays in the form's problem line, in the server's words; a token or an Account ID that Cloud refuses is one
   sentence, *The token or the Account ID is not right*, because Cloud does not say which. The button says what it does
   (*Connecting*, *Replacing*, *Creating*, *Adding*, *Setting up*). Every secret is cleared as its dialog closes, however it closes.
+  Cancel, Escape and the cross stay live while the button is at work: what the request did stays done, is said in a toast (a
+  refusal too) and the pages are told, but nothing more is done on the strength of it (no second step, no gateway started).
 - **Remove** asks first, in the dialog of effects, and the word is *Remove* in the menu, the title and the button. An account:
   *Removes* it with its tokens, *Turns off* the Hybrid gateway when its gateway runs here, and what *Stays there*: its gateways
   and what the playgrounds deployed ("Acme Shop: 3 APIs in Development"). A gateway, titled *Remove gateway of Test*:

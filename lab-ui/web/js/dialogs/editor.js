@@ -610,7 +610,7 @@ $("#editor-discard").addEventListener("click", () => {
 });
 $("#editor-saves").addEventListener("click", (e) => {
   const button = e.target.closest("button");
-  if (button && !button.disabled) save(button.id === "editor-apply");
+  if (button) save(button.id === "editor-apply");
 });
 $("#editor-open-in").addEventListener("click", () => openIn($("#editor-open-in"), current));
 $("#editor-view").addEventListener("click", (e) => {
