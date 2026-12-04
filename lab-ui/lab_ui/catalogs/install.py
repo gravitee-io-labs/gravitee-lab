@@ -1530,38 +1530,52 @@ def _kept_path(ns, rel):
     return os.path.join(paths.ROOT, moves.MIGRATION, "kept", "catalogs", ns, rel)
 
 
-def _relocate_into(source, target, rel, found):
-    """`moves.relocate` of `source/rel` to `target/rel`; where a folder is in both places it goes entry by entry (a
-    `.state` or `secrets` folder only moves whole). Adds (path, result) to `found` for what was moved or could not be.
-    """
+def _plan_into(source, target, rel, plan):
+    """What a link does with `source/rel`, decided before anything moves: "moving" to `target/rel` when that is free,
+    "keeping" (to `.lab/migration/kept/`) when the working copy has it; a folder in both places goes entry by entry (a
+    `.state` or `secrets` folder only whole). Adds {path, result} to `plan`."""
     here, there = os.path.join(source, rel), os.path.join(target, rel)
-    result = moves.relocate(here, there)
     whole = os.path.basename(rel).lower() in _SECRET_DIRS
-    if result == "conflict" and _real_dir(here) and _real_dir(there) and not whole:
+    if os.path.lexists(there) and _real_dir(here) and _real_dir(there) and not whole:
         for child in sorted(os.listdir(here)):
-            _relocate_into(source, target, f"{rel}/{child}", found)
+            _plan_into(source, target, f"{rel}/{child}", plan)
     else:
-        found.append((rel, result))
+        plan.append({"path": rel, "result": "keeping" if os.path.lexists(there) else "moving"})
+
+
+def _carry(ns, root, target, one):
+    """Does one planned entry of a link and writes its result into it; done again after a stop, judged by the disk."""
+    here = os.path.join(root, one["path"])
+    result = "conflict" if one["result"] == "keeping" else moves.relocate(here, os.path.join(target, one["path"]))
+    if result == "conflict":   # the working copy's file wins; the install's is kept, not lost
+        moves.relocate(here, _kept_path(ns, one["path"]))
+        result = "kept"
+    one["result"] = "moved" if result == "gone" else result   # gone: it moved before a stop
+    _step("shadow:moved")
 
 
 def _shadow_run(ns, record) -> dict:
     """The steps of `shadow` after the record is written. Each is judged by the disk, so a run that was stopped is run
-    again from the top."""
+    again from the top. What a machine entry becomes is in the record before it moves: a stop between the rename and the
+    record's write would otherwise leave an entry in the working copy that no unlink takes back."""
     root, target = os.fspath(registry.install_dir(ns)), record["folder"]
+    for one in record["moves"]:   # planned before a stop: finished by the disk
+        if one["result"] in ("moving", "keeping"):
+            _carry(ns, root, target, one)
     done = {one["path"] for one in record["moves"]}
     if _real_dir(root):
         for top in _machine(ns, root):
             if top in done:
                 continue
             _step("shadow:move")
-            found = []
-            _relocate_into(root, target, top, found)
-            for rel, result in found:
-                if result == "conflict":   # the working copy's file wins; the install's is kept, not lost
-                    moves.relocate(os.path.join(root, rel), _kept_path(ns, rel))
-                    result = "kept"
-                record["moves"].append({"path": rel, "result": result})
-                done.add(rel)
+            plan = []
+            _plan_into(root, target, top, plan)
+            plan = [one for one in plan if one["path"] not in done]
+            record["moves"] += plan
+            _write_record(ns, record)
+            for one in plan:
+                _carry(ns, root, target, one)
+                done.add(one["path"])
             _write_record(ns, record)
     with _exclusive():   # the install, the link, the entry and the lock change together for a reader
         if _real_dir(root):

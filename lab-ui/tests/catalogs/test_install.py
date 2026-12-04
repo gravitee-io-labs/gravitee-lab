@@ -2317,7 +2317,8 @@ class Stops(Base):
                 install.unshadow("partner")
                 self.assertEqual(self.tree("partner"), world["before"], label)
         labels = self.runs(self.world_to_link, lambda world: install.shadow("partner", str(world["folder"])), check)
-        for wanted in ("shadow:record", "shadow:move", "shadow:install", "shadow:link", "shadow:config", "shadow:lock"):
+        for wanted in ("shadow:record", "shadow:move", "shadow:moved", "shadow:install", "shadow:link", "shadow:config",
+                       "shadow:lock"):
             self.assertIn(wanted, labels)
 
     def test_a_stop_at_any_step_of_an_unlink_ends_linked_or_back_as_it_was(self):
