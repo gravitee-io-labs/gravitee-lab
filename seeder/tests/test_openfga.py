@@ -148,7 +148,7 @@ class Stores(Case):
         for text in (json.dumps({"name": "Documents"}), "[]"):
             with self.subTest(text):
                 self.seed_files({FILE: text})
-                with self.assertRaisesRegex(common.SeedError, "a store needs a model"):
+                with self.assertRaisesRegex(common.SeedError, "documents.yaml: a store needs a model"):
                     openfga.seed()
                 self.assertEqual(self.platform.sent("POST", "/stores"), [])
 

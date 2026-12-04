@@ -2,8 +2,8 @@
 
 A file is the dashboard as the console saves it: an id the file chooses, a title, filters, a time range and widgets, which
 the platform stores as written and the console draws. A dashboard is found and recorded by its id, since two may share a
-title, and written only when what is stored differs from its file, so the seed also puts back a dashboard someone edited. It has no data of its own: its widgets show
-what the gateway reports.
+title, and written only when what is stored differs from its file, so the seed also puts back a dashboard someone edited.
+It has no data of its own: its widgets show what the gateway reports.
 """
 
 from . import gamma, versions

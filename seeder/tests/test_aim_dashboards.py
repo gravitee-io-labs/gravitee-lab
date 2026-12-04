@@ -94,7 +94,6 @@ class FirstRun(Dashboard):
         [call] = self.platform.sent("POST", OBSERVABILITY + "/dashboards")
         self.assertEqual(sorted(call.json), ["description", "filters", "id", "module", "timeRange", "title", "widgets"])
 
-
     def test_two_dashboards_of_one_title_are_both_recorded_kept_and_removed(self):
         text = FILE.read_text(encoding="utf-8")
         self.assertIn(f"id: {ID}\n", text)

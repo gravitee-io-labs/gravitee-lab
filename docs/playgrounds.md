@@ -875,7 +875,8 @@ replaces or deletes only what that record says it created:
 
 - An API at the same path as one of its own, an APIM application, an APIM category, a Gamma object or a policy with the
   same name as one of its own, a dashboard with the same id, or a shared policy group with the same `crossId`, that it did
-  not create, is an error. So is an authorization engine configured otherwise, which is a warning when the engine is marked `optional`.
+  not create, is an error. So is an authorization engine configured otherwise, which is a warning when the engine is
+  marked `optional`.
 - An AM domain, an AM application or an OpenFGA store that it finds by name or client ID is updated, never deleted.
 - An APIM application it made, whose client ID an agent's identity of `seed/aim/agents` now takes and that
   `seed/apim/applications` no longer gives, is deleted (archived, which closes its subscriptions) right before the agent
