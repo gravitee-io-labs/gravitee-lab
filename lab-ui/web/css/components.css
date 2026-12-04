@@ -81,7 +81,10 @@
 .search input:focus { outline: none; }
 /* Its clear button is the Lab UI's (ui.js), shown while it holds text; the browser's own is hidden */
 .search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
-.search-clear { --btn-h: var(--h-inner); width: var(--h-inner); flex: none; color: var(--muted); }
+/* A button inside a field (clear, show, copy) is a choice in a control, the copy button's own 24 px included */
+.search .icon-btn { width: var(--h-inner); height: var(--h-inner); flex: none; }
+.search .icon-btn svg { width: 14px; height: 14px; }
+.search-clear { color: var(--muted); }
 .search:has(> input:placeholder-shown) > .search-clear { display: none; }
 .search.grow { flex: 1; min-width: min(280px, 100%); }
 /* A text of several lines, in the same field */

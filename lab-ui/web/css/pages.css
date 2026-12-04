@@ -1015,10 +1015,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .env-row .search input { font-family: var(--mono); font-size: var(--fs-2); }
 .env-row .search input::placeholder { font-family: var(--sans); color: var(--muted); }
 .env-row .masked input { -webkit-text-security: disc; }
-.env-row .search .icon-btn { width: 26px; height: 26px; }
-.env-row .search .icon-btn svg { width: 14px; height: 14px; }   /* the eye and the copy button alike */
-.platform-dialog .search .icon-btn { width: 26px; height: 26px; flex: none; }   /* the eye of a secret, as in the settings */
-.platform-dialog .search .icon-btn svg { width: 14px; height: 14px; }
 /* The license in one line, in the column of its field: the last one, whether the label is beside or above. Its dot
    is small, without a ring, and still: a license that expires soon is a warning, nothing on its way. */
 .env-license { grid-column-end: -1; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-2); color: var(--muted); }
