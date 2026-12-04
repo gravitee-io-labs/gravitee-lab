@@ -691,20 +691,20 @@ def studio_problems(spec):
 # --- One playground, and a folder of them -----------------------------------------------
 
 def _parse(path, text, matches, environment, provided):
-    """(check, message, line) when a seed file does not parse once its variables are replaced, or would take the loader
-    minutes to, else None."""
+    """(None, document) of a seed file read as the seed reads it once its variables are replaced, the names the engine
+    gives (`provided`) standing for a placeholder; else (Problem, None) when it does not parse, or would take the loader
+    minutes to."""
     longest = max((len(value) for value in environment.values()), default=0)
     if len(text) + len(matches) * longest > RENDERED:
-        return ("parse", f"would weigh more than {RENDERED // 1048576} MB once its variables are replaced. Fix: use fewer, "
-                         "or shorter values", 0)
+        return Problem("parse", str(path), 0, f"would weigh more than {RENDERED // 1048576} MB once its variables are replaced. "
+                                              "Fix: use fewer, or shorter values"), None
     try:
         with _with_environment(environment):
-            _loaded(path, dict.fromkeys(provided, "x"))
+            return None, _loaded(path, dict.fromkeys(provided, "x"))
     except Unreadable as e:
-        return "read", e.why, 0
+        return Problem("read", str(path), 0, e.why), None
     except Exception as e:  # noqa: BLE001 - whatever a stranger's file makes the loader do is a finding, never a crash
-        return "parse", "does not parse once its variables are replaced: " + _short(_flat(e)), _line_of(e)
-    return None
+        return Problem("parse", str(path), _line_of(e), "does not parse once its variables are replaced: " + _short(_flat(e))), None
 
 
 def _front_matter(text):
@@ -750,28 +750,19 @@ def _lint(folder):
             if len(unset) > MANY:
                 out.append(Problem("variable", str(path), 0, f"{len(unset) - MANY} more variables have no value."))
             blocked = bool(unset)
+        spec = None
         if not blocked and path.suffix in (".yaml", ".yml", ".json"):
-            failure = _parse(path, text, matches, environment, provided)
+            failure, spec = _parse(path, text, matches, environment, provided)
             if failure:
-                out.append(Problem(failure[0], str(path), failure[2], failure[1]))
+                out.append(failure)
                 blocked = True
         if blocked:
             unread.add(path)
         elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "studios":
+            out.extend(Problem("studio", str(path), 0, _short(said)) for said in studio_problems(spec))
+        elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "agents" and isinstance(spec, dict):
             try:
-                with _with_environment(environment):
-                    spec = _load(path)
-            except Exception as e:  # noqa: BLE001 - a stranger's file of any shape is a finding, never a crash
-                spec, told = None, ["cannot be checked: " + f"{type(e).__name__}: {_flat(e)}"]
-            else:
-                told = studio_problems(spec)
-            out.extend(Problem("studio", str(path), 0, _short(text)) for text in told)
-        elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "agents":
-            try:
-                with _with_environment(environment):
-                    spec = _load(path)
-                if isinstance(spec, dict):
-                    aim_agents.agent_fields(spec, path.name)
+                aim_agents.agent_fields(spec, path.name)
             except common.SeedError as e:
                 out.append(Problem("agent", str(path), 0, _short(_flat(e))))
     # The files of an environment agree with one another only once each of them can be read: the platform's own, then the others
