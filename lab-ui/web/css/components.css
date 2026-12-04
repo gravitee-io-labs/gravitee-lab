@@ -874,8 +874,7 @@ p.panel-row { padding-block: 9px; }
 .job-step-status.failed { color: var(--err); }
 .job-step-status.warn { color: var(--warn); }
 .job-log-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px 6px 16px; }
-/* Its buttons are words: the capitals of the head stop at them */
-.job-log-tools { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; }
+.job-log-tools { display: flex; align-items: center; gap: 6px; }
 .drawer pre {
   margin: 0; min-height: 0; max-height: 240px; overflow: auto; padding: 10px 16px; background: var(--log-bg); flex: 1 1 auto;
   font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--text-2);
