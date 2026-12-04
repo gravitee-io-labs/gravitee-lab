@@ -106,6 +106,14 @@ class Template(unittest.TestCase):
             text = (standard.TEMPLATE / "managed" / each["path"]).read_text(encoding="utf-8")
             self.assertEqual(standard.marker_level(text, each["path"]), standard.LEVEL, each["path"])
 
+    def test_dependabot_updates_every_folder_where_a_unit_builds_an_image(self):
+        text = (standard.TEMPLATE / "managed" / ".github/dependabot.yml").read_text(encoding="utf-8")
+        for ecosystem in ("docker", "pip"):
+            block = text.split("package-ecosystem: " + ecosystem + "\n", 1)[1].split("schedule:", 1)[0]
+            globs = re.findall(r'- "([^"]+)"', block)
+            for folder in ("/playgrounds/shop/apps/api", "/addons/inspector", "/addons/stablecoin/image", "/addons/bank/apps/api"):
+                self.assertTrue(any(re.fullmatch(glob.replace("*", "[^/]+"), folder) for glob in globs), (ecosystem, folder))
+
     def test_no_managed_file_has_a_tab_or_trailing_blank_except_the_make_recipes(self):
         for each in standard.manifest()["files"]:
             if each["class"] == "managed":
@@ -1441,10 +1449,11 @@ class DayOne(Case):
             self.assertEqual(done.returncode, 0, f"{args}: {done.stderr}")
             return done.stdout
         for target in ("dev", "check", "ci", "index", "upgrade", "settings", "release", "explain"):
-            self.assertIn("python3 -I ../gravitee-lab/lab-ui/catalog.py", dry(target, "VERSION=1.0.0", "CODE=ST05"), target)
-        self.assertIn("catalog.py check .", dry("ci"))
-        self.assertIn("catalog.py ci run .", dry("ci"))
-        self.assertIn("catalog.py upgrade . --write --lab-ref latest", dry("upgrade", "WRITE=1", "LAB_REF=latest"))
+            self.assertIn('python3 -I "../gravitee-lab/lab-ui/catalog.py"', dry(target, "VERSION=1.0.0", "CODE=ST05"), target)
+        self.assertIn('python3 -I "/My Projects/gravitee-lab/lab-ui/catalog.py" link .', dry("dev", "LAB=/My Projects/gravitee-lab"))
+        self.assertIn('catalog.py" check .', dry("ci"))
+        self.assertIn('catalog.py" ci run .', dry("ci"))
+        self.assertIn('catalog.py" upgrade . --write --lab-ref latest', dry("upgrade", "WRITE=1", "LAB_REF=latest"))
 
     def test_compose_reads_the_sample_add_on_and_the_lab_finds_nothing_to_say(self):
         from tests import fixtures

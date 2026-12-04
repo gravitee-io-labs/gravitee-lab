@@ -977,7 +977,7 @@ class Delegated(Tool):
 
 
 MANAGED = REPO / "lab-ui" / "templates" / "catalog" / "managed"
-CALL = re.compile(r"python3 -I (?:\$\(CATALOG_PY\)|\S*catalog\.py) (?P<rest>.*)")
+CALL = re.compile(r"python3 -I (?:\"\$\(CATALOG_PY\)\"|\S*catalog\.py) (?P<rest>.*)")
 STOPS = re.compile(r"\s*(?:;|&&|\|\||\||>|<|\))")
 
 
@@ -1012,6 +1012,8 @@ class Managed(Tool):
 
     def test_there_are_calls_to_look_at(self):
         self.assertGreater(len(managed_calls()), 20)
+        # Every target of standard.mk is looked at: a spelling of the call that CALL misses would drop them unseen
+        self.assertEqual(len([call for call in managed_calls() if call[0] == ".catalog/standard.mk"]), 8)
 
     def test_every_call_is_to_a_command_the_tool_has_with_options_it_reads(self):
         own = {name for name in catalog.parser()._subparsers._group_actions[0].choices} - set(catalog.DELEGATED)

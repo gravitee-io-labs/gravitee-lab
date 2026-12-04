@@ -1,5 +1,5 @@
 {
-  "level": 13,
+  "level": 14,
   "files": [
     {"path": ".catalog/standard.mk", "class": "managed", "since": 1, "when": "always", "scope": "full"},
     {"path": ".github/dependabot.yml", "class": "managed", "since": 1, "when": "always", "scope": "full"},
@@ -101,6 +101,11 @@
     },
     "13": {
       "summary": "A need marked public: true in .github/standard.json is fetched over HTTPS without a key, so NEEDS_DEPLOY_KEY is only for private ones. Nightly's Newest Lab holds no key and is skipped while a need is private.",
+      "manual": [],
+      "settings": []
+    },
+    "14": {
+      "summary": "A run of Gravitee versions that did not finish, a playground file left out for instance, still opens the issue of each set that failed: the issue of the unfinished run comes in addition to them, not in their place. Dependabot proposes the base-image and Python updates of the images an add-on builds too, not only those of a playground's apps. E2E run by hand with no pull request tries every item, instead of failing on changed, which needs one. standard.mk quotes the path of catalog.py: make works with a LAB whose path has a space.",
       "manual": [],
       "settings": []
     }
