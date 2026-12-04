@@ -64,8 +64,8 @@ cd lab-ui/tests/web/js && WRITE_MAIN=1 node --test lists.test.mjs
   knows itself is in `lab_ui/products.py` (the folders of a seed and the product each fills, which is the seeder's layout;
   the scopes of a Cloud gateway; the gateway's image; the Alert Engine's service and its link settings; the Azure
   registries; the tag suffixes of registries, `VARIANTS`, which `js/core.js` copies for every page and a test keeps equal;
-  a test also holds that no other module names them), and the acronyms of license packs are in `js/dialogs/license.js`
-  (`ACRONYMS`).
+  a test also holds that no other module names them), and the acronyms of license packs are in
+  `lab_ui/gravitee/license.py` (`ACRONYMS`).
 - **The server computes, the page draws.** `/api/state` carries the state, note and action of every item, in the order
   they are shown.
 - **Errors are never swallowed.** A file that does not load is reported in `problems` and the others still load. A failed
