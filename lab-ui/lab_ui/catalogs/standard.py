@@ -26,7 +26,6 @@ Nothing here runs what it reads. A repository is read through a `Tree`, never op
 `upgrade_apply` only, through a temporary file and `os.replace`, never through a link. Standard library only."""
 
 import copy
-import hashlib
 import json
 import os
 import re
@@ -37,8 +36,8 @@ from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from .. import paths
-from . import defaults, gitx, registry, trust
-from .manifest import NAME_LIMIT, RESERVED_NAMES, with_legacy
+from . import defaults, gitx, trust
+from .manifest import name_refused, with_legacy
 from .report import ERROR, INFO, WARNING, Problem, printable
 from .rules import catalog_meta, say, table
 from .rules.codeowners import OwnerError, maintainers as parse_maintainers, parse as parse_owners
@@ -85,7 +84,6 @@ RULES = table([
     ("SD11", ERROR, "lab.ref is not the commit of a release of the Lab (a tag vX.Y.Z on its main) (CI)",
      "The Lab commit {sha7} is not a release of the Lab. Fix: pin the latest release (catalog.py upgrade --lab-ref latest)."),
 ])
-GOLDEN_MESSAGE = "The template changed. Raise level in manifest.json, add a note under levels, and refresh golden.json."
 
 
 class TemplateError(Exception):
@@ -104,7 +102,8 @@ def _clean(path) -> bool:
 
 def manifest() -> dict:
     """The template's `manifest.json` as a dict: `level`; `files`, each {path, class, since, when, scope} (and `local` for the
-    source a folder catalog uses, `tool`, `license`); `notes`, one for each level."""
+    source a folder catalog uses, `tool`, `license`), where `scope` is "full" (a full catalog only) or "both" (a folder catalog
+    too); `notes`, one for each level."""
     return json.loads((TEMPLATE / "manifest.json").read_text(encoding="utf-8"))
 
 
@@ -113,7 +112,7 @@ LEVEL = manifest()["level"]
 
 def entries(local: bool = False) -> List[dict]:
     """The files of the manifest in its order, for a full catalog or a folder catalog."""
-    return [each for each in manifest()["files"] if each["scope"] in (("local", "both") if local else ("full", "both"))]
+    return [each for each in manifest()["files"] if each["scope"] == "both" or (not local and each["scope"] == "full")]
 
 
 def managed_paths() -> Tuple[str, ...]:
@@ -245,11 +244,9 @@ def _listed() -> List[str]:
 
 
 def _name_taken(name: str, ident: str) -> bool:
-    """Whether the Lab refuses this name for the catalog `ident`, as `check` does: a name that reads as a seal the Lab never
-    gives (`Official`), or the name of a catalog the Lab lists that this one is not. Case and look-alikes do not matter."""
-    shown = registry.shown(name, NAME_LIMIT).lower()
-    listed = {registry.shown(one["name"], NAME_LIMIT).lower() for one in defaults.read() if one["id"] != ident}
-    return shown in RESERVED_NAMES or shown in listed
+    """Whether the Lab refuses this name for the catalog `ident`, as `check` does (`manifest.name_refused`): a name that reads
+    as a seal the Lab never gives (`Official`), or the name of a catalog the Lab lists that this one is not."""
+    return name_refused(name, [one["name"] for one in defaults.read() if one["id"] != ident])
 
 
 def lab_repository_ok(value) -> bool:
@@ -475,8 +472,7 @@ def wanted(entry: dict, given: dict) -> bool:
 def render_new(params: dict) -> Dict[str, bytes]:
     """{path: bytes} of a new catalog at the Lab's level: the managed files verbatim, the seeded files with their placeholders
     replaced, `.github/standard.json`, the two CODEOWNERS lines and the sample add-on. A folder catalog (`local`) gets the files
-    whose scope is `local` or `both`. Deterministic: the same parameters give the same bytes. A TemplateError says what is
-    wrong."""
+    whose scope is `both`. Deterministic: the same parameters give the same bytes. A TemplateError says what is wrong."""
     given = values(params)
     local = given["local"]
     found: Dict[str, bytes] = {}
@@ -609,45 +605,6 @@ def _owned_checks(tree) -> List[Problem]:
     if kind != "file" or not _INCLUDE.search(text.replace("\r\n", "\n")):
         found.append(_issue("SD10", "Makefile"))
     return found
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Golden hashes of the template
-# ---------------------------------------------------------------------------------------------------------------------
-
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def golden_now() -> dict:
-    """The hashes of the template as it is: the sha256 of every managed file (normalized), the files a catalog keeps equal."""
-    return {"level": LEVEL, "managed": {each["path"]: _sha(normalize(_source("managed", each["path"])))
-                                        for each in manifest()["files"] if each["class"] == "managed"}}
-
-
-def golden_problems() -> List[str]:
-    """The sentences that say the template changed without a bump: empty when `golden.json` is what the template renders, else
-    GOLDEN_MESSAGE followed by the files that differ, indented."""
-    try:
-        recorded = json.loads((TEMPLATE / "golden.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return [GOLDEN_MESSAGE, "  golden.json cannot be read"]
-    if not isinstance(recorded, dict):
-        return [GOLDEN_MESSAGE, "  golden.json is not an object"]
-    now = golden_now()
-    found: List[str] = []
-    if recorded.get("level") != now["level"]:
-        found.append(f"  golden.json is for level {recorded.get('level')}, the template says {now['level']}")
-    before = recorded.get("managed") if isinstance(recorded.get("managed"), dict) else {}
-    found.extend(f"  {path}" for path in sorted(set(before) | set(now["managed"])) if before.get(path) != now["managed"].get(path))
-    return [GOLDEN_MESSAGE, *found] if found else []
-
-
-def write_golden() -> Path:
-    """Refreshes `golden.json` from the template: what a maintainer runs after raising the level."""
-    target = TEMPLATE / "golden.json"
-    target.write_text(json.dumps(golden_now(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return target
 
 
 # ---------------------------------------------------------------------------------------------------------------------

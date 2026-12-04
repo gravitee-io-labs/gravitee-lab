@@ -7,6 +7,7 @@ daemon. Compose 5 (a visible skip without) reads the sample add-on in the day-on
 `python3 -m tests.catalogs.test_standard --write` refreshes `templates/catalog/golden.json` after the level was raised on purpose."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -159,34 +160,70 @@ class Template(unittest.TestCase):
                         self.assertIn("The newest Lab does not read the catalog", done.stdout)
 
 
+GOLDEN_MESSAGE = "The template changed. Raise level in manifest.json, add a note under levels, and refresh golden.json."
+
+
+def golden_now() -> dict:
+    """The hashes of the template as it is: the sha256 of every managed file (normalized), the files a catalog keeps equal.
+    `standard.LEVEL` and `standard.TEMPLATE` are read here, not at import, so that a test that patches them is the one read."""
+    return {"level": standard.LEVEL, "managed": {
+        each["path"]: hashlib.sha256(standard.normalize(standard._source("managed", each["path"])).encode("utf-8")).hexdigest()
+        for each in standard.manifest()["files"] if each["class"] == "managed"}}
+
+
+def golden_problems() -> list:
+    """The sentences that say the template changed without a bump: empty when `golden.json` is what the template renders, else
+    GOLDEN_MESSAGE followed by the files that differ, indented."""
+    try:
+        recorded = json.loads((standard.TEMPLATE / "golden.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [GOLDEN_MESSAGE, "  golden.json cannot be read"]
+    if not isinstance(recorded, dict):
+        return [GOLDEN_MESSAGE, "  golden.json is not an object"]
+    now = golden_now()
+    found = []
+    if recorded.get("level") != now["level"]:
+        found.append(f"  golden.json is for level {recorded.get('level')}, the template says {now['level']}")
+    before = recorded.get("managed") if isinstance(recorded.get("managed"), dict) else {}
+    found.extend(f"  {path}" for path in sorted(set(before) | set(now["managed"])) if before.get(path) != now["managed"].get(path))
+    return [GOLDEN_MESSAGE, *found] if found else []
+
+
+def write_golden() -> Path:
+    """Refreshes `golden.json` from the template: what a maintainer runs after raising the level."""
+    target = standard.TEMPLATE / "golden.json"
+    target.write_text(json.dumps(golden_now(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return target
+
+
 class Golden(Case):
     """The engine's test renders the template, compares it with golden.json, and fails a change without a bump."""
 
     def test_the_golden_file_is_what_the_template_renders(self):
-        self.assertEqual(standard.golden_problems(), [], "refresh it with python3 -m tests.catalogs.test_standard --write")
+        self.assertEqual(golden_problems(), [], "refresh it with python3 -m tests.catalogs.test_standard --write")
 
     def test_a_change_of_the_content_of_a_managed_file_fails_without_a_bump_and_a_change_of_a_pin_is_none(self):
         path = support.copy_template(self) / "managed" / ".github" / "workflows" / "ci.yml"
         text = path.read_text(encoding="utf-8")
         path.write_text(text.replace("3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "f" * 40 + " # v7.0.2"), encoding="utf-8")
-        self.assertEqual(standard.golden_problems(), [])
+        self.assertEqual(golden_problems(), [])
         path.write_text(text.replace("timeout-minutes: 15", "timeout-minutes: 16", 1), encoding="utf-8")
-        self.assertEqual(standard.golden_problems(), [standard.GOLDEN_MESSAGE, "  .github/workflows/ci.yml"])
+        self.assertEqual(golden_problems(), [GOLDEN_MESSAGE, "  .github/workflows/ci.yml"])
 
     def test_a_change_of_the_level_without_a_refresh_fails_and_a_refresh_passes(self):
         template = support.copy_template(self)
         support.set_level(template, 2)
         self.patch(standard, "LEVEL", 2)
-        problems = standard.golden_problems()
-        self.assertEqual(problems[0], standard.GOLDEN_MESSAGE)
+        problems = golden_problems()
+        self.assertEqual(problems[0], GOLDEN_MESSAGE)
         self.assertIn(f"  golden.json is for level {LEVEL}, the template says 2", problems)
-        standard.write_golden()
-        self.assertEqual(standard.golden_problems(), [])
+        write_golden()
+        self.assertEqual(golden_problems(), [])
 
     def test_the_golden_file_of_a_template_without_one_is_a_failure(self):
         template = support.copy_template(self)
         (template / "golden.json").unlink()
-        self.assertEqual(standard.golden_problems(), [standard.GOLDEN_MESSAGE, "  golden.json cannot be read"])
+        self.assertEqual(golden_problems(), [GOLDEN_MESSAGE, "  golden.json cannot be read"])
 
 
 class Values(unittest.TestCase):
@@ -1560,7 +1597,7 @@ class Hostile(unittest.TestCase):
 
 def main():
     if "--write" in sys.argv:
-        print(standard.write_golden())
+        print(write_golden())
         return
     unittest.main()
 

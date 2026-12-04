@@ -30,8 +30,8 @@ from .report import printable
 CATALOG = "catalog.yml"
 VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 TAG = re.compile("v" + VERSION.pattern)
-BLOCK = re.compile(r"x-gravitee-catalog:[ \t]*(?:#.*)?\r?")
-LINE = re.compile(r"(?P<head>[ \t]+version:[ \t]*)(?P<quote>[\"']?)(?P<number>[0-9]+\.[0-9]+\.[0-9]+)(?P=quote)(?P<tail>[ \t]*(?:#.*)?\r?)")
+LINE = re.compile(r"(?P<head>[ \t]+[\"']?version[\"']?[ \t]*:[ \t]*)(?P<quote>[\"']?)"
+                  r"(?P<number>[0-9]+\.[0-9]+\.[0-9]+)(?P=quote)(?P<tail>[ \t]*(?:#.*)?\r?)")
 SHOWN = 200
 
 
@@ -47,23 +47,12 @@ def numbers(text: str) -> Tuple[int, int, int]:
 def edit_version(text: str, version: str) -> Tuple[str, str]:
     """(the catalog.yml text with `version:` of its `x-gravitee-catalog` block set, the version it had). Only that line changes:
     the comments, the other lines and the line ends stay as they are. A file with no such line, or with two, is an error."""
+    from . import manifest   # here and not above: the reader of catalog.yml, which the rest of this command does without
     lines = text.split("\n")
-    start = next((i for i, line in enumerate(lines) if BLOCK.fullmatch(line)), None)
-    if start is None:
+    block = manifest.block_lines(lines)
+    if block is None:
         raise ReleaseError("catalog.yml has no x-gravitee-catalog block. Fix: it is not a catalog file.")
-    indent = None
-    found: List[int] = []
-    for i in range(start + 1, len(lines)):
-        line = lines[i]
-        stripped = line.strip(" \t\r")
-        if not stripped or stripped.startswith("#"):
-            continue
-        if not line.startswith((" ", "\t")):
-            break   # the next top-level key: the block is over
-        here = len(line) - len(line.lstrip(" \t"))
-        indent = here if indent is None else min(indent, here)
-        if here == indent and LINE.fullmatch(line):
-            found.append(i)
+    found = [at for at in block[3] if LINE.fullmatch(lines[at])]
     if len(found) != 1:
         raise ReleaseError("catalog.yml has no single version line to change. Fix: write version: X.Y.Z in the x-gravitee-catalog "
                            "block, once.")

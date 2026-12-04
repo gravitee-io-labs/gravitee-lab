@@ -1117,7 +1117,7 @@ def _renamed_lines(meta, units, reads=None, history=None, outside=()):
     for old in sorted(pairs):
         if old in have:
             yield f"renamed.items: {old} is an item of this catalog: what is renamed away cannot be there too"
-    for new in sorted({manifest._chain_end(pairs, old) for old in pairs} - {None}):
+    for new in sorted({manifest.chain_end(pairs, old) for old in pairs} - {None}):
         if new not in have:
             yield f"renamed.items: {new} is not an item of this catalog"
     settings = renamed.get("settings") or {}
