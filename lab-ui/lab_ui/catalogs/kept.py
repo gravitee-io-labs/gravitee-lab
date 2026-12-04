@@ -16,12 +16,10 @@ lock of the catalogs.
 """
 
 import contextlib
-import json
 import os
 import re
 import secrets
 import shutil
-import time
 from pathlib import Path
 
 from .. import paths
@@ -43,8 +41,7 @@ def record():
 
 
 def write_record(found):
-    (paths.ROOT / RECORD).parent.mkdir(parents=True, exist_ok=True)
-    paths.write_atomic(paths.ROOT / RECORD, json.dumps(found, indent=2, sort_keys=True) + "\n")
+    paths.write_record(paths.ROOT / RECORD, found)
 
 
 def _lines(found, key):
@@ -202,7 +199,7 @@ def listed():
         mine = match.group(1) == LOCAL
         rows.append({"folder": folder.name, "personal": mine, "from": "Personal" if mine else str(title or match.group(1)),
                      "items": [{"name": str(names.get(rel) or rel.rsplit("/", 1)[-1]), "kinds": kinds} for rel, kinds in sorted(items.items())],
-                     "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)), "_at": at})
+                     "at": paths.utc(at), "_at": at})
     return [{key: value for key, value in row.items() if key != "_at"} for row in sorted(rows, key=lambda row: -row["_at"])]
 
 

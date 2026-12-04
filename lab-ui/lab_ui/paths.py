@@ -401,6 +401,16 @@ def _port_in(descriptor):
     return int(text) if text.isdigit() else 0
 
 
+def utc(at=None):
+    """The time `at` (seconds since the epoch, now when None) in UTC as ISO 8601 to the second, as the records keep it."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+
+
+def stamp(at=None):
+    """The same time compact, for a file name: 20261017T093000Z."""
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(at))
+
+
 def write_atomic(file, text, mode=0o644):
     """Writes a file whole as UTF-8 with Unix line ends, through a copy next to it under a name of its own, so that a
     command running at the same time never reads it half-written and two saves never share the copy. The copy has its
@@ -420,6 +430,21 @@ def write_atomic(file, text, mode=0o644):
         raise
 
 
+def aside_name(file):
+    """The first free name to keep `file` aside under: `<name>.bad-<utc>`, then `-1`, `-2` when that name is taken."""
+    at, number = stamp(), 0
+    while os.path.lexists(aside := file.with_name(f"{file.name}.bad-{at}" + (f"-{number}" if number else ""))):
+        number += 1
+    return aside
+
+
+def write_record(file, data, mode=0o644):
+    """Replaces a record of this machine (a JSON file of `.lab/`) whole, its folder made when it is not there: indented,
+    keys sorted, a line end at the end. What read_record reads."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(file, json.dumps(data, indent=2, sort_keys=True) + "\n", mode)
+
+
 def read_record(file):
     """What a record of this machine holds (a JSON file of `.lab/`), None when it is not there or cannot be read. One that is
     there and is no JSON (cut short, an edit gone wrong) is moved aside first, as `<name>.bad-<utc>`: the next write of the
@@ -434,9 +459,7 @@ def read_record(file):
     except (ValueError, RecursionError):   # RecursionError: a nest of brackets too deep to read
         pass
     if data.strip():
-        stamp, number = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), 0
-        while os.path.lexists(aside := file.with_name(f"{file.name}.bad-{stamp}" + (f"-{number}" if number else ""))):
-            number += 1
+        aside = aside_name(file)
         try:
             now = os.lstat(file)
             if (now.st_dev, now.st_ino) == (read.st_dev, read.st_ino):   # not a file a write put in its place since

@@ -126,14 +126,6 @@ class Unsafe(CatalogError):
         super().__init__("damaged", DAMAGED.format(name=name), 409, why=_relative(why), id=ns)
 
 
-def _utc():
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
-def _compact(offset=0):
-    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(time.time() + offset))
-
-
 def _exclusive():
     """The project lock, for the steps that change what a reader reads. Taken after the catalogs lock, never before.
     Nothing inside may ask the project for anything: `project.loaded()` holds the same lock."""
@@ -645,7 +637,7 @@ def _aside(ns, root) -> str:
     for the next Add, and answers the new path. The newest of these is merged into the install at an Add."""
     offset = 0
     while True:
-        target = os.path.join(os.path.dirname(os.fspath(root)), f".removed-{ns}-{_compact(offset)}")
+        target = os.path.join(os.path.dirname(os.fspath(root)), f".removed-{ns}-{paths.stamp(time.time() + offset)}")
         if not os.path.lexists(target):
             os.rename(root, target)
             return target
@@ -774,9 +766,7 @@ def _lock_fields(meta) -> dict:
 
 
 def _config_with(entry):
-    config = registry.read_config() or {"schema": 1, "catalogs": []}
-    config["catalogs"] = [one for one in config["catalogs"] if one["id"] != entry["id"]] + [entry]
-    registry.write_config(config)
+    registry.change_entries(lambda entries: [one for one in entries if one["id"] != entry["id"]] + [entry])
 
 
 def commit_add(staged: Staged, address: gitx.Address, branch: Optional[str], audience: str, roots: list,
@@ -823,7 +813,7 @@ def commit_add(staged: Staged, address: gitx.Address, branch: Optional[str], aud
             _place(ns, staged)
             _follow(ns, renames.resolve(None, renames.declared(meta)), "add")
         _step("add:placed")
-        now = _utc()
+        now = paths.utc()
         _step("add:lock")
         registry.set_lock(ns, pin=staged.commit, previous=None, installed=now, checked=now, error=None, pending=None)
         row = entry
@@ -874,7 +864,7 @@ def _commit_folder(staged, address, audience, meta):
     registry.set_lock(ns, pin=None, previous=None, tip=None, roots=[], audience=audience, installed=None, checked=None,
                       error=None, pending=None, **_lock_fields(meta))
     _step("add:config")
-    row = {"id": ns, "kind": "folder", "path": address.path, "added": _utc()}
+    row = {"id": ns, "kind": "folder", "path": address.path, "added": paths.utc()}
     _config_with(row)
     _step("add:done")
     return {"entry": row, "lock": registry.lock_of(ns)}
@@ -1270,7 +1260,7 @@ def _roll(ns, frm, to, label, meta=None):
     if frm != to:   # the release a pin is, said when it moves: a repair keeps what was said, even of a tag moved since
         fields["release"] = manifest.release_of(store_path, to, fields.get("version"))
     _step(f"{label}:lock")
-    registry.set_lock(ns, pin=to, installed=_utc(), error=None, pending=None, **change, **fields)
+    registry.set_lock(ns, pin=to, installed=paths.utc(), error=None, pending=None, **change, **fields)
     _remove_tree(registry.stage_dir(ns))
     _step(f"{label}:done")
 
@@ -1431,9 +1421,7 @@ def remove(ns: str, keep_settings: bool = True) -> dict:
         units = [(kind, name) for kind, names in registry.units_of(ns).items() for name in names]
         if entry is not None:
             _step("remove:config")
-            config = registry.read_config() or {"schema": 1, "catalogs": []}
-            config["catalogs"] = [one for one in config["catalogs"] if one["id"] != ns]
-            registry.write_config(config)
+            registry.change_entries(lambda entries: [one for one in entries if one["id"] != ns])
         root, warning = os.fspath(registry.install_dir(ns)), None
         with _exclusive():
             _step("remove:store")
@@ -1580,14 +1568,12 @@ def _shadow_run(ns, record) -> dict:
         elif not (os.path.islink(root) and os.readlink(root) == target):
             raise Unsafe("something other than the link is where the working copy goes", ns)
         _step("shadow:config")
-        config = registry.read_config() or {"schema": 1, "catalogs": []}
         row = {"id": ns, "kind": "folder", "path": target,
                "shadows": {key: record["git"][key] for key in ("url", "branch", "added") if key in record["git"]}}
-        row["added"] = record["git"].get("added") or _utc()
+        row["added"] = record["git"].get("added") or paths.utc()
         if record["git"].get("host"):
             row["host"] = True
-        config["catalogs"] = [row if one["id"] == ns else one for one in config["catalogs"]]
-        registry.write_config(config)
+        registry.change_entries(lambda entries: [row if one["id"] == ns else one for one in entries])
         _step("shadow:lock")
         registry.set_lock(ns, shadowed=True)
     record["phase"] = "linked"
@@ -1642,16 +1628,14 @@ def _unshadow_run(ns, record) -> dict:
             if moves.relocate(os.path.join(record["folder"], one["path"]), os.path.join(root, one["path"])) == "moved":
                 moved.append(one["path"])
         _step("unshadow:config")
-        config = registry.read_config() or {"schema": 1, "catalogs": []}
         git = record["git"]
         row = {"id": ns, "kind": "git", "url": git["url"], "auto": git.get("auto", True),
-               "added": git.get("added") or _utc()}
+               "added": git.get("added") or paths.utc()}
         if git.get("branch"):
             row["branch"] = git["branch"]
         if git.get("host"):
             row["host"] = True
-        config["catalogs"] = [row if one["id"] == ns else one for one in config["catalogs"]]
-        registry.write_config(config)
+        registry.change_entries(lambda entries: [row if one["id"] == ns else one for one in entries])
         _step("unshadow:lock")
         registry.set_lock(ns, shadowed=None)
     _remove_tree(registry.stage_dir(ns))
@@ -1695,7 +1679,7 @@ def _finish(ns):
             _restore(ns, root)
             with _exclusive():
                 _follow(ns, renames.between(registry.store_dir(ns), None, to), "add")
-            now = _utc()
+            now = paths.utc()
             registry.set_lock(ns, pin=to, previous=None, installed=now, checked=now, error=None, pending=None)
             _remove_tree(registry.stage_dir(ns))
         else:

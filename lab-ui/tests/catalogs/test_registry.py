@@ -313,6 +313,18 @@ class ConfigWrite(Disk):
         registry.write_config({"schema": 7, "catalogs": []})
         self.assertEqual(json.loads((self.root / ".lab/catalogs.json").read_text(encoding="utf-8"))["schema"], 1)
 
+    def test_a_change_of_the_entries_on_a_first_run_starts_from_an_empty_list(self):
+        seen = []
+        registry.change_entries(lambda entries: seen.append(list(entries)) or [*entries, git_entry("acme-hub")])
+        self.assertEqual(seen, [[]])
+        self.assertEqual(registry.read_config(), {"schema": 1, "catalogs": [git_entry("acme-hub")]})
+
+    def test_a_change_of_the_entries_gets_those_of_the_file_and_keeps_the_rest_of_it(self):
+        self.config(git_entry("acme-hub"), git_entry("other-hub"), newer={"kept": True})
+        registry.change_entries(lambda entries: [dict(one, auto=False) if one["id"] == "other-hub" else one for one in entries])
+        self.assertEqual(registry.read_config(), {"schema": 1, "newer": {"kept": True},
+                                                  "catalogs": [git_entry("acme-hub"), git_entry("other-hub", auto=False)]})
+
     def test_a_listed_catalog_is_not_written_with_an_allowance(self):
         self.default("fixture")
         registry.write_config({"schema": 1, "catalogs": [git_entry("fixture", host=True), git_entry("acme-hub", host=True)]})

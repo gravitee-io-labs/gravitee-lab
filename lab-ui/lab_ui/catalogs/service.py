@@ -58,10 +58,6 @@ def _now():
     return time.monotonic()
 
 
-def _utc():
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
 def _short(commit):
     return commit[:7] if isinstance(commit, str) and commit else None
 
@@ -888,11 +884,8 @@ def add_listed(ns):
         if entry is not None and registry.lock_of(ns).get("pin"):
             raise CatalogError("already_added", f"Already added as {registry.name_of(ns)}.", 409, id=ns)
         if entry is None:
-            config = registry.read_config() or {"schema": 1, "catalogs": []}
-            row = {"id": ns, "kind": "git", "url": tracked["url"], "auto": True, "added": _utc()}
-            if tracked.get("branch"):
-                row["branch"] = tracked["branch"]
-            registry.write_config({**config, "catalogs": [*config["catalogs"], row]})
+            from . import firstrun   # here and not above: the worker calls this module
+            registry.change_entries(lambda entries: [*entries, firstrun._intent(tracked)])
         registry.set_lock(ns, error=None)
     _wake()
     return {"catalog": _row_of(ns)}
@@ -982,7 +975,7 @@ def _ask(ns, entry):
         seen["impact"] = _impact(store_path, pin, target)
     if target is None and found.searched:   # the budget ran out: the line says what was read, and no more
         seen["searched"] = found.searched
-    registry.set_lock(ns, tip=tip, checked=_utc(), error=_failed_with(ns, None), audience=audience, release=mine, seen=seen)
+    registry.set_lock(ns, tip=tip, checked=paths.utc(), error=_failed_with(ns, None), audience=audience, release=mine, seen=seen)
 
 
 UPDATES = ("update", "rewritten")   # the states whose row offers Update: they say the version on offer and its impact
@@ -1076,9 +1069,7 @@ def set_auto(ns, enabled):
         raise ValueError("enabled must be true or false")
     _entry(ns)
     with _changing():
-        config = registry.read_config() or {"schema": 1, "catalogs": []}
-        config["catalogs"] = [dict(one, auto=enabled) if one["id"] == ns else one for one in config["catalogs"]]
-        registry.write_config(config)
+        registry.change_entries(lambda entries: [dict(one, auto=enabled) if one["id"] == ns else one for one in entries])
     return {"catalog": _row_of(ns)}
 
 
@@ -1102,10 +1093,9 @@ def allow_host(ns, enabled):
             if busy:
                 raise CatalogError("host_not_allowed", f"{_turn_off_line(found, ns, busy, running)}.", 409,
                                    units=sorted(busy))
-        config = registry.read_config() or {"schema": 1, "catalogs": []}
-        config["catalogs"] = [({**one, "host": True} if enabled else {k: v for k, v in one.items() if k != "host"})
-                              if one["id"] == ns else one for one in config["catalogs"]]
-        registry.write_config(config)
+        registry.change_entries(lambda entries: [
+            ({**one, "host": True} if enabled else {k: v for k, v in one.items() if k != "host"}) if one["id"] == ns else one
+            for one in entries])
     return {"catalog": _row_of(ns)}
 
 

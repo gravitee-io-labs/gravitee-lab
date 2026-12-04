@@ -7,8 +7,6 @@ it deploys, and what the Dashboard's Start all and Stop all act on. Choosing it 
 is an environment the Lab is linked to (it keeps its Cloud Token or a hybrid gateway of it); one kept whose platform or
 environment is gone is This machine."""
 
-import json
-
 from . import cloud, places, platforms
 from ..library import layers, model
 from .. import paths
@@ -33,10 +31,7 @@ def _stored():
 
 
 def _write(place, environment=""):
-    target = paths.ROOT / FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    body = {"place": place, "chosen": True, **({"environment": environment} if environment else {})}
-    paths.write_atomic(target, json.dumps(body, indent=2) + "\n")
+    paths.write_record(paths.ROOT / FILE, {"place": place, "chosen": True, **({"environment": environment} if environment else {})})
 
 
 def group(project):

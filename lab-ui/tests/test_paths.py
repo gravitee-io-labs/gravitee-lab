@@ -39,7 +39,8 @@ class SeedApis(Case):
 
 
 class Records(Case):
-    """A file written whole reaches the disk before it takes its name; a record of this machine that does not read is kept aside."""
+    """A file written whole reaches the disk before it takes its name; a record of this machine is written with its folder, and
+    one that does not read is kept aside under a name of its own; the times records keep."""
 
     def setUp(self):
         self.folder(paths)
@@ -68,6 +69,27 @@ class Records(Case):
         self.file.write_text("[" * 100000, encoding="utf-8")   # too deep for json: no RecursionError leaves the reader
         self.assertIsNone(paths.read_record(self.file))
         self.assertEqual(len(list(self.file.parent.glob("kiosk.json.bad-*"))), 2)
+
+    def test_a_time_is_written_in_utc_as_iso_and_compact(self):
+        at = 1792229400   # 2026-10-17T09:30:00Z
+        self.assertEqual((paths.utc(at), paths.stamp(at)), ("2026-10-17T09:30:00Z", "20261017T093000Z"))
+        self.assertRegex(paths.utc(), r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+    def test_a_file_kept_aside_takes_the_first_free_name(self):
+        with unittest.mock.patch.object(paths, "stamp", return_value="20261017T093000Z"):
+            names = []
+            for _ in range(3):
+                names.append(paths.aside_name(self.file).name)
+                self.file.with_name(names[-1]).touch()
+        self.assertEqual(names, ["kiosk.json.bad-20261017T093000Z", "kiosk.json.bad-20261017T093000Z-1",
+                                 "kiosk.json.bad-20261017T093000Z-2"])
+
+    def test_a_record_is_written_with_its_folder_sorted_and_read_back(self):
+        file = self.root / ".lab" / "new" / "kiosk.json"
+        paths.write_record(file, {"b": [2], "a": 1}, mode=0o600)
+        self.assertEqual(file.read_text(encoding="utf-8"), '{\n  "a": 1,\n  "b": [\n    2\n  ]\n}\n')
+        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(paths.read_record(file), {"a": 1, "b": [2]})
 
     def test_an_empty_record_holds_nothing_to_keep(self):
         self.file.write_text("", encoding="utf-8")

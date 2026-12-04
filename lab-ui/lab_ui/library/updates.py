@@ -257,7 +257,7 @@ def check():
             code, out = _git("fetch", "--quiet", "--tags", "--force", "origin", timeout=FETCH_WAIT)
             with _lock:
                 if code == 0:
-                    _checked.update(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), error=None)
+                    _checked.update(at=paths.utc(), error=None)
                 else:
                     _checked.update(error=_reason(out))
     finally:

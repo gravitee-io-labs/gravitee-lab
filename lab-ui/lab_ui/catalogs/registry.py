@@ -486,13 +486,7 @@ def _set_aside(file) -> None:
     turns a damaged file into a missing one, which would read as a first run.
     Anything else (a folder, a link, a pipe) is moved. The person's file is never overwritten: when it cannot be kept,
     the write fails."""
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    number = 0
-    while True:
-        target = file.with_name(f"{file.name}.bad-{stamp}" + (f"-{number}" if number else ""))
-        if not os.path.lexists(target):
-            break
-        number += 1
+    target = paths.aside_name(file)
     try:
         regular = stat.S_ISREG(os.lstat(file).st_mode)
     except FileNotFoundError:
@@ -544,6 +538,14 @@ def write_config(config: dict) -> None:
     text = _dump(_checked_config(config))
     with flock():
         _write(CONFIG_FILE, text, _load_config()[1])
+
+
+def change_entries(change) -> None:
+    """catalogs.json read, its list of entries changed by `change(entries)` into the one it returns, and written back,
+    under the flock so that no other change comes between. A first run starts from an empty list."""
+    with flock():
+        config = read_config() or {"schema": SCHEMA, "catalogs": []}
+        write_config({**config, "catalogs": change(config["catalogs"])})
 
 
 def entries() -> list:

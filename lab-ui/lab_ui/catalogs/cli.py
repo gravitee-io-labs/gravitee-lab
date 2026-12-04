@@ -39,7 +39,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 import traceback
 import uuid
 from pathlib import Path
@@ -97,10 +96,6 @@ def _compose():
     so the command stops (exit 2) and says what is needed. `check` does not stop: it says what it did not check."""
     if check.compose_missing():
         raise Usage("the Docker CLI with Compose 5 or later is needed to read a catalog (a running daemon is not)")
-
-
-def _utc():
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def _lines(error):
@@ -162,16 +157,14 @@ def _linked(ns, folder, host):
         if busy:
             raise install._turn_off(busy)
         _point(link, folder)
-    row = {"id": ns, "kind": "folder", "path": folder, "added": (entry or {}).get("added") or _utc()}
+    row = {"id": ns, "kind": "folder", "path": folder, "added": (entry or {}).get("added") or paths.utc()}
     if (host or (entry or {}).get("host")) and not defaults.listed({"id": ns, "kind": "folder"}):
         row["host"] = True   # asked now, or allowed before and not taken back by linking again
     if entry:
         row.update({key: entry[key] for key in entry if key not in row and key not in ("kind", "path", "url", "branch", "auto")})
     if entry != row:
-        config = registry.read_config() or {"schema": 1, "catalogs": []}
-        config["catalogs"] = [row if one["id"] == ns else one for one in config["catalogs"]] \
-            if entry else [*config["catalogs"], row]
-        registry.write_config(config)
+        registry.change_entries(lambda entries: [row if one["id"] == ns else one for one in entries] if entry
+                                else [*entries, row])
     return row
 
 

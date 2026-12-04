@@ -7,7 +7,6 @@ the one whose token the add-on holds. An Account Token reaches only its own acco
 gives."""
 
 import hashlib
-import json
 import re
 import shutil
 import threading
@@ -55,9 +54,7 @@ def read():
 
 
 def _write(records):
-    target = paths.ROOT / FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    paths.write_atomic(target, json.dumps(records, indent=2) + "\n")
+    paths.write_record(paths.ROOT / FILE, records)
 
 
 def _id(value):

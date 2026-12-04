@@ -78,10 +78,6 @@ def opted_out() -> bool:
     return os.environ.get(OPT_OUT, "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _utc() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
 def delay(failures: int) -> float:
     """The seconds to wait after the `failures`th failure in a row before the next automatic attempt: 15 s, 1 min, 5 min,
     then 30 min each time."""
@@ -101,11 +97,7 @@ def _waiting() -> List[dict]:
 def _intent(row: dict) -> dict:
     """The entry of catalogs.json for a catalog the file lists: its id and address, no pin yet, checked
     automatically. No allowance is written for it: a listed catalog has it by being listed."""
-    entry = {"id": row["id"], "kind": "git", "url": row["url"]}
-    if row.get("branch"):
-        entry["branch"] = row["branch"]
-    entry.update(auto=True, added=_utc())
-    return entry
+    return {**_stand_in(row["id"], None, row), "auto": True, "added": paths.utc()}
 
 
 def _mark() -> None:
