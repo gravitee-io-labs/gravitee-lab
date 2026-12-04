@@ -671,7 +671,7 @@ def start(project, pid, accept, place=None, remove=False, switching=False):
     state, now = layers.current(project), _now(project)
     fresh = _fresh(project, state, playground, now)
     plan = _plan(project, state, now, pid, "start", accept, fresh, switching=switching)
-    delete = _leaving(project, state, plan, remove)
+    delete = _leaving(project, state, now[0], plan, remove)
     if not plan.get("switch"):
         return _started(project, plan, delete)
     if JOBS.current and not JOBS.current.done:   # the versions are not changed under a job that runs
@@ -838,17 +838,23 @@ def _delete_created(project, playground, elsewhere):
     return delete
 
 
-def _leaving(project, state, plan, remove):
+def _deletion(project, state, up, playground):
+    """The step that deletes what a playground created (_delete_created), as a stop and a start that stops it ask for it;
+    None without a seed. Refused while what its seed needs does not run (`up`: model.up()), or when a place that holds a
+    record cannot be reached (_reachable)."""
+    if not playground["seed"]:
+        return None
+    if created(playground["id"]):
+        _seed_waits(project, state, up, playground)
+    return _delete_created(project, playground, _reachable(project, playground, state))
+
+
+def _leaving(project, state, up, plan, remove):
     """What a start that stops another playground does with what that one created, when asked to delete it (`remove`): the
-    step that deletes it, first in the job, as a stop would; else None, which keeps it. Refused as a stop is: while what
-    its seed needs does not run, or when a place that holds a record cannot be reached."""
+    step that deletes it, first in the job, as a stop would (_deletion); else None, which keeps it."""
     row = next((row for row in plan["stops"] + plan["turns_off"] if row["kind"] == "playground"), None)
     leaving = project["playgrounds"].get(row["id"]) if row else None
-    if not (remove and leaving and leaving["seed"]):
-        return None
-    if created(leaving["id"]):
-        _seed_waits(project, state, model.up(project, compose.ps()), leaving)
-    return _delete_created(project, leaving, _reachable(project, leaving, state))
+    return _deletion(project, state, up, leaving) if remove and leaving else None
 
 
 def _before(plan, step, steps, phases, waits, undo=None):
@@ -871,11 +877,7 @@ def stop(project, pid, remove, accept):
     playground = layers.lookup(project, "playground", pid)
     state, now = layers.current(project), _now(project)
     plan = _plan(project, state, now, pid, "stop", accept)
-    if remove and playground["seed"] and created(pid):
-        _seed_waits(project, state, now[0], playground)
-    elsewhere = _reachable(project, playground, state) if remove and playground["seed"] else []
-
-    delete = _delete_created(project, playground, elsewhere) if remove and playground["seed"] else None
+    delete = _deletion(project, state, now[0], playground) if remove else None
 
     def stop_apps(job):
         job.step("Stop the apps")
@@ -967,7 +969,7 @@ def _deploy(project, pid, accept, place, reseed, remove=False):
     seeds = reseed or not recorded
     plan = _place_plan(project, "playground", pid, found, addon, now, state, seeds)
     layers.check(project, plan, accept)
-    delete = _leaving(project, state, plan, remove and not reseed)
+    delete = _leaving(project, state, now[0], plan, remove and not reseed)
     gateway, uid = found["gateway"], found["platform"]["id"]
     if not reseed:
         verb, title = "start", f"{plan['label']} {playground['name']} in {found['name']}"
