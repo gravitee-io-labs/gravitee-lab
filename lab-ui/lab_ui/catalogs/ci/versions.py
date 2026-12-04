@@ -35,6 +35,8 @@ import subprocess
 from pathlib import Path
 
 from ... import compat, e2e, paths
+from ...docker import compose
+from ...library import project
 from .. import release as releases
 from ..rules import catalog_meta
 from . import Parser, Unavailable, Usage, entry, json_line, parsed, write_outputs
@@ -48,10 +50,9 @@ def _catalog(path):
 
 
 def _project():
-    from ...library import project
     try:
         return project.load()
-    except (e2e.compose.ComposeError, OSError) as error:
+    except (compose.ComposeError, OSError) as error:
         raise Unavailable(f"The Lab cannot read its project: {' '.join(str(error).split())[:200]}") from None
 
 
@@ -271,8 +272,6 @@ def record_main(argv, out, err, **seams) -> int:
 
 
 def _reload():
-    from ...docker import compose
-    from ...library import project
     compose.CACHE.drop()
     project.forget()
     return _project()

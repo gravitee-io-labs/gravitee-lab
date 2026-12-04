@@ -24,7 +24,8 @@ import os
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
-from ... import paths
+from ... import e2e, paths
+from ...docker import compose
 from .. import report
 from ..report import Problem
 from . import IMAGE_NAME, Loaded, Unavailable, conclude, entry, load, parse_units, parsed, parser, problem, refusals
@@ -48,8 +49,6 @@ def images_of(unit: Loaded, version_sets: Callable, notes: List[str]) -> List[st
     """The images `unit` pulls: those of its resolved JSON with the core's defaults, and those of each set of versions of its
     `x-gravitee.tested`. A set that cannot be read is a sentence in `notes`, never a guess; so is an image name that is not a
     name, which no registry is asked about."""
-    from ...docker import compose
-    from ... import e2e
     found = set(version_sets(unit.config.get("services") or {}))
     sets = [each for each in unit.tested if each]
     for number in range(len(sets)):
