@@ -275,6 +275,7 @@ class ConfigRead(Disk):
         self.config(git_entry("second"), git_entry("acme-hub"), git_entry("fixture"))
         self.assertEqual(registry.precedence(), ["fixture", "local", "second", "acme-hub"])
         rows = registry.inputs()
+        self.assertEqual(list(rows), registry.precedence())
         self.assertEqual([(ns, rows[ns]["listed"], rows[ns]["host"]) for ns in ("fixture", "second", "acme-hub")],
                          [("fixture", True, "listed"), ("second", True, "listed"), ("acme-hub", False, "no")])
         self.lockfile(**{ns: lock_entry() for ns in ("fixture", "second", "acme-hub")})

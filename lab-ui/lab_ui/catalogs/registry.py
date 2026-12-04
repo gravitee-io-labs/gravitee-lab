@@ -566,12 +566,16 @@ def is_git(ns: str) -> bool:
     return one is not None and one["kind"] == "git"
 
 
+def _ordered(ids):
+    """The namespaces of catalogs.json (`ids`, in the order of the file) in the order they claim names."""
+    first = paths.default_ns()
+    return ([first] if first in ids else []) + [LOCAL] + [ns for ns in ids if ns != first]
+
+
 def precedence() -> list:
     """The namespaces in the order they claim names: the default catalog if the person has it, `local` (the
     personal area, always), then the other catalogs in the order they were added."""
-    ids = [one["id"] for one in entries()]
-    first = paths.default_ns()
-    return ([first] if first in ids else []) + [LOCAL] + [ns for ns in ids if ns != first]
+    return _ordered([one["id"] for one in entries()])
 
 
 # ---------------------------------------------------------------- catalogs.lock
@@ -1245,12 +1249,9 @@ def _row(ns, one, held, tracked, listed_ids):
 
 def _catalogs():
     """[(namespace, entry or None, lock entry)] in the order of precedence, from one read of each file."""
-    config = _load_config()[0] or {"catalogs": []}
-    by_id = {one["id"]: one for one in config["catalogs"]}
+    by_id = {one["id"]: one for one in entries()}
     held = _load_lock()[0]["catalogs"]
-    first = paths.default_ns()
-    ids = ([first] if first in by_id else []) + [LOCAL] + [ns for ns in by_id if ns != first]
-    return [(ns, by_id.get(ns), held.get(ns) or _blank()) for ns in ids]
+    return [(ns, by_id.get(ns), held.get(ns) or _blank()) for ns in _ordered(by_id)]
 
 
 def inputs() -> dict:
