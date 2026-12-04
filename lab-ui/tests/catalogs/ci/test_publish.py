@@ -645,6 +645,12 @@ class Publishing(Fixture):
                                if unit.name == "bank" else unit for unit in self.units(names_)], [])
         return load
 
+    def test_pb05_publish_refuses_an_images_prefix_that_is_not_ghcr_owner_repository(self):
+        self.commit({"catalog.yml": catalog_yml(images="registry.example.test/acme/lab-hub")})
+        self.assertEqual(self.publish([f"{PREFIX}/bakery-web"]), 1)
+        self.assertIn("PB05", self.out.getvalue())
+        self.assertEqual(self.registry.builds(), [])
+
     def test_a_branch_pushes_sha_and_latest_for_the_platforms_of_the_repository(self):
         sha = self.head()
         code = self.publish([f"{PREFIX}/bakery-web"])

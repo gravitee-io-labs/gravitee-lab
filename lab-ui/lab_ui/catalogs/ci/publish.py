@@ -118,6 +118,12 @@ def check_repository(text: str) -> str:
     return text
 
 
+def repository_of(prefix: str) -> Optional[str]:
+    """OWNER/REPO of an `images` prefix `ghcr.io/OWNER/REPO`, or None for another shape."""
+    rest = prefix[len(HOST) + 1:] if prefix.startswith(HOST + "/") else ""
+    return rest if REPOSITORY.fullmatch(rest) else None
+
+
 def git(root: str, *args: str, timeout: float = 120) -> gitx.Result:
     """git in the work tree, through `gitx` (no hook, no file system monitor, no variable of the shell)."""
     return gitx.run(list(args), cwd=os.path.realpath(root), env=trees.QUIET, timeout=timeout)
@@ -593,9 +599,9 @@ def main(argv, out, err, **seams) -> int:
     prefix = meta.get("images", "")
     if not prefix and wanted:
         raise Usage("catalog.yml names no registry in images, so there is nothing to publish to")
-    owner = prefix[len(HOST) + 1:] if prefix.startswith(HOST + "/") else ""
+    owner = repository_of(prefix) or ""
     problems: List[Problem] = []
-    if prefix and (not prefix.startswith(HOST + "/") or not REPOSITORY.fullmatch(prefix[len(HOST) + 1:])):
+    if prefix and not owner:
         problems.append(problem("PB05", "catalog.yml", x=report.printable(prefix), y=f"{HOST}/<owner>/<repository>"))
     if ref.kind == "tag":
         if not releases.VERSION.fullmatch(ref.version):
