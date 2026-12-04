@@ -359,7 +359,7 @@ class ApiManagement:
         # time, users were found without an identity provider or not found after they were made
         self.organization = threading.RLock()
         self.bind()
-        self.gateway, self.deadline = None, None   # what watch() sets: the gateway, and the time every wait for it ends
+        self.gateway, self.deadline = None, None   # what watch() sets: the gateway, and the time the final wait for it ends
 
     def bind(self):
         """The addresses of the environment, and what the seed learns about it as it goes."""
@@ -378,7 +378,7 @@ class ApiManagement:
 
     def at(self, env):
         """The same platform seen from another environment: it shares the login, the gateway and the deadline, so that
-        the whole seed signs in once and waits for the gateway within one deadline."""
+        the whole seed signs in once and its final wait for the gateway ends at one deadline."""
         other = copy.copy(self)
         other.own, other.env = False, env
         other.bind()
@@ -402,7 +402,7 @@ class ApiManagement:
         wait_until(SECTION, "API Management", lambda: self.api.get(f"{self.v2}/apis", params={"perPage": 1}), final=REFUSED)
 
     def watch(self):
-        """Looks at the gateway of GATEWAY_INTERNAL_URL from now on, every wait for it ending at the same deadline. A
+        """Looks at the gateway of GATEWAY_INTERNAL_URL from now on, the final wait for it ending at the deadline set now. A
         playground that does not set it has no gateway to look at."""
         url = os.getenv("GATEWAY_INTERNAL_URL")
         if url:
@@ -901,8 +901,9 @@ class ApiManagement:
             pause(SYNC_PAUSE)   # nothing to look at
             return
         log(SECTION, f"Waiting for the gateway to drop {name}")
+        deadline = time.time() + int(setting("GATEWAY_READY_TIMEOUT", "300"))   # from the deletion: the seed may have run long before it
         while serves(self.gateway, path):
-            if time.time() >= self.deadline:
+            if time.time() >= deadline:
                 raise SeedError(f"API {name}: the gateway still serves it after its deletion")
             pause(LOOK_AGAIN)
 

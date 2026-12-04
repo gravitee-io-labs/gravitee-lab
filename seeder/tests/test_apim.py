@@ -1203,6 +1203,17 @@ class Replacement(Converged):
         self.assertNotIn("import", self.steps(before))
         self.assertTrue(30 <= self.clock.elapsed <= 30 + apim.LOOK_AGAIN, self.clock.elapsed)
 
+    def test_the_wait_for_the_gateway_to_drop_the_old_api_counts_from_its_deletion(self):
+        self.gateway([401, NO_API, 401])
+        def late(call):   # the seed reaches the replacement after GATEWAY_READY_TIMEOUT
+            self.clock.elapsed += 31
+            return self.apim.delete_api(call)
+        self.platform.add({("DELETE", re.compile(V2 + "/apis/[^/]+")): late})
+        before = len(self.platform.calls)
+        apim.seed()
+        self.assertEqual(self.steps(before), ["delete", "gateway", "gateway", "import"])
+        self.assertEqual(self.apim.apis["llm-id"]["state"], "STARTED")
+
     def test_the_next_run_imports_the_api_that_the_seed_could_not_replace(self):
         self.gateway(401)
         with self.assertRaises(common.SeedError):
