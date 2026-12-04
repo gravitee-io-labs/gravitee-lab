@@ -35,7 +35,7 @@ import re
 from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from .. import gitx, report, tree as trees, trust
-from ..report import ERROR, Problem
+from ..report import Problem
 from . import PLATFORMS, Unavailable, Usage, entry, json_line, parsed, parser, problem, write_outputs
 
 NAME = re.compile(r"[a-z0-9-]+")
@@ -295,11 +295,9 @@ def main(argv, out, err, **seams) -> int:
     else:
         changed = None
     plan = compute(tree, args.event, changed, base)
-    failed = [each for each in plan.problems if each.severity == ERROR]
     out.write("\n".join(lines_of(plan)) + "\n")
-    if plan.problems:
+    if plan.problems:   # (BD06 and SD04, both errors)
         out.write(report.render(plan.problems, "text"))
-    if failed:
         return 1
     if args.github_output:
         write_outputs(plan.outputs())

@@ -287,12 +287,8 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
     problems += refusals([each for each in loading.refused if not needs_settings(each)], "tried")
     units = {unit.key: unit for unit in loading.units}
     reads: List[str] = []
-
-    def sets(item: str) -> int:
-        key = item.replace(f"@{ns}/", "")
-        unit = units.get(key)
-        return len([one for one in (unit.tested if unit else ()) if one])
     items = []
+    counts = {}   # (the sets of versions of each item; one that needs settings has none, and is planned on the core's defaults)
     for key in selected:
         item = engine.lab_item(ns, key)
         if key in lacking:
@@ -305,6 +301,7 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
         unit = units.get(key)
         if unit is None:
             continue
+        counts[item] = len([one for one in unit.tested if one])
         surface = license_surface(unit, where, tree)
         for service in surface.own:
             problems.append(problem("E2E01", unit.file, item=item, service=report.printable(service)))
@@ -313,7 +310,7 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
         items.append(item)
     if problems:
         return Planned([], problems, reads, notes)
-    jobs = engine.jobs(items, sets)
+    jobs = engine.jobs(items, lambda item: counts.get(item, 0))
     if len(jobs) > engine.JOBS_LIMIT:
         raise Usage(f"The plan has {len(jobs)} jobs and a matrix of GitHub runs {engine.JOBS_LIMIT} at most: try the items a part at "
                     "a time")
@@ -356,7 +353,6 @@ def plan_main(argv, out, err, **seams) -> int:
     out.write("\n".join(lines_of(planned)) + "\n")
     if planned.problems:
         out.write(report.render(planned.problems, "text"))
-    if planned.problems:
         return 1
     if args.github_output:
         write_outputs({"matrix": json_line({"include": planned.jobs}), "count": str(len(planned.jobs))})
