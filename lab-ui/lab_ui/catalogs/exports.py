@@ -86,7 +86,7 @@ def _free_id(name, pid):
     """The id of the archive's catalog, one that no catalog of this Lab has (the judgement of the export is made here, as an Add):
     the playground's own name first, since its settings start with it (STREAMS_ for streams) and a catalog's own settings start
     with its id; else its title."""
-    taken = {one["id"] for one in registry.entries()} | {paths.LOCAL, paths.default_ns() or ""} | set(paths.RESERVED_NS)
+    taken = {one["id"] for one in registry.entries()} | {paths.default_ns() or ""} | paths.RESERVED_NS
     tries = [one for one in (_as_id(_slug(pid)), _as_id(name)) if one and NS.fullmatch(one)] or ["playground"]
     for one in tries:
         if one not in taken:
@@ -112,7 +112,7 @@ def _gather(pid):
     units = {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
     nodes = [node for node in resolve.closure(units, "playground", pid) if node[1] in (units.get(node[0]) or {})]
     carried = [node for node in nodes if paths.origin(node[1]) != default]
-    needs = sorted({paths.origin(uid) for _, uid in nodes if paths.origin(uid) == default})
+    needs = [default] if any(paths.origin(uid) == default for _, uid in nodes) else []
     slugs = {}
     for kind, uid in carried:
         other = slugs.setdefault((kind, _slug(uid)), uid)
@@ -159,12 +159,12 @@ def _registries(found, carried, units):
         components = components if components is not None else images.components(found)
         for component in components:
             version, key = wanted.get(component["version_key"]), component["registry_key"]
-            registry = (tested.get(key) or component["registry_default"]) if key else None
-            if version is None or not key or not registry or "$" in str(registry):
+            host = (tested.get(key) or component["registry_default"]) if key else None
+            if version is None or not key or not host or "$" in str(host):
                 continue
-            pulled.append(f"{registry}/{component['repository']}:{version}")
-    return [{"registry": registry, "images": sorted(set(found_images))}
-            for registry, found_images in sorted(images.private_images(pulled).items())]
+            pulled.append(f"{host}/{component['repository']}:{version}")
+    return [{"registry": host, "images": sorted(set(found_images))}
+            for host, found_images in sorted(images.private_images(pulled).items())]
 
 
 def copies_of(nodes):
@@ -293,8 +293,8 @@ def _write(root: Path, gathered):
     """The archive's folder: the template of a folder catalog without its example, then the carried items."""
     standard.create(root, {"id": gathered["ns"], "name": _short(gathered["name"]), "local": True})
     shutil.rmtree(root / TEMPLATE_EXAMPLE, ignore_errors=True)
-    manifest = root / "catalog.yml"
-    manifest.write_text(_catalog_yml(manifest.read_text(encoding="utf-8"), gathered), encoding="utf-8")
+    manifest_file = root / "catalog.yml"
+    manifest_file.write_text(_catalog_yml(manifest_file.read_text(encoding="utf-8"), gathered), encoding="utf-8")
     (root / "README.md").write_text(_readme(gathered), encoding="utf-8")
     if gathered["origins"]:
         (root / ORIGINS).write_text(json.dumps({"items": gathered["origins"]}, indent=2) + "\n", encoding="utf-8")
