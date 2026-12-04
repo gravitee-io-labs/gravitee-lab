@@ -282,7 +282,6 @@ export const store = {
     if (kind === "platform") return platform;
     if (kind === "group") return platform?.groups.find((g) => g.id === id);
     if (kind === "service") return store.service(id);
-    // A catalog by its namespace, whose download has a progress; "content" is what the lists wait for while one is on its way
     if (kind === "catalog") return store.state?.catalogs.find((c) => c.id === id);
     if (kind === "content") return store.state?.content;
     return ["addon", "setup", "playground"].includes(kind) ? store.item(kind, id) : undefined;
