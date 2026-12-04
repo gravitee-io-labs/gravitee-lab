@@ -199,8 +199,8 @@ def _variables(text):
 
 def _cost(text):
     """How many characters the seeder's patterns would read for the defaults of a text that nothing closes."""
-    cut = text.rfind("}") + 1
-    return len(OPENING.findall(text, cut)) * (len(text) - cut)
+    tail = _closed(text)[1]
+    return len(OPENING.findall(tail)) * len(tail)
 
 
 def _number(text):
@@ -386,25 +386,25 @@ def _present(path):
 
 def _referred(folder, base, name):
     """(file, why) a file of `base` names with `name`: the file, when it is a regular file of `folder` that no link leads
-    to, else why not ("outside", "link" or "missing")."""
+    to, else (None, "is outside the folder") or (None, "does not exist"), a link counting as no file."""
     if not isinstance(name, str) or not name or "\0" in name:
-        return None, "missing"
+        return None, "does not exist"
     root = Path(os.path.normpath(folder))
     try:
         parts = Path(os.path.normpath(os.path.join(base, name))).relative_to(root).parts
     except ValueError:
-        return None, "outside"
+        return None, "is outside the folder"
     if ".." in parts:
-        return None, "outside"
+        return None, "is outside the folder"
     here = root
     for part in parts:
         here = here / part
         try:
             if stat.S_ISLNK(os.lstat(here).st_mode):
-                return None, "link"
+                return None, "does not exist"
         except OSError:
-            return None, "missing"
-    return (here, None) if here.is_file() else (None, "missing")
+            return None, "does not exist"
+    return (here, None) if here.is_file() else (None, "does not exist")
 
 
 def _loaded(path, provided=None):
@@ -580,18 +580,14 @@ def _environment_findings(folder, variables, found=None):
         page = rendered(path, given)
         if page.get("file"):
             _, why = _referred(folder, path.parent, page["file"])
-            if why == "outside":
-                says(path, f"file {_brief(page['file'])} is outside the folder")
-            elif why:
-                says(path, f"file {_brief(page['file'])} does not exist")
+            if why:
+                says(path, f"file {_brief(page['file'])} {why}")
     theme = folder / "portal" / "theme.yaml"
     if _present(theme):
         for what, asset in (rendered(theme, given).get("assets") or {}).items():
             image, why = _referred(folder, theme.parent, asset)
-            if why == "outside":
-                says(theme, f"assets.{_brief(what)} {_brief(asset)} is outside the folder")
-            elif why:
-                says(theme, f"assets.{_brief(what)} {_brief(asset)} does not exist")
+            if why:
+                says(theme, f"assets.{_brief(what)} {_brief(asset)} {why}")
             elif image.stat().st_size > SMALL:
                 says(theme, f"assets.{_brief(what)} {_brief(asset)} weighs more than {SMALL // 1024} KB")
     for path in specs("portal", "listings"):
