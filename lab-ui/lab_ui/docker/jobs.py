@@ -97,7 +97,7 @@ def _pull_before(cmd):
 
 def _json(cmd):
     """A pull as Compose writes it in JSON."""
-    return cmd[:2] + ["--progress", "json"] + cmd[4:]
+    return [*compose.COMPOSE[:-1], "json", *cmd[len(compose.COMPOSE):]]
 
 
 def _event(line):
@@ -519,16 +519,16 @@ class Job:
             return
         with self._lock:
             line = self.pulls.event(event)
-            if event.get("text") == "Error" and (event.get("id") or "").startswith("Image "):
-                refused.append(event["id"][6:])
-            built = event.get("text") == "Skipped" and "can be built" in str(event.get("details"))
-            if built and (event.get("id") or "").startswith("Image "):
-                buildable.add(event["id"][6:])
+            ident = event.get("id") or ""
+            image = ident[6:] if ident.startswith("Image ") else None   # the event of an image, not of one of its layers
+            if image is not None and event.get("text") == "Error":
+                refused.append(image)
+            if image is not None and event.get("text") == "Skipped" and "can be built" in str(event.get("details")):
+                buildable.add(image)
             if line:
                 self.lines.append(line)
                 self._printed(line)
-            name = (event.get("id") or "")[6:] if (event.get("id") or "").startswith("Image ") else \
-                (event.get("parent_id") or "")[6:]
+            name = image if image is not None else (event.get("parent_id") or "")[6:]
             fraction = self.pulls.fraction(name)
             if fraction is not None and event.get("text") != "Pulled":
                 self.unit(("Image", compose.reference(name)), fraction * DOWNLOAD_SHARE)
@@ -625,7 +625,7 @@ class Jobs:
             if job.key == f"{kind}:{uid}":
                 if not job.done or job.ok:
                     return None
-                login = None if job._canceled else job.login()
+                login = None if job.canceled else job.login()
                 return {"id": job.id, "verb": job.verb, "error": job.error(), "login": login}
             if job.done and job.ok is False and job.verb == "stop" and (job.key or "").split(":")[0] in paths.KINDS \
                     and [kind, uid] in job.changes["stop"]:
