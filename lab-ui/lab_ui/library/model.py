@@ -398,7 +398,10 @@ def _license_block(c, unit):
     a part (its note then says which part: "License needed for step 4")."""
     wanted = license_features(unit.get("requires") or {})
     found = license_note(c["license"], c["features"], wanted) if wanted else None
-    return found["note"] if found and not found["note"].startswith("License needed for") else None
+    if not found or found["note"].startswith("License needed for"):
+        return None
+    # An expired license, like none, lacks every feature: it blocks only what all of the unit needs
+    return None if found["note"] == "License expired" and _parts(wanted, list(wanted)) else found["note"]
 
 
 def _outside(c, unit, is_up):

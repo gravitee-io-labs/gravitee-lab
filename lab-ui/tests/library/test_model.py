@@ -1764,8 +1764,10 @@ class Trouble(Built):
                 self.assertEqual((action["enabled"], action["reason"]), (reason is None, reason))
         # What needs a license for a part only starts, its note says which part
         welcome["requires"] = {"license": {"feature-1": "Step 4", "feature-2": "Step 2"}}
-        action = self.item("playground", "welcome", features=set(), license_status=self.license("none"))["action"]
-        self.assertEqual((action["enabled"], action["reason"]), (True, None))
+        for status in (self.license("none"), self.license("expired", date="1 Jan 2020")):
+            with self.subTest(part_only=status["status"]):
+                action = self.item("playground", "welcome", features=set(), license_status=status)["action"]
+                self.assertEqual((action["enabled"], action["reason"]), (True, None))
         # What needs none starts
         self.assertTrue(self.item("addon", "kiosk", license_status=self.license("none"))["action"]["enabled"])
 
