@@ -538,7 +538,6 @@ screens.file.addEventListener("drop", (e) => {
 
 // --- Update and Go back ---
 
-// A listed catalog whose plan has nothing to decide is updated at once: no history change, no growth, nothing Blocked, held or broken
 // What applies a plan: its ticket, and, for an update, the confirmation of a history that changed. Going back sends no confirmation: the server
 // takes an undo as confirmed, and the dialog asks nothing more of it than of an update with nothing to decide (a neutral button, Enter).
 const applying = (route, p) => (route === "update" && p.rewritten ? { ticket: p.ticket, confirm_history: true } : { ticket: p.ticket });
