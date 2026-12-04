@@ -719,6 +719,7 @@ def _lint(folder):
         return Report(out, 0, 0)
     found, odd = _walk(folder / "seed")
     unread, read = set(), 0
+    skills = folder / "seed" / "aim" / "skills"
     for path, why in odd:
         out.append(Problem("read", str(path), 0, why))
         unread.add(path)
@@ -729,7 +730,6 @@ def _lint(folder):
             unread.add(path)
             continue
         read += 1
-        skills = folder / "seed" / "aim" / "skills"
         if skills in path.parents:   # zipped as it is (aim_catalog.skill_files): only the front matter of its SKILL.md is loaded
             if path.name == "SKILL.md" and path.parent.parent == skills and common.merged_pairs(_front_matter(text)) > common.COPIED:
                 out.append(Problem("read", str(path), 0, common.MERGES))
