@@ -795,7 +795,7 @@ def explained(error, known=(), defined=(), file="", fine_here=False):
 
 def named_by(text, folder, name="compose.yml"):
     """The project files a refusal may name (cause) of the compose `text`, the file `name` in `folder` of the project: the file
-    itself, its folder's .env, which Compose reads with it, and the files its includes reach. None outside the project ([])."""
+    itself, its folder's .env, which Compose reads with it, and the files its includes reach. An empty list outside the project."""
     path = _project_path(folder, name)
     if path is None:
         return []
