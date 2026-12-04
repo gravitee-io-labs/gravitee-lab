@@ -177,15 +177,24 @@ class License(Case):
         self.assertEqual(license.named(["apim-policy-data-cache", "apim-en-entrypoint-webhook"]), ["Enterprise"])
         self.assertEqual(license.named(["apim-reporter-tcp", "unknown-feature", "am-policy-authzen"]),
                          ["Enterprise features", "Observability", "unknown-feature"])
-        # As the License dialog writes them: acronyms and products' ids in capitals
-        self.assertEqual([license._title(pack, {"mfa", "oem", "apim"}) for pack in
-                          ("enterprise-mfa-factor", "oem", "apim-gateway-packs")],
-                         ["Enterprise MFA factor", "OEM", "APIM gateway packs"])
         # Docker gone: the ids again
         with mock.patch.object(envfiles, "read", return_value={}), \
                 mock.patch.object(license, "_model", side_effect=license.Unknown("Docker is not reachable")):
             license.info(PROJECT)
         self.assertEqual(license.named(["apim-reporter-tcp"]), ["apim-reporter-tcp"])
+
+    def test_the_page_reads_each_pack_and_the_tier_by_the_name_the_server_gives(self):
+        # Acronyms and products' ids in capitals, for every pack of the model, the license's or not, and for its tier
+        raw = license.MAGIC + feature(2, "tier", b"universe") + feature(2, "packs", b"oem")
+        model = {"packs": {"enterprise-mfa-factor": ["mfa-sms"], "oem": ["white-label"], "apim-gateway-packs": ["tcp"]},
+                 "tiers": {"universe": ["apim-gateway-packs"]}}
+        with mock.patch.object(envfiles, "read", return_value={"GRAVITEE_LICENSE": base64.b64encode(raw).decode()}), \
+                mock.patch.object(license, "_model", return_value=model), \
+                mock.patch.dict(license._known, features=None, digest=None, packs=None):
+            found = license.info(PROJECT)
+            self.assertEqual(license.named(["mfa-sms"]), ["Enterprise MFA factor"])   # the same names as a row says them
+        self.assertEqual(found["names"], {"enterprise-mfa-factor": "Enterprise MFA factor", "oem": "OEM",
+                                          "apim-gateway-packs": "APIM gateway packs", "universe": "Universe"})
 
     def test_without_a_product_image_the_license_still_says_what_it_says_itself(self):
         # Expired in 2020: no image to read the model from changes nothing to that
@@ -204,6 +213,7 @@ class License(Case):
                          {"present": True, "readable": True, "expired": True, "company": "ACME", "tier": "universe"})
         self.assertEqual({key: found[key] for key in license.MODEL_FACTS}, dict.fromkeys(license.MODEL_FACTS))
         self.assertEqual((found["model_error"], found["pull"]), ("No product image carries a license model", None))
+        self.assertEqual(found["names"], {"universe": "Universe"})   # no pack known, its tier still named
 
     def status(self, value, valid=True, expires=None):
         """What status() says of a license in .env: decoded as given, its signature as `valid` says."""

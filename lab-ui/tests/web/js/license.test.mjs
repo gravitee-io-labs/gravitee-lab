@@ -18,7 +18,9 @@ const MODEL = { tiers: { universe: ["enterprise-policy"] }, packs: {
 const LICENSE = { present: true, readable: true, valid: true, expired: false, expires: "2027-12-31T00:00:00+00:00", days_left: 399,
   tier: "universe", tier_known: true, tier_packs: ["enterprise-policy"], extra_packs: ["agent-management"],
   packs: ["agent-management", "enterprise-policy"], extra_features: ["white-label", "audit"],
-  features: ["a2a-proxy", "audit", "llm-proxy", "mcp-proxy", "white-label", "xslt"], model: MODEL, model_error: null, pull: null };
+  features: ["a2a-proxy", "audit", "llm-proxy", "mcp-proxy", "white-label", "xslt"], model: MODEL, model_error: null, pull: null,
+  names: { "agent-management": "Agent management", "agent-mesh": "Agent mesh", "enterprise-policy": "Enterprise policy",
+    enterprise: "Enterprise", oem: "OEM", universe: "Universe" } };
 
 // The plugins API Management loads that need a feature of the license, by the name of their file
 const PLUGINS = { "gravitee-apim-endpoint-a2a-proxy": "a2a-proxy", "gravitee-apim-entrypoint-a2a-proxy": "a2a-proxy", "gravitee-apim-policy-xslt": "xslt" };

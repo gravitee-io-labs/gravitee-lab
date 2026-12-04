@@ -7,14 +7,14 @@ import { toast, emptyHtml, actionButton, paintActions, paintBusy, dockerDown, ap
 import { runJob, busy } from "../activity/jobs.js";
 import { openFile } from "./editor.js";
 
-const ACRONYMS = ["mfa", "oem"];   // words of a tier or pack id that are written in capitals
 // Each status of the license as the dialog's head says it, with its tone: an issue only for what keeps Enterprise
 // features off although a license is set; no license is the Community edition
 const STATUS = { none: ["No license", ""], unreadable: ["Unreadable", "err"], invalid: ["Invalid signature", "err"],
   expired: ["Expired", "err"], expiring: ["Expiring", "warn"], valid: ["Valid", "ok"] };
 // What /api/license answered, and the request on its way: who the license is for, its tier, and what it counts with
 // the license model (packs, features, model), null without one, `model_error` saying why and `pull` naming the image
-// to pull when that is what it takes. `read`: the license it was read for, as the state says it.
+// to pull when that is what it takes; `names`, how a person reads each pack and the tier. `read`: the license it was
+// read for, as the state says it.
 let info = null, pending = null, read = "";
 let filter = "all", showOwner = false;
 let plugins = {};                  // product id -> {plugin: the license feature it needs}, among the installed ones
@@ -34,11 +34,8 @@ const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // What a reading of the license is for: another license saved is read again
 const version = (lic) => (lic ? `${lic.status} ${lic.expires}` : "");
 
-// "enterprise-mfa" reads "Enterprise MFA"; a product's id is written in capitals too
-function title(id) {
-  const capitals = [...ACRONYMS, ...(store.state?.products || []).map((p) => p.id)];
-  return id.split("-").map((w, i) => capitals.includes(w) ? w.toUpperCase() : i ? w : w[0].toUpperCase() + w.slice(1)).join(" ");
-}
+// A pack or the tier as a person reads it, named by the server ("enterprise-mfa" reads "Enterprise MFA")
+const title = (id) => info?.names?.[id] || id;
 
 function load() {
   if (pending) return pending;
@@ -223,10 +220,10 @@ function renderPacks() {
   if (!info?.model) { setHTML(list, ""); return; }
   const q = $("#license-search").value.trim().toLowerCase();
   const used = pluginsByFeature();
-  const packs = Object.entries(info.model.packs).map(([id, features]) => ({ id, features: [...new Set(features)] }));
+  const packs = Object.entries(info.model.packs).map(([id, features]) => ({ id, name: title(id), features: [...new Set(features)] }));
   const inPacks = new Set(packs.flatMap((p) => p.features));
   const extra = info.extra_features.filter((f) => !inPacks.has(f));
-  if (extra.length) packs.push({ id: "additional-features", features: extra, extra: true });
+  if (extra.length) packs.push({ id: "additional-features", name: "Additional features", features: extra, extra: true });
 
   const included = (p) => p.extra || info.packs.includes(p.id);
   const source = (p) => p.extra || info.extra_packs.includes(p.id) && !info.tier_packs.includes(p.id) ? "Added" : "Tier";
@@ -236,13 +233,13 @@ function renderPacks() {
   const complete = (p) => p.got === p.features.length;
   // The packs of the license that give a feature, by name; a feature the license lists itself has none
   const owned = packs.filter((p) => !p.extra && included(p));
-  const via = (f) => owned.filter((p) => p.features.includes(f)).map((p) => title(p.id));
+  const via = (f) => owned.filter((p) => p.features.includes(f)).map((p) => p.name);
   const covered = (p) => !included(p) && complete(p);
   const coveredBy = (p) => [...new Set(p.features.flatMap(via))].sort();
 
   const shown = packs
     .filter((p) => filter === "all" || (filter === "included") === complete(p))
-    .map((p) => ({ ...p, hits: q ? (title(p.id).toLowerCase().includes(q) ? p.features : p.features.filter(featureMatch)) : p.features }))
+    .map((p) => ({ ...p, hits: q ? (p.name.toLowerCase().includes(q) ? p.features : p.features.filter(featureMatch)) : p.features }))
     .filter((p) => p.hits.length)
     .sort((a, b) => included(b) - included(a) || complete(b) - complete(a) || a.id.localeCompare(b.id));
 
@@ -269,7 +266,7 @@ function renderPacks() {
       <div class="pack-row" ${fold}>
         <span class="s-toggle">${q ? "" : icon("chevron")}</span>
         <span class="lic ${on ? "yes" : "no"}">${icon(on ? "check" : "close")}</span>
-        <span class="pack-name">${esc(p.extra ? "Additional features" : title(p.id))}</span>
+        <span class="pack-name">${esc(p.name)}</span>
         ${on ? `<span class="pill">${source(p)}</span>` : covered(p)
           ? `<span class="pill" data-tip="${esc(coveredBy(p).length ? `Not in the license: its features come with ${coveredBy(p).join(", ")}`
             : "Not in the license: the license lists its features itself")}">Covered</span>` : ""}
