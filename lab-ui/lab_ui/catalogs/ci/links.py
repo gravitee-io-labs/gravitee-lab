@@ -315,7 +315,8 @@ def findings(links: Sequence[Link], answers: Dict[str, Optional[Answer]]) -> Lis
 
 
 def counts(links: Sequence[Link], answers: Dict[str, Optional[Answer]]) -> Dict[str, int]:
-    """How many distinct addresses: asked, fine, not on the public network, left (time up), and broken."""
+    """How many distinct addresses: in all (`addresses`), not on the public network (`private`), not asked before the time was
+    up (`left`), and broken (`broken`)."""
     distinct = {link.url for link in links}
     got = {url: answers.get(url) for url in distinct}
     return {"addresses": len(distinct), "private": sum(1 for each in got.values() if each is not None and not each.asked),
