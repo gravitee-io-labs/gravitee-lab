@@ -299,6 +299,8 @@ def write(text, sets):
     body = text[start.end():end]
     if not re.match(r"(?:[ \t]*(?:#[^\n]*)?\n)*  [A-Za-z_]", body):
         raise ValueError("the keys of its x-gravitee are not indented by two spaces")
+    if not body.endswith("\n"):
+        body += "\n"
     found = TESTED.search(body)
     if found:
         block = found.group(0)
@@ -310,8 +312,6 @@ def write(text, sets):
     else:
         if re.search(r"^  tested:", body, re.M):
             raise ValueError("its tested is not a list of sets indented under its key")
-        if not body.endswith("\n"):
-            body += "\n"
         keys = list(KEY.finditer(body))
         after = next((key for key in keys if key.group(0) == "  requires:"), None)
         place = next((key.start() for key in keys if after and key.start() > after.start()), None)

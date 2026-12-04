@@ -245,6 +245,10 @@ class Write(unittest.TestCase):
         text = "x-gravitee:\n  kind: playground\n# the guide\n  name: Shop"
         self.assertEqual(compat.write(text, [{"APIM_VERSION": "4.13.1"}]),
                          'x-gravitee:\n  kind: playground\n# the guide\n  name: Shop\n  tested:\n    - APIM_VERSION: "4.13.1"\n')
+        # a tested block that ends the file with no end of line is replaced whole, its last line too
+        for last in ('    - APIM_VERSION: "4.12.20"\n      APIM_REGISTRY: graviteeio', '    - AM_VERSION: "4.10.1"'):
+            self.assertEqual(compat.write(f"x-gravitee:\n  kind: playground\n  tested:\n{last}", [{"APIM_VERSION": "4.13.1"}]),
+                             'x-gravitee:\n  kind: playground\n  tested:\n    - APIM_VERSION: "4.13.1"\n')
 
     def test_a_value_yaml_would_read_as_a_number_or_a_word_is_quoted(self):
         found = compat.write("x-gravitee:\n  kind: playground\n", [{"APIM_VERSION": "4.13.1", "APIM_TAG": "4.13", "SHOP_REGISTRY": "no"}])
