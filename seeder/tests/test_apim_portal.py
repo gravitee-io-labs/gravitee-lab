@@ -1312,13 +1312,14 @@ class Documents(Portals):
                 if more:
                     self.file("portal/listings/more.yaml", MORE)
                 self.seeded()
+                shown = {name: page["id"] for name, page in self.own(0).items()}
                 self.drop("listings/feeds.yaml")
                 if not more:
                     self.drop("api-docs/batch-status.yaml")
                     self.drop("api-details.md")
                 self.run_seed()
                 self.assertEqual([i["apiId"] for i in self.items("API")], ["api-1"] if more else [])
-                self.assertEqual((sorted(self.own(0)), self.own(1)), ((["AsyncAPI", "Overview"] if more else []), {}))
+                self.assertEqual(({name: page["id"] for name, page in self.own(0).items()}, self.own(1)), (shown if more else {}, {}))
                 self.assertEqual({x["hrid"] for x in common.created() if x["kind"] in ("portal-listing", "portal-api-page")},
                                  {"mallard-more"} if more else set())
                 self.assertEqual(self.run_seed(), [])
