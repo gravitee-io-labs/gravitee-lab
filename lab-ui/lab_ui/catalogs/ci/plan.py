@@ -91,6 +91,11 @@ def unit_of(path: str) -> Optional[Unit]:
     return None
 
 
+def controls(path: str) -> bool:
+    """A file the whole catalog is judged by: a change to it is a change to every unit (and, in e2e, E2E05)."""
+    return path in CONTROL_FILES or path.startswith(CONTROL_FOLDERS)
+
+
 def is_dockerfile(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
     return name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile")
@@ -220,9 +225,8 @@ def widest(event: str, base: str, changed: Optional[List[str]], reason: str = ""
         return reason or "first push"
     if changed is None:
         return reason or "git could not say what changed"
-    for path in changed:
-        if path in CONTROL_FILES or path.startswith(CONTROL_FOLDERS):
-            return "a change to a file every unit is judged by"
+    if any(controls(path) for path in changed):
+        return "a change to a file every unit is judged by"
     return ""
 
 

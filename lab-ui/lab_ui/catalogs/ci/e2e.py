@@ -56,8 +56,6 @@ MAIN = "refs/heads/main"
 SHA = re.compile(r"[0-9a-f]{40}")
 NUMBER = re.compile(r"[0-9]{1,7}")
 WORD = re.compile(r"(addon|playground|setup):(?:@([a-z][a-z0-9-]{0,22}[a-z0-9])/)?([a-z0-9-]{1,100})")
-# What a pull request may not touch if its items are to be tried (E2E05): they are read as code, and decide what every item is judged by
-GUARDED = (".github", ".catalog", "Makefile", "catalog.yml")
 SHOWN_PATHS = 5
 MAX_WORDS = 256
 TEXT_LIMIT = 1024 * 1024
@@ -125,19 +123,6 @@ def merge_base(change: str, sha: str, main_tip: Optional[str]) -> Optional[str]:
         if done.code == 0 and SHA.fullmatch(found):
             return found
     return None
-
-
-def guarded_paths(change: str, base: str, sha: str) -> Optional[List[str]]:
-    """The paths below `.github/`, `.catalog/`, the `Makefile` and `catalog.yml` that the change touches since `base`, or None when git
-    cannot say. `git diff --name-only <merge-base> <sha> -- .github .catalog Makefile catalog.yml`."""
-    try:
-        done = gitx.run(["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base, sha, "--", *GUARDED],
-                        cwd=os.path.realpath(change), env=trees.QUIET, timeout=120, limit=gitx.OUTPUT_LIMIT)
-    except (gitx.CatalogError, gitx.OutputLimit):
-        return None
-    if done.code != 0:
-        return None
-    return sorted({os.fsdecode(name) for name in done.out.split(b"\0") if name})
 
 
 def paths_text(found: Sequence[str]) -> str:
@@ -268,16 +253,14 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
         if base is None:
             raise Unavailable("the pull request cannot be compared with main (is main fetched in its checkout?), so the plan cannot tell "
                               "whether it touches .github/, .catalog/, the Makefile or catalog.yml")
-        touched = guarded_paths(change, base, sha)
-        if touched is None:
+        changed = planning.changed_files(change, base, sha)
+        if changed is None:
             raise Unavailable("git could not say what the pull request changes")
+        # (what decides how every item is judged is read as code: a maintainer merges it first, E2E05)
+        touched = sorted({path for path in changed if planning.controls(path)})
         if touched:
             return Planned([], [problem("E2E05", paths=paths_text(touched))], [], notes)
         where = change
-        if mode == "changed":
-            changed = planning.changed_files(change, base, sha)
-            if changed is None:
-                raise Unavailable("git could not say what the pull request changes")
     elif mode == "changed":
         raise Usage("--changed measures a pull request: give --change DIR --sha SHA, or name the items, or use --all")
     tree = trees.FolderTree(where)
