@@ -139,14 +139,15 @@ def candidates(unit, tags, follow=None):
     pres = [lines[key][1] for key in keys]
     if all(pres) and len({pre[0][:2] for pre in pres}) == 1:
         chosen.append(dict(zip(keys, pres)))
+    numeric = _numeric(unit, set(keys))
     have = {}
-    for found in _numeric(unit, set(keys)):
+    for found in numeric:
         versions = _versions(found, set(keys))
         if all(key in versions for key in keys):
             line = _line_of(versions, keys)
             if line not in have or _newer(versions, have[line], keys):
                 have[line] = versions
-    latest = _numeric(unit, set(keys))[-1] if _numeric(unit, set(keys)) else {}
+    latest = numeric[-1] if numeric else {}
     carried = {key: str(value) for key, value in latest.items()
                if key not in keys and key[:-len("_REGISTRY")] + "_VERSION" not in keys}
     extra = registries(unit, keys)
