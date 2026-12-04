@@ -30,7 +30,7 @@ function colors() {
 export class Shell {
   constructor(body, id, notice) {
     Object.assign(this, { body, id, notice, term: null, fit: null, source: null, offset: 0, ended: false, wanted: false, timer: null,
-      chain: Promise.resolve(), observer: null, themes: null });
+      chain: Promise.resolve(), observer: null, unthemed: null });
   }
 
   // The shell on screen, once its libraries are there; false when they are not
@@ -42,7 +42,7 @@ export class Shell {
       return false;
     }
     if (this.term) return true;   // another call made it while the libraries loaded
-    if (!this.body.isConnected) return false;
+    if (!this.wanted || !this.body.isConnected) return false;   // let go, or no longer on screen, while the libraries loaded
     const term = this.term = new Terminal({ fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', fontSize: 12.5,
       cursorBlink: true, scrollback: 5000, theme: colors(), allowProposedApi: false });
     this.fit = new FitAddon.FitAddon();
@@ -52,9 +52,12 @@ export class Shell {
     term.onResize(({ rows, cols }) => this.post({ size: [rows, cols] }));
     this.observer = new ResizeObserver(() => this.refit());
     this.observer.observe(this.body);
-    this.themes = new MutationObserver(() => { term.options.theme = colors(); });
-    this.themes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { term.options.theme = colors(); });
+    // The theme chosen in the page, else the system's; what follows them stops with the terminal, which it would keep from being freed
+    const recolor = () => { term.options.theme = colors(); };
+    const themes = new MutationObserver(recolor), scheme = matchMedia("(prefers-color-scheme: dark)");
+    themes.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    scheme.addEventListener("change", recolor);
+    this.unthemed = () => { themes.disconnect(); scheme.removeEventListener("change", recolor); };
     this.refit();
     return true;
   }
@@ -104,7 +107,7 @@ export class Shell {
     this.wanted = false;
     this.close();
     this.observer?.disconnect();
-    this.themes?.disconnect();
+    this.unthemed?.();
     this.term?.dispose();
     this.term = null;
   }
