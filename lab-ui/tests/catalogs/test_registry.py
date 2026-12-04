@@ -493,7 +493,9 @@ class LockRead(Disk):
     def test_a_record_that_is_not_one_is_left_out_and_said(self):
         self.lockfile(**{"acme-hub": lock_entry(), "Bad": lock_entry(), "other-hub": "x", "third-hub": None})
         self.assertEqual(list(registry.read_lock()["catalogs"]), ["acme-hub"])
-        self.assertIn("records installed catalogs", registry.config_problem())
+        self.assertEqual(registry.lock_of("acme-hub"), lock_entry())
+        self.assertIn("3 of the records", registry.config_problem())
+        self.assertNotIn("every catalog", registry.config_problem())
 
     def test_the_keys_of_a_newer_lab_are_kept(self):
         self.lockfile(**{"acme-hub": lock_entry(update=True, extra={"a": 1})})

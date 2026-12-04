@@ -80,6 +80,8 @@ LISTING_PROBLEM = ("The file that lists your catalogs could not be read ({why}),
 ENTRIES_PROBLEM = "{count} of the catalogs in the file that lists them could not be read ({why}) and {are} not shown."
 RECORD_PROBLEM = ("The file that records installed catalogs could not be read ({why}), so every catalog shows as not "
                   "downloaded. Check them again to download them.")
+RECORDS_PROBLEM = ("{count} of the records in the file that records installed catalogs could not be read and {are} left "
+                   "out: the catalogs they record show as not downloaded until they are checked again.")
 
 
 class CatalogError(Exception):
@@ -441,7 +443,8 @@ def _load_lock():
             lock["catalogs"][ns] = _lock_entry(raw, strict=False)
         else:
             dropped.append(ns)
-    problems = [(RECORD_PROBLEM.format(why="a record in it is not one"), "could not be read (a record in it is not one)")] \
+    problems = [(RECORDS_PROBLEM.format(count=len(dropped), are="is" if len(dropped) == 1 else "are"),
+                 f"has {len(dropped)} {'record that' if len(dropped) == 1 else 'records that'} could not be read")] \
         if dropped else []
     return lock, problems
 
