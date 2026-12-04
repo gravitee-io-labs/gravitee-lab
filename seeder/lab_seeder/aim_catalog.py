@@ -233,12 +233,11 @@ def own(kind, rows, what, name):
 
 # --- Credentials ----------------------------------------------------------------------------
 
-def find_credential(aim, name, with_record=False):
-    """The credential of the seed with this name, None when there is none: Gamma allows several, so one the seed did not
-    create is none of its business. With its record, `with_record`."""
+def find_credential(aim, name):
+    """The credential of the seed with this name and its record, (None, None) when there is none: Gamma allows several, so
+    one the seed did not create is none of its business."""
     rows = [c for c in aim.rows(PATHS["credential"], CATALOG) if c["name"] == name]
-    found = own("credential", rows, f"The credential '{name}'", name)
-    return found if with_record else found[0]
+    return own("credential", rows, f"The credential '{name}'", name)
 
 
 def seed_credentials(aim):
@@ -247,7 +246,7 @@ def seed_credentials(aim):
     for spec in specs("credentials", "name", "credentials"):
         name, secret = spec["name"], spec["credentials"]
         digest = digest_of({"credentials": secret, "service": spec.get("service")})
-        found, ours = find_credential(aim, name, with_record=True)
+        found, ours = find_credential(aim, name)
         if found and ours.get("digest") == digest:
             say("credential", "up to date", name)
             continue
@@ -268,7 +267,7 @@ def seed_credentials(aim):
 # --- Providers and the models they declare --------------------------------------------------
 
 def credential_id(aim, name):
-    found = find_credential(aim, name)
+    found, _ = find_credential(aim, name)
     if found is None:
         raise SeedError(f"The credential '{name}' is not there: a provider uses it, give it a file in aim/credentials")
     return found["id"]
