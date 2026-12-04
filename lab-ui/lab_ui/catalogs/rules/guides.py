@@ -55,9 +55,12 @@ _RAW = (
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:")
 _RUNS = re.compile(r"`+")
 _INLINE = re.compile(r"\]\(\s{0,4}(?:<([^<>\n]{0,2000})>|((?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.){0,500}\)){1,2000}))", re.S)
-# A definition may sit in a block quote or a list item, nested: `> - [x]: url` defines `[x]` as well
+# A definition may sit in a block quote or a list item, nested: `> - [x]: url` defines `[x]` as well. Its destination ends the
+# line or is followed by a title (`"`, `'` or `(`, which may close on a later line); otherwise the line is prose, as in
+# `- [Optional]: install the CLI first`. The lookahead and backreference read the destination whole, so it cannot shrink to a
+# prefix; a destination that reaches the cap is still read as a definition, the stricter reading.
 _REFERENCE = re.compile(r"^ {0,3}(?:(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))[ \t]{0,4}){0,8}\[[^\]\n]{1,200}\]:[ \t]{0,8}"
-                        r"(?:<([^<>\n]{0,2000})>|(\S{1,2000}))", re.M)
+                        r"(?:<([^<>\n]{0,2000})>|(?=(\S{1,2000}))\2)(?![ \t]+[^ \t\r\n\"'(])", re.M)
 _AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]{0,2000})>")
 _ATTRIBUTE = re.compile(r"(?<![A-Za-z0-9_:-])(href|src|xlink:href)\s*=\s*(?:\"([^\"<>]{0,2000})\"|'([^'<>]{0,2000})'|"
                         r"([^\s\"'<>=`]{1,2000}))", re.I)

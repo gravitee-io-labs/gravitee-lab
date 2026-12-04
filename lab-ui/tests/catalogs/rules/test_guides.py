@@ -53,6 +53,12 @@ class Links(unittest.TestCase):
             with self.subTest(text=text):
                 one(self, "GD01", line, message.format(line, target), text)
 
+    def test_gd01_prose_that_looks_like_a_definition_is_no_link(self):
+        for text in ("- [Optional]: install the CLI first\n", "1. [Step one]: open the console\n", "> [Note]: see the console\n",
+                     "[Note]: see the console\n"):
+            with self.subTest(text=text):
+                self.assertEqual([], found(text))
+
     def test_gd01_what_resolves(self):
         text = "\n".join([
             "[a](other.md)", "[b](./other.md#section)", "[c](../README.md)", "[d](img/logo.png)", "[e](../addons/)", "[f](../addons)",
@@ -78,6 +84,7 @@ class Links(unittest.TestCase):
         one(self, "GD02", 3, message.format("vbscript"), "x\n\n[x]: vbscript:msgbox\n")
         one(self, "GD02", 3, message.format("javascript"), "x\n\n> [x]: javascript:alert(1)\n>\n> [click][x]\n")
         one(self, "GD02", 3, message.format("javascript"), "x\n\n- [x]: javascript:alert(1)\n\n[click][x]\n")
+        one(self, "GD02", 3, message.format("javascript"), "x\n\n- [x]: javascript:alert(1) \"a\ntitle\"\n\n[click][x]\n")
 
     def test_gd02_a_scheme_hidden_by_a_character_a_browser_drops_is_still_the_scheme(self):
         self.assertEqual("javascript", guides.scheme_of("java\tscript:alert(1)"))
