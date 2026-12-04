@@ -66,9 +66,9 @@ function clipped(pop) {
 /* Places `pop` (a list of position: fixed) at its control, `trigger`, and keeps it there while it is open: on a resize of the window,
    a scroll of the page or of what holds the control, and a change of what it holds (a list that loads, a search that narrows it).
    It is put in the dialog its control is in, if any (a modal dialog makes the rest of the page inert), else in the body. `away()`
-   runs, once it has let go, when the control is no longer in the window (drawn again, or scrolled out of it), the first placing too. `scroller` is what scrolls in it when it
-   is cut (the picker's list; the menu itself): its natural height is read from it, so that a placing never moves what was
-   scrolled to. Answers {update(), stop()}. */
+   runs, once it has let go, when the control is no longer in the window (drawn again, or scrolled out of it), as early as the
+   first placing. `scroller` is what scrolls in it when it is cut (the picker's list; the menu itself): its natural height is read
+   from it, so that a placing never moves what was scrolled to. Answers {update(), stop()}. */
 function attach(pop, trigger, { align = "start", minWidth = 0, scroller = pop, away }) {
   const host = trigger.closest("dialog[open]") || document.body;
   if (pop.parentElement !== host) host.append(pop);
