@@ -169,10 +169,10 @@ def require_modules(names):
         return
     if versions.variant("gamma-modules") == "early":
         raise SeedError(f"This platform serves versions 1 of the Gamma modules, which the seeder does not fill: {NEEDS}")
-    served, patience = [], time.time() + UNSERVED
+    platform, served, patience = Gamma(), [], time.time() + UNSERVED
 
     def look():
-        found = Gamma().modules()
+        found = platform.modules()
         if found is None and time.time() < patience:
             raise SeedError("GET /modules: HTTP 404")
         served.append(found or set())
