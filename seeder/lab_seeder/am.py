@@ -176,6 +176,8 @@ class AccessManagement:
             spec = {"key": spec} if isinstance(spec, str) else spec
             if not spec.get("key"):
                 raise SeedError("seed/am/domain.yaml: a scope needs a key")
+            if any(char.isspace() for char in str(spec["key"])):   # AM would keep it with `_` and not find it again
+                raise SeedError(f"seed/am/domain.yaml: the scope '{spec['key']}' holds a space, which a scope key cannot")
             key, current = spec["key"], held.get(spec["key"])
             said = {"name": spec.get("name", key), "description": spec.get("description", spec.get("name", key))}
             if not current:
