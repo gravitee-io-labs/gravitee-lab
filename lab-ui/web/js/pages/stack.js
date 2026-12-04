@@ -381,15 +381,10 @@ function edit(button) {
   else openFile(button.dataset.file);
 }
 
-function toggle(key) {
-  folds[key] = !folds[key];
-  remember("expanded", JSON.stringify(folds));
-  store.notify();
-}
-
-function foldBand(key) {
-  shut[key] = !shut[key];
-  remember("shut", JSON.stringify(shut));
+// A group or a band opens or folds: the browser keeps it under the map's name
+function flip(map, name, key) {
+  map[key] = !map[key];
+  remember(name, JSON.stringify(map));
   store.notify();
 }
 
@@ -412,7 +407,7 @@ function init(section) {
     // A band folds the same way: from its toggle, or a click on its line but its controls
     const band = on(".core-sep.opens");
     if (band && (!on("button") || on("[data-fold]"))) {
-      foldBand(band.dataset.key);
+      flip(shut, "shut", band.dataset.key);
       if (on("[data-fold]")) $(`.core-sep[data-key="${CSS.escape(band.dataset.key)}"] [data-fold]`, section)?.focus();
       return;
     }
@@ -420,7 +415,7 @@ function init(section) {
     const row = on(".group-row.opens");
     if (row && (!on("button") || on("[data-toggle]"))) {
       const key = row.parentElement.dataset.key;
-      toggle(key);
+      flip(folds, "expanded", key);
       if (on("[data-toggle]")) $(`.group[data-key="${CSS.escape(key)}"] [data-toggle]`, section)?.focus();
     }
   });
