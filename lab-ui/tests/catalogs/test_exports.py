@@ -685,13 +685,15 @@ class FromCatalogs(Case):
         self.assertIn("      partner:\n", (folder / "catalog.yml").read_text(encoding="utf-8"))
         self.assertEqual(preview.get("blocked") or [], [])
 
-    def test_the_name_of_the_catalog_reused_is_required_as_it_is_whatever_it_holds(self):
+    def test_the_catalog_reused_is_required_by_its_name_whatever_it_holds_and_at_0_1_0_without_a_version(self):
         name, lock_of = 'Partner "core" C:\\labs', registry.lock_of
-        self.patch(exports.registry, "lock_of", lambda ns: {**lock_of(ns), "name": name} if ns == "partner" else lock_of(ns))
+        self.patch(exports.registry, "lock_of",
+                   lambda ns: {**lock_of(ns), "name": name, "version": "main"} if ns == "partner" else lock_of(ns))
         preview = exports.receive(exports.archive("local/sandbox", private=shown(exports.plan("local/sandbox")))["data"])
         self.assertEqual(preview["reused"][0]["catalog"], name)
         folder = paths.ROOT / exports.IMPORTS_DIR / "sandbox"
-        self.assertEqual(manifest.read_catalog(str(folder / "catalog.yml"))["requires"]["catalogs"]["partner"]["name"], name)
+        required = manifest.read_catalog(str(folder / "catalog.yml"))["requires"]["catalogs"]["partner"]
+        self.assertEqual((required["name"], required["min"]), (name, "0.1.0"))
 
     def test_a_lab_without_the_catalog_keeps_the_copy(self):
         data = exports.archive("local/sandbox", private=shown(exports.plan("local/sandbox")))["data"]

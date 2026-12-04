@@ -243,8 +243,7 @@ def _catalog_yml(text, gathered):
         row, url = rows.get(ns) or {}, _address(ns)
         if url is None:   # a catalog with no Git address cannot be named as needed: another Lab will say what it lacks
             continue
-        version = row.get("version") if re.fullmatch(r"\d+\.\d+\.\d+", str(row.get("version") or "")) else "0.1.0"
-        needed.append((ns, row.get("name") or ns, url, version))
+        needed.append((ns, row.get("name") or ns, url, _least(row.get("version"))))
     if needed:
         text = _requires(text, needed)
     if gathered["shared"]:
@@ -262,11 +261,15 @@ def _catalog_yml(text, gathered):
 def _address(ns):
     """The Git address another Lab adds catalog `ns` from: the one the engine lists (catalogs.default.json), else the one this Lab
     has it from; None when neither is one."""
-    listed = next((one.get("url") for one in defaults.read() if one.get("id") == ns), None)
-    for url in (listed, (registry.entry(ns) or {}).get("url")):
+    for url in ((defaults._tracked(ns) or {}).get("url"), (registry.entry(ns) or {}).get("url")):
         if manifest._address_ok(url):
             return url
     return None
+
+
+def _least(version):
+    """The X.Y.Z version a catalog is required at: its own when it is one, else 0.1.0."""
+    return version if re.fullmatch(r"\d+\.\d+\.\d+", str(version or "")) else "0.1.0"
 
 
 def _readme(gathered):
@@ -569,8 +572,7 @@ def _reuse(folder: Path, top):
         if url is None or item not in registry.units_of(ns).get(kind, ()) or not (folder / rel).exists():
             continue
         held = registry.lock_of(ns)
-        least = held.get("version") if re.fullmatch(r"\d+\.\d+\.\d+", str(held.get("version") or "")) else "0.1.0"
-        needed[ns] = (ns, str(held.get("name") or ns), url, least)
+        needed[ns] = (ns, str(held.get("name") or ns), url, _least(held.get("version")))
         table.append((f"{paths.CATALOGS_DIR}/{top}/{rel}", f"{paths.CATALOGS_DIR}/{ns}/{rel}"))
         gone.append(rel)
         reused.append({"name": str(one.get("name") or item), "catalog": str(held.get("name") or ns)})
