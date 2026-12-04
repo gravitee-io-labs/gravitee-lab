@@ -86,7 +86,8 @@ PARTIAL = ("Some files were created by Docker and could not be deleted. Remove t
 
 
 def refuse_linked(entry, held):
-    """`linked` for a catalog that a working copy stands in for: a git one marked `shadowed`, or the folder that shadows it."""
+    """`linked` for a catalog that a working copy stands in for: a git one marked `shadowed`, or the folder that
+    shadows it."""
     if held.get("shadowed") or (entry["kind"] == "folder" and entry.get("shadows")):
         raise CatalogError("linked", LINKED, 409)
 

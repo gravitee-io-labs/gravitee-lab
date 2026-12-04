@@ -93,7 +93,9 @@ def levels() -> dict:
     """The levels this Lab reads, {contract, contract_min}, from its lock, which says those of the core file (tests/test_contract.py):
     known without Docker, where the core file is read through Compose. 1 and 1 without a lock."""
     found = lock()
-    return {"contract": found.contract, "contract_min": found.contract_min} if found else {"contract": 1, "contract_min": 1}
+    if found is None:
+        return {"contract": 1, "contract_min": 1}
+    return {"contract": found.contract, "contract_min": found.contract_min}
 
 
 def fingerprint() -> str:
