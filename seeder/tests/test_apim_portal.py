@@ -643,6 +643,15 @@ class Listings(Portals):
         self.assertEqual(self.run_seed(), [])
         self.assertIn("Portal listing exists: mallard: mallard-feeds", self.output().split("✓ Portal listing updated")[1])
 
+    def test_a_listing_whose_hrid_changed_takes_its_items_from_the_old_one(self):
+        self.seeded()
+        self.file("portal/listings/feeds.yaml", LISTING.replace("hrid: mallard-feeds", "hrid: mallard-streams"))
+        self.run_seed()
+        renamed = [item_id(feed, listing="mallard-streams") for feed in ("mallard-batch-status", "mallard-telemetry")]
+        self.assertEqual(sorted(i["id"] for i in self.items("API")), sorted(renamed))
+        self.assertEqual({x["hrid"] for x in common.created() if x["kind"] in ("portal-listing", "portal-api-page")}, {"mallard-streams"})
+        self.assertEqual(self.run_seed(), [])
+
     def test_the_default_order_of_an_api_is_its_position_among_the_items_of_its_location(self):
         both = "hrid: mallard-feeds\napis:\n  - {apiHrid: mallard-batch-status, location: Guides}\n  - {apiHrid: mallard-telemetry, location: %s}\n"
         self.file("portal/listings/feeds.yaml", both % "Guides")
@@ -1276,6 +1285,26 @@ class Documents(Portals):
         self.assertEqual(self.own(0)["AsyncAPI"]["id"], page)
         self.assertEqual({x["name"]: x["legacy"] for x in common.created() if x["kind"] == "portal-api-page"},
                          {"mallard: mallard-feeds": [{"api": "api-1", "page": page}], "mallard: mallard-more": []})
+
+    def test_a_listing_whose_file_is_gone_takes_its_items_and_the_pages_of_its_apis_and_leaves_those_another_listing_shows(self):
+        for more in (False, True):
+            with self.subTest(more=more):
+                self.setUp()
+                self.document()
+                self.file("portal/api-details.md", DETAILS)
+                if more:
+                    self.file("portal/listings/more.yaml", MORE)
+                self.seeded()
+                self.drop("listings/feeds.yaml")
+                if not more:
+                    self.drop("api-docs/batch-status.yaml")
+                    self.drop("api-details.md")
+                self.run_seed()
+                self.assertEqual([i["apiId"] for i in self.items("API")], ["api-1"] if more else [])
+                self.assertEqual((sorted(self.own(0)), self.own(1)), ((["AsyncAPI", "Overview"] if more else []), {}))
+                self.assertEqual({x["hrid"] for x in common.created() if x["kind"] in ("portal-listing", "portal-api-page")},
+                                 {"mallard-more"} if more else set())
+                self.assertEqual(self.run_seed(), [])
 
     def test_a_removal_deletes_the_pages_of_the_apis_by_id_and_the_pages_of_the_menu_cost_no_call(self):
         self.document()

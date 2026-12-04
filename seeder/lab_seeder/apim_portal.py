@@ -560,12 +560,15 @@ class Portals:
     def forget(self, folder):
         """What the seed made in this environment from a file that is no more: deleted by its hrid and dropped from the record, so that
         a removed file leaves nothing behind and the Delete dialog counts only what exists."""
+        listed = {listing["hrid"] for listing in folder.listings}
         wanted = {"portal-theme": {folder.theme["hrid"]} if folder.theme else set(),
-                  "portal-page": {page["hrid"] for page in folder.pages}}
+                  "portal-page": {page["hrid"] for page in folder.pages}, "portal-listing": listed, "portal-api-page": listed}
         stale = [x for x in created() if x["product"] == SECTION and x.get("env") == folder.env and x["kind"] in wanted
                  and x.get("hrid") not in wanted[x["kind"]]]
+        kept = {e["page"] for x in created() if (x["product"], x["kind"]) == (SECTION, "portal-api-page") and x not in stale
+                for e in x.get("legacy", [])}   # a page of an API that another listing still shows stays its
         for x in stale:
-            self.delete(x)
+            self.delete({**x, "legacy": [e for e in x.get("legacy", []) if e["page"] not in kept]} if x["kind"] == "portal-api-page" else x)
             common.forget(x)
             log(SECTION, f"✓ Deleted {x['kind']} '{x['name']}': its file is gone")
 
