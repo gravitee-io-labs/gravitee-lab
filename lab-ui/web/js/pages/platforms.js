@@ -541,7 +541,7 @@ function init(el) {
     <div class="card plat-lonely">${loading("Loading")}</div>`;
   el.addEventListener("click", (e) => {
     const button = e.target.closest("button, a"), data = button?.dataset;
-    if (!button || button.disabled || button.ariaDisabled === "true" || button.tagName === "A") return;
+    if (!button || button.tagName === "A") return;
     if ("core" in data) return chooseCore(data.core, { anchor: button, connected: load });
     if ("coreEnv" in data) return pickEnvironment(button);
     const p = platforms?.find((x) => x.id === (data.p || data.accountMore || data.connection || data.recheck || data.account || data.show
