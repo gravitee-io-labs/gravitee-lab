@@ -245,6 +245,8 @@ def _uses(path, text):
     included (common._filler), so that a comment needs no value; in the whole text of any other file (JSON, a page, the
     api-docs/ and content/ of a portal, YAML that is none until its variables are replaced). The offset is where the variable
     is written in the string, else, when an escape wrote it, where the string starts."""
+    if "$" not in text and "\\" not in text:   # no variable, and no escape to write one: nothing to compose
+        return []
     if path.suffix in (".yaml", ".yml") and not any(a == "portal" and b in TEXTS for a, b in zip(path.parts, path.parts[1:])):
         try:
             root = yaml.compose(text, Loader=yaml.SafeLoader)
