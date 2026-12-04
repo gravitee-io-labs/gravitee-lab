@@ -679,8 +679,7 @@ class McpProxies:
             raise SeedError(f"MCP studio {name}: authorization is read for a studio built in steps (access); this one switches "
                             "its check with fga")
         subscriptions = read_subscriptions(spec, name)
-        analytics = read_analytics(spec, f"MCP studio {name}")
-        categories = spec.get("categories")
+        read_analytics(spec, f"MCP studio {name}")   # read before anything is made, written by checks()
         body = {"name": name, "description": spec.get("description"), "contextPath": path, **protocol_versions(spec),
                 "plans": [spec["plan"]],
                 "specification": {"tools": self.tools(spec["tools"]), "promptIds": [], "resourceIds": []}}
@@ -694,20 +693,8 @@ class McpProxies:
                 record(SECTION, "studio", "MCP studios", name, found["id"], digest=wanted)
             log(SECTION, f"✓ MCP studio created: {name}")
         api_id = found["id"]
-        enabled = bool(spec.get("fga"))
-        state = self.g.aim.get(f"/mcp-proxies/{api_id}").json()
-        toggled = state.get("fgaEnabled", False) != enabled
-        if toggled:
-            self.g.aim.put(f"/mcp-studios/{api_id}/fga", json={"enabled": enabled})
-        approval = spec.get("humanApproval")
-        hold = approval_enabled(approval)
-        approval_toggled = self.switch_approval(api_id, state, hold)
-        window = approval.get("holdWindowMs") if hold else None
-        settings_changed = self.plain_studio_settings(api_id, name, analytics, categories, window, enabled and bool(hold),
-                                                      spec.get("flows") or [])
-        self.deploy(api_id, toggled or approval_toggled or recomposed or settings_changed)
-        if toggled:
-            log(SECTION, f"  ✓ Authorization check {'on' if enabled else 'off'}")
+        changed = self.checks(api_id, name, spec, bool(spec.get("fga")))
+        self.deploy(api_id, changed or recomposed)
         self.subscribe(api_id, name, subscriptions)
         return api_id
 
@@ -721,31 +708,6 @@ class McpProxies:
         if unknown:
             raise SeedError(f"MCP studio {api['name']}: unknown APIM category keys: {', '.join(sorted(unknown))}")
         api["categories"] = list(dict.fromkeys(categories))
-        return True
-
-    def plain_studio_settings(self, api_id, studio, analytics, categories, window, both, flows):
-        """Read after the switches, which can rewrite the API, and save analytics, categories, the approval window, the custom
-        flows and, when `both` checks are on, the authorization flow before the approval flow, in one update; a custom flow the
-        seed wrote that the file renames or drops is removed in it, and the record of the custom flows follows, even when
-        nothing is written (`save_studio_api`)."""
-        mine = written_flows(api_id)
-        if not analytics and categories is None and window is None and not both and not flows and not mine:
-            return False
-        api = self.g.v2.get(f"/apis/{api_id}").json()
-        recording = with_analytics(api, analytics)
-        categorized = self.with_categories(api, categories)
-        approval = window is not None and approval_flow(api, window, studio)
-        custom = with_studio_flows(api, flows, mine)
-        ordered = both and authorize_before_approving(api)   # last, on the flows as they are written
-        self.save_studio_api(api_id, api, recording or categorized or approval or custom or ordered, mine, flows)
-        if not (recording or categorized or approval or custom or ordered):
-            return False
-        if recording:
-            log(SECTION, "  ✓ What the gateway records written")
-        if categorized:
-            log(SECTION, "  ✓ Categories written")
-        if approval or custom or ordered:
-            log(SECTION, "  ✓ Flows written")
         return True
 
     def save_studio_api(self, api_id, api, write, mine, flows):
@@ -902,7 +864,9 @@ class McpProxies:
             changed = True
         api_id = found["id"]
         changed = self.access(api_id, access) or changed
-        changed = self.checks(api_id, name, spec) or changed   # after the tools: writing them may rebuild the check's flow
+        authorization = spec.get("authorization")
+        check = None if authorization is None else bool(authorization.get("enabled", True))
+        changed = self.checks(api_id, name, spec, check) or changed   # after the tools: writing them may rebuild the check's flow
         self.deploy(api_id, changed)
         self.subscribe(api_id, name, subscriptions)
         self.wait_served(spec)
@@ -938,18 +902,19 @@ class McpProxies:
             changed = True
         return changed
 
-    def checks(self, api_id, studio, spec):
+    def checks(self, api_id, studio, spec, check):
         """The switches of the studio, then the flows they wrote, the file's `responseTemplates` (what a client reads when
-        the check refuses, GAPL_AUTHZ), its `analytics`, its `categories` and its custom `flows`, each written whole. A switch is
-        turned only when it is not as the file says: turning the authorization check on again erases what was written on its
-        flow. The flows, the templates, the analytics and the categories are written in one update of the API, as it was read,
-        so that nothing else of it is lost; a custom flow the seed wrote that the file renames or drops is removed in it, and
-        the record of the custom flows follows, even when nothing is written (`save_studio_api`)."""
+        the check refuses, GAPL_AUTHZ), its `analytics`, its `categories` and its custom `flows`, each written whole. `check`
+        is how the authorization check must be, None to leave it as it is. A switch is turned only when it is not as the file
+        says: turning the authorization check on again erases what was written on its flow. The switches can rewrite the
+        API, so it is read after them, and the flows, the templates, the analytics and the categories are written in one update
+        of it, as it was read, so that nothing else of it is lost; a custom flow the seed wrote that the file renames or drops
+        is removed in it, and the record of the custom flows follows, even when nothing is written (`save_studio_api`)."""
         authorization, approval, changed = spec.get("authorization"), spec.get("humanApproval"), False
         state = self.g.aim.get(f"/mcp-proxies/{api_id}").json()
-        check = authorization is not None and bool(authorization.get("enabled", True))
         hold = approval_enabled(approval)
-        if authorization is not None and state.get("fgaEnabled", False) != check:
+        window = approval.get("holdWindowMs") if hold else None
+        if check is not None and state.get("fgaEnabled", False) != check:
             self.g.aim.put(f"/mcp-studios/{api_id}/fga", json={"enabled": check})
             log(SECTION, f"  ✓ Authorization check {'on' if check else 'off'}")
             changed = True
@@ -959,25 +924,32 @@ class McpProxies:
         analytics = read_analytics(spec, f"MCP studio {spec.get('name')}")
         categories = spec.get("categories")
         flows, mine = spec.get("flows") or [], written_flows(api_id)
-        if not (check or hold or templates or analytics or categories is not None or flows or mine):
+        authorize = check and authorization is not None
+        if not (authorize or window is not None or (check and hold) or templates or analytics or categories is not None
+                or flows or mine):
             return changed
         api = self.g.v2.get(f"/apis/{api_id}").json()
-        written = [with_analytics(api, analytics), self.with_categories(api, categories)]
+        recording, categorized = with_analytics(api, analytics), self.with_categories(api, categories)
+        flowed = []
         if not contains(api.get("responseTemplates") or {}, templates):
             api["responseTemplates"] = with_templates(api.get("responseTemplates"), templates)
-            written.append(True)
-        if check:
-            written.append(authorization_flow(api, authorization, studio))
-        if hold and "holdWindowMs" in approval:
-            written.append(approval_flow(api, approval["holdWindowMs"], studio))
-        written.append(with_studio_flows(api, flows, mine))
+            flowed.append(True)
+        if authorize:
+            flowed.append(authorization_flow(api, authorization, studio))
+        if window is not None:
+            flowed.append(approval_flow(api, window, studio))
+        flowed.append(with_studio_flows(api, flows, mine))
         if check and hold:
-            written.append(authorize_before_approving(api))   # last, on the flows as they are written
-        self.save_studio_api(api_id, api, any(written), mine, flows)
-        if any(written):
+            flowed.append(authorize_before_approving(api))   # last, on the flows as they are written
+        written = recording or categorized or any(flowed)
+        self.save_studio_api(api_id, api, written, mine, flows)
+        if recording:
+            log(SECTION, "  ✓ What the gateway records written")
+        if categorized:
+            log(SECTION, "  ✓ Categories written")
+        if any(flowed):
             log(SECTION, "  ✓ Flows written")
-            changed = True
-        return changed
+        return changed or written
 
     def switch_approval(self, api_id, state, enabled):
         if enabled is None or self.approval_of(api_id, state) == enabled:
