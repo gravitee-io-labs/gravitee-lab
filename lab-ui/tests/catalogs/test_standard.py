@@ -522,7 +522,7 @@ class Normalizing(unittest.TestCase):
 
 
 class Drift(Case):
-    """3.5 and 6.9: against the Lab's render at its level."""
+    """standard.drift: the managed files of a catalog against the Lab's render at its level."""
 
     def check(self, files):
         return standard.drift(tree_of(files))

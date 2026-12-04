@@ -272,7 +272,8 @@ def gateway_addon(units, kind, order):
     definition). `units`: {id: add-on}, each with `gateway` ({platform, service, token}, already cleared for a catalog that
     is neither listed, allowed nor local: N04), `blocked` (None or {reasons}) or `verdict`, `compat` and `needs_catalogs`.
     A candidate says it runs the gateway of this kind, is not blocked, is readable by this Lab and misses no catalog. The
-    first in the precedence of 6.5 wins, so the answer never depends on an alphabet: `order` lists the ids that way."""
+    first in the order catalogs claim names (`precedence_order`) wins, so the answer never depends on an alphabet:
+    `order` lists the ids that way."""
     for uid in order:
         unit = units.get(uid)
         if not isinstance(unit, dict):
