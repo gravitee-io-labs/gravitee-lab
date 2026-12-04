@@ -1,8 +1,8 @@
 """The page and the Lab UI as files, without running them: what a module imports exists and what it exports is
 imported, the routes the page calls exist, the sprite has the icons the page draws and nothing more, every class of
-the stylesheets is used and every class the page writes is styled, every script of a CDN is pinned and checked by its
-hash, nothing of the page needs a script or a style the policy of its address would refuse, and every module is valid
-JavaScript."""
+the stylesheets is used and every class the page writes is styled, every color of a rule is a token, every script of
+a CDN is pinned and checked by its hash, nothing of the page needs a script or a style the policy of its address would
+refuse, and every module is valid JavaScript."""
 
 import http.client
 import itertools
