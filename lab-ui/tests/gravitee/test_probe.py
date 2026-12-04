@@ -113,7 +113,8 @@ class Judgement(Case):
         self.assertEqual(probe.can_frame(GAMMA, PAGE, [], ["DENY"]), (False, "X-Frame-Options: DENY"))
         self.assertEqual(probe.can_frame(GAMMA, PAGE, ["frame-ancestors"], []), (False, "frame-ancestors none"))
         self.assertEqual(probe.can_frame(GAMMA, PAGE, [], []), (True, ""))
-        self.assertEqual(probe.can_frame("http://[::1]:8080", PAGE, [], []), (False, "The Lab UI frames only localhost and 127.0.0.1"))
+        self.assertEqual(probe.can_frame("http://[::1]:8080", PAGE, [], []),
+                         (False, "The Lab UI frames only localhost and 127.0.0.1"))
 
 
 class Ui(BaseHTTPRequestHandler):
@@ -223,15 +224,23 @@ class Probe(Case):
 
     def test_a_redirect_to_an_address_that_is_not_one_does_not_answer(self):
         self.patch(Ui, "ANSWERS", {**Ui.ANSWERS, "/port": (302, {"Location": "http://127.0.0.1:99999/"}),
-                                   "/bracket": (302, {"Location": "http://[::1/"}),
-                                   "/dots": (302, {"Location": "http://a..b/"})})
-        for path in ("/port", "/bracket", "/dots", "/away"):
+                                   "/bracket": (302, {"Location": "http://[::1/"})})
+        for path in ("/port", "/bracket", "/away"):
             self.assertEqual(self.look(path), {"answers": False, "frameable": False,
                                                "reason": "Sends the page to what is no web address"}, path)
+
+    def test_a_redirect_off_this_machine_and_off_the_declared_origin_is_never_followed(self):
+        self.patch(Ui, "ANSWERS", {**Ui.ANSWERS, "/elsewhere": (302, {"Location": "http://example.invalid/hit"}),
+                                   "/local": (302, {"Location": f"http://localhost:{self.server.server_port}/deny"})})
+        self.assertEqual(self.look("/elsewhere"), {"answers": True, "frameable": False, "reason": probe.ELSEWHERE})
+        self.assertEqual(self.look("/local")["reason"], "X-Frame-Options: DENY")   # another origin, on this machine
+        self.assertEqual(Ui.hits, ["/elsewhere", "/local", "/deny"])
 
     def test_what_is_not_a_web_address_is_not_asked(self):
         self.assertEqual(probe.look("file:///etc/passwd", PAGE)["answers"], False)
         self.assertEqual(probe.look("ftp://localhost/", PAGE)["answers"], False)
+        self.assertEqual(probe.look("http://a..b:8080/", PAGE), {"answers": False, "frameable": False,
+                                                                "reason": "Sends the page to what is no web address"})
 
     def test_an_address_the_playground_does_not_declare_is_never_asked(self):
         url = self.base + "/deny"
