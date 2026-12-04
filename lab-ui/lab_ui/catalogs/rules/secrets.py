@@ -85,7 +85,7 @@ _SECRET_FILES = (".env.example",)
 
 
 class Hit(NamedTuple):
-    """A pattern that matched: its code, where in the text, and what kind (SE02) or which name (SE04)."""
+    """A pattern that matched: its code (SE01 or SE02), where in the text, and the kind of token (SE02)."""
     code: str
     offset: int
     kind: str = ""
