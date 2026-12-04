@@ -296,9 +296,9 @@ def info(project):
     return result
 
 
-def _title(pack, capitals):
-    """A pack's id as a person reads it: "enterprise-mfa-factor" reads "Enterprise MFA factor"."""
-    words = pack.split("-")
+def _title(id_, capitals):
+    """A pack's or a tier's id as a person reads it: "enterprise-mfa-factor" reads "Enterprise MFA factor"."""
+    words = id_.split("-")
     return " ".join(word.upper() if word in capitals else word.capitalize() if not i else word
                     for i, word in enumerate(words))
 

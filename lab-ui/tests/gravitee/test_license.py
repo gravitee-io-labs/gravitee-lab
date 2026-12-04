@@ -177,24 +177,22 @@ class License(Case):
         self.assertEqual(license.named(["apim-policy-data-cache", "apim-en-entrypoint-webhook"]), ["Enterprise"])
         self.assertEqual(license.named(["apim-reporter-tcp", "unknown-feature", "am-policy-authzen"]),
                          ["Enterprise features", "Observability", "unknown-feature"])
+        # With a license, info() names every pack of the model, the license's or not, and its tier for the page, as a
+        # row says them: acronyms and products' ids in capitals
+        raw = license.MAGIC + feature(2, "tier", b"universe") + feature(2, "packs", b"oem")
+        model = {"packs": {"enterprise-mfa-factor": ["mfa-sms"], "oem": ["white-label"], "apim-gateway-packs": ["tcp"]},
+                 "tiers": {"universe": ["apim-gateway-packs"]}}
+        with mock.patch.object(envfiles, "read", return_value={"GRAVITEE_LICENSE": base64.b64encode(raw).decode()}), \
+                mock.patch.object(license, "_model", return_value=model):
+            found = license.info(PROJECT)
+        self.assertEqual(found["names"], {"enterprise-mfa-factor": "Enterprise MFA factor", "oem": "OEM",
+                                          "apim-gateway-packs": "APIM gateway packs", "universe": "Universe"})
+        self.assertEqual(license.named(["mfa-sms"]), ["Enterprise MFA factor"])
         # Docker gone: the ids again
         with mock.patch.object(envfiles, "read", return_value={}), \
                 mock.patch.object(license, "_model", side_effect=license.Unknown("Docker is not reachable")):
             license.info(PROJECT)
         self.assertEqual(license.named(["apim-reporter-tcp"]), ["apim-reporter-tcp"])
-
-    def test_the_page_reads_each_pack_and_the_tier_by_the_name_the_server_gives(self):
-        # Acronyms and products' ids in capitals, for every pack of the model, the license's or not, and for its tier
-        raw = license.MAGIC + feature(2, "tier", b"universe") + feature(2, "packs", b"oem")
-        model = {"packs": {"enterprise-mfa-factor": ["mfa-sms"], "oem": ["white-label"], "apim-gateway-packs": ["tcp"]},
-                 "tiers": {"universe": ["apim-gateway-packs"]}}
-        with mock.patch.object(envfiles, "read", return_value={"GRAVITEE_LICENSE": base64.b64encode(raw).decode()}), \
-                mock.patch.object(license, "_model", return_value=model), \
-                mock.patch.dict(license._known, features=None, digest=None, packs=None):
-            found = license.info(PROJECT)
-            self.assertEqual(license.named(["mfa-sms"]), ["Enterprise MFA factor"])   # the same names as a row says them
-        self.assertEqual(found["names"], {"enterprise-mfa-factor": "Enterprise MFA factor", "oem": "OEM",
-                                          "apim-gateway-packs": "APIM gateway packs", "universe": "Universe"})
 
     def test_without_a_product_image_the_license_still_says_what_it_says_itself(self):
         # Expired in 2020: no image to read the model from changes nothing to that
