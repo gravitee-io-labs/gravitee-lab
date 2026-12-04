@@ -2418,6 +2418,17 @@ class Own(Case):
             with self.subTest(name):
                 inputs, found = self.sandbox(seed={"apim/token.txt": "token=${%s}\n" % name})
                 self.assertEqual(found["verdict"]["notes"], notes)
+        with self.subTest("no unit of a catalog on the machine"):   # the core is still read to judge it against
+            def more(case):
+                (fixtures.local(case, "sandbox") / "seed" / "apim" / "token.txt").write_text("token=${APIM_TOKEN}\n", encoding="utf-8")
+                scratch = case.root / ".lab/catalogs/local/addons/scratch/compose.yml"
+                scratch.write_text(scratch.read_text(encoding="utf-8").replace(
+                    "include:\n  - ../../../fixture/addons/echo/compose.yml\n", ""), encoding="utf-8")
+                for sub in ("addons", "setups", "playgrounds"):
+                    shutil.rmtree(case.root / ".lab/catalogs/fixture" / sub, True)
+            inputs, built = read(self, local=("scratch",), more=more)
+            found = built["playgrounds"]["local/sandbox"]
+            self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.SEED_TOKEN, None))
 
     def test_a_seed_the_screen_cannot_read_whole_is_a_seed_that_may_read_the_token(self):
         for name, make in (("a link", lambda folder, outside: (folder / "seed" / "apim" / "link").symlink_to(outside)),

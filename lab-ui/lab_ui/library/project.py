@@ -742,7 +742,9 @@ def gather():
         elif problem:
             problems.append(problem)
     plain = {file for file in unit_files if file in raw and tiers[file] == "local" and not reach.get(file, {}).get("missing")}
-    core, core_error = _core_config() if judged else (None, None)
+    own_configs = {path: found["own_config"] for path, found in loaded.items() if found.get("own_config") is not None}
+    # what a catalog's unit is judged against, and a unit of this machine read alone for its notes
+    core, core_error = _core_config() if judged or own_configs else (None, None)
     by_kind = {kind: [found[1] for found in map(paths.unit_of, unit_files) if found and found[0] == kind] for kind in KINDS}
     catalogs = registry.inputs()
     return {"raw": raw, "license_usable": _usable(raw),
@@ -764,7 +766,7 @@ def gather():
             "default": default, "catalogs": catalogs, "reach": reach, "bad": sorted(bad), "clean": sorted(clean),
             "screened": {**{file: screened[file] for file in bad if screened[file]}, **held}, "unreadable": unreadable,
             "configs": {path: found["config"] for path, found in loaded.items() if found.get("config") is not None},
-            "own_configs": {path: found["own_config"] for path, found in loaded.items() if found.get("own_config") is not None},
+            "own_configs": own_configs,
             "errors": {path: found["error"] for path, found in loaded.items() if found.get("error")},
             "core_config": core, "core_error": core_error,
             "references": {path: found["references"] for path, found in loaded.items() if found.get("references")},
