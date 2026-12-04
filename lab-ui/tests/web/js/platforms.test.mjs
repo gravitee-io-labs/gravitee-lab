@@ -1258,9 +1258,12 @@ test("Escape and Cancel drop the secret that was typed", async () => {
   await open(ok([]));
   section.querySelector("[data-new]").click();
   typed(form, "platform-token", "a-secret");
+  const eye = form.querySelector("[data-reveal-secret]");
+  eye.click();
   form.querySelector("[data-cancel]").click();
   assert.ok(!isOpen(form));
   assert.equal(field("platform-token").value, "", "the dialog holds no secret once closed");
+  assert.deepEqual([field("platform-token").getAttribute("type"), eye.getAttribute("aria-label")], ["password", "Show"], "a secret shown is hidden again");
   section.querySelector("[data-new]").click();
   typed(form, "platform-token", "a-secret");
   wizard.querySelector("[data-close]").click();

@@ -14,6 +14,14 @@ import { selectField } from "../components/combo.js";
 const stepper = (names) => `<ol class="wizard-steps" aria-label="Steps">${names.map((name, i) =>
   `<li><span class="wizard-num" aria-hidden="true">${i + 1}</span><span class="sr-only" hidden>Done: </span>${esc(name)}</li>`).join("")}</ol>`;
 
+// A secret field shown or hidden by its eye, which says what a click on it does
+function showSecret(eye, shown) {
+  $("input", eye.parentElement).setAttribute("type", shown ? "text" : "password");
+  eye.innerHTML = icon(shown ? "eye-off" : "eye");
+  eye.dataset.tip = shown ? "Hide" : "Show";
+  eye.setAttribute("aria-label", eye.dataset.tip);
+}
+
 // A dialog of forms, one shown at a time: a short form, or the steps of a wizard, which stay in one dialog that is never closed between
 // them. A panel is a form: its fields, the line of a refusal, Cancel and the button of its action, which says it at work (`action`:
 // `key`, `verb`, `label`). `submit(live)` sends it and throws the server's words on a refusal, `live()` saying whether the dialog is still
@@ -78,20 +86,14 @@ export function dialogOf(id, panels, { large = false, steps = [], closed = () =>
   dialog.addEventListener("click", (e) => {
     if (e.target.closest?.("[data-cancel], [data-close]")) dialog.close();
     const reveal = e.target.closest?.("[data-reveal-secret]");
-    if (reveal) {
-      const field = $("input", reveal.parentElement), shown = field.getAttribute("type") === "password";
-      field.setAttribute("type", shown ? "text" : "password");
-      reveal.innerHTML = icon(shown ? "eye-off" : "eye");
-      reveal.dataset.tip = shown ? "Hide" : "Show";
-      reveal.setAttribute("aria-label", reveal.dataset.tip);
-    }
+    if (reveal) showSecret(reveal, $("input", reveal.parentElement).getAttribute("type") === "password");
   });
-  // However it closes, what was typed as a secret goes
+  // However it closes, what was typed as a secret goes, hidden again
   dialog.addEventListener("close", () => {
     seq += 1;
     sending = false;
-    $$("input[data-secret]", dialog).forEach((el) => { el.value = ""; el.setAttribute("type", "password"); });
-    $$("[data-reveal-secret]", dialog).forEach((el) => { el.innerHTML = icon("eye"); el.dataset.tip = "Show"; el.setAttribute("aria-label", "Show"); });
+    $$("input[data-secret]", dialog).forEach((el) => { el.value = ""; });
+    $$("[data-reveal-secret]", dialog).forEach((el) => showSecret(el, false));
     closed();
   });
 

@@ -19,7 +19,7 @@ export const KINDS = { cloud: { name: "Gravitee Cloud", url: "https://eu.cloud.g
 const [FIRST] = Object.values(KINDS);   // there is one kind: nothing to choose
 
 // A secret is hidden as it is typed and has its eye, which shows it while a person checks what they pasted
-const eye = (shown = false) => `<button type="button" class="icon-btn" data-reveal-secret aria-label="${shown ? "Hide" : "Show"}" data-tip="${shown ? "Hide" : "Show"}">${icon(shown ? "eye-off" : "eye")}</button>`;
+const eye = () => `<button type="button" class="icon-btn" data-reveal-secret aria-label="Show" data-tip="Show">${icon("eye")}</button>`;
 const input = (id, attrs = "") => `<div class="search"><input id="${id}" spellcheck="false" ${attrs}>${attrs.includes("data-secret") ? eye() : ""}</div>`;
 const secret = 'type="password" autocomplete="off" required data-secret';
 const select = (id) => `<select id="${id}" required></select>`;
