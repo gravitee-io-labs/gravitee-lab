@@ -167,8 +167,7 @@ def golden_now() -> dict:
     """The hashes of the template as it is: the sha256 of every managed file (normalized), the files a catalog keeps equal.
     `standard.LEVEL` and `standard.TEMPLATE` are read here, not at import, so that a test that patches them is the one read."""
     return {"level": standard.LEVEL, "managed": {
-        each["path"]: hashlib.sha256(standard.normalize((standard.TEMPLATE / "managed" / each["path"]).read_text(encoding="utf-8"))
-                                     .encode("utf-8")).hexdigest()
+        each["path"]: hashlib.sha256(standard.normalize(standard._source("managed", each["path"])).encode("utf-8")).hexdigest()
         for each in standard.manifest()["files"] if each["class"] == "managed"}}
 
 

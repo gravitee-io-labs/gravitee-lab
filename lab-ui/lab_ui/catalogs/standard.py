@@ -472,8 +472,7 @@ def wanted(entry: dict, given: dict) -> bool:
 def render_new(params: dict) -> Dict[str, bytes]:
     """{path: bytes} of a new catalog at the Lab's level: the managed files verbatim, the seeded files with their placeholders
     replaced, `.github/standard.json`, the two CODEOWNERS lines and the sample add-on. A folder catalog (`local`) gets the files
-    whose scope is `local` or `both`. Deterministic: the same parameters give the same bytes. A TemplateError says what is
-    wrong."""
+    whose scope is `both`. Deterministic: the same parameters give the same bytes. A TemplateError says what is wrong."""
     given = values(params)
     local = given["local"]
     found: Dict[str, bytes] = {}

@@ -47,7 +47,7 @@ def numbers(text: str) -> Tuple[int, int, int]:
 def edit_version(text: str, version: str) -> Tuple[str, str]:
     """(the catalog.yml text with `version:` of its `x-gravitee-catalog` block set, the version it had). Only that line changes:
     the comments, the other lines and the line ends stay as they are. A file with no such line, or with two, is an error."""
-    from . import manifest   # here and not above, as in with_legacy
+    from . import manifest   # here and not above: the reader of catalog.yml, which the rest of this command does without
     lines = text.split("\n")
     block = manifest.block_lines(lines)
     if block is None:
