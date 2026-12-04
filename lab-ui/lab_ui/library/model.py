@@ -1,8 +1,9 @@
 """What /api/state answers: the state, the note and the primary action of the platform and of every add-on, setup
 and playground, what runs behind what is saved, the license and Docker as the banner says them. Everything is given but
 four things read here: the names of the license's packs (license.named), the default namespace (paths.default_ns), what
-started well on this machine (tested.offered, `.lab/tested.json`) and, for a container that runs another image id than
-the saved one, whether it is the same image (compose.same_image, which asks Docker and keeps an answer once it has one)."""
+started well on this machine (tested.offered: `.lab/tested.json`, and Docker for the image of a tag that is not a release
+it names) and, for a container that runs another image id than the saved one, whether it is the same image
+(compose.same_image, which asks Docker and keeps an answer once it has one)."""
 
 import re
 

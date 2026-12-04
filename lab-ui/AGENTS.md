@@ -52,8 +52,8 @@ cd lab-ui/tests/web/js && WRITE_MAIN=1 node --test lists.test.mjs
 - **Files are UTF-8 with LF line ends**, and the paths written in project files are POSIX (`posixpath`). A file is replaced
   whole with `paths.write_atomic`.
 - **One responsibility per module**, said in its docstring. Small functions. `model.py` and `project.build()` take what was
-  read as their arguments, but for the few reads their docstrings name; their tests patch the one that asks Docker
-  (`compose.same_image`), so they run without Docker.
+  read as their arguments, but for the few reads their docstrings name; their tests patch `compose.same_image` and have no
+  `.lab/tested.json`, the reads that would ask Docker, so they run without Docker.
 - **Imports go one way**: `paths.py` and `products.py`, then `docker/`, then `library/` and `gravitee/` with the
   catalogs they read, then `server/`. A module imports from its own stage or one before it, at the top of its file: a
   function that imports what imports its module hides a cycle. The few imports a function makes say why in
