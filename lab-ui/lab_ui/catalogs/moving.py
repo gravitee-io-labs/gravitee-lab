@@ -247,10 +247,12 @@ def plan(kind, uid):
 def move(kind, uid, together, allow=False):
     """Moves the item, and with `together` what it brings from its import that nothing else uses, to Personal; `allow`: the person
     allowed what takes more of this machine, which nothing judges there. Answers {moved: [{kind, id}], id, warning}. A change of
-    catalogs: it waits for none under way. The items are written whole beside Personal, then swapped in: an item of
+    catalogs: it waits for none under way, and a job that runs refuses it before anything moves (`job_running`), since the import
+    is removed once all its items moved. The items are written whole beside Personal, then swapped in: an item of
     Personal is at any moment the old one or the new one, whole. The import loses its items only once they are in Personal; what
     Docker made there and cannot be deleted then is said (`warning`), and the move completes."""
     with service._changing():
+        service._no_job()
         found = _check(kind, uid)
         units = _units(found)
         users = _users_of_root(found, kind, uid)

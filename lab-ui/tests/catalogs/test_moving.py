@@ -11,7 +11,7 @@ import shutil
 from lab_ui import paths
 from lab_ui.catalogs import contribute, exports, gitx, moving, registry, service
 from lab_ui.catalogs.registry import CatalogError
-from lab_ui.docker import compose, envfiles
+from lab_ui.docker import compose, envfiles, jobs
 from lab_ui.library import check, files, project
 
 from .. import Case, fixtures
@@ -312,6 +312,15 @@ class Moving(Base):
             moving.move("playground", "@sandbox/sandbox", True)
         self.assertEqual(caught.exception.code, "busy")
         self.assertFalse(self.local("playgrounds/sandbox").exists(), "nothing moved")
+
+    def test_a_running_job_refuses_the_move_before_anything_moves(self):
+        self.patch(jobs, "JOBS", jobs.Jobs())
+        job = jobs.Job("Start Acme", [["true"]], key="addon:x", verb="start")
+        jobs.JOBS.jobs.append(job)
+        jobs.JOBS.current = job
+        self.refusal(lambda: moving.move("playground", "@sandbox/sandbox", True), "job_running")
+        self.assertFalse(self.local("playgrounds/sandbox").exists(), "nothing moved")
+        self.assertIsNotNone(registry.entry("sandbox"))
 
     def test_only_an_imported_item_moves(self):
         self.refusal(lambda: moving.plan("addon", "echo"), "not_imported")
