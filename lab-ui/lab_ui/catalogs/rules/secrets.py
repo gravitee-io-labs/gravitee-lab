@@ -25,8 +25,8 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 from ..report import ERROR, WARNING, Problem
 from ..tree import REGULAR
 from ..trust import NOT_SECRET, SECRET_NAME
-from . import PER_FILE, Context, basename, is_compose, line_of, newlines, outline, problem, read_limit, say, scalar, \
-    table, text_of, unit_of, walk
+from . import PER_FILE, Context, basename, is_compose, is_seed, line_of, newlines, outline, problem, read_limit, say, \
+    scalar, table, text_of, unit_of, walk
 
 SUFFIX = " in commit {sha}, removed later in this pull request"
 
@@ -326,12 +326,8 @@ def _commit_message(message: str, sha: str) -> str:
     return head + say(SUFFIX, sha=sha[:7]) + sep + tail
 
 
-def _is_seed(path: str) -> bool:
-    return unit_of(path) is not None and "seed" in path.split("/")[:-1]
-
-
 def _severity_url(path: str) -> str:
-    return ERROR if is_compose(path) or _is_seed(path) else WARNING
+    return ERROR if is_compose(path) or is_seed(path) else WARNING
 
 
 def _wants_env(path: str) -> bool:
@@ -345,7 +341,7 @@ def _compose_like(path: str, text: str) -> bool:
     """Whether a YAML file of a unit that is not named like a Compose file is one: it has a top-level `services:`. A unit can
     include or extend any file (`compose.override.yml`, `services.yml`). A seed brings data and a configuration is no Compose
     file, so neither is asked."""
-    return path.lower().endswith((".yml", ".yaml")) and unit_of(path) is not None and not _is_seed(path) and "services" in text \
+    return path.lower().endswith((".yml", ".yaml")) and unit_of(path) is not None and not is_seed(path) and "services" in text \
         and bool(_SERVICES.search(text))
 
 

@@ -13,7 +13,7 @@ This file holds what the families share:
   Lab's seeder), read once.
 - `outline(text)`: the block-style YAML of a Compose file as a tree of keys and values, with no YAML library and no
   recursion, for the rules that must know where in a file a key is (SE04, IM).
-- The places of a catalog: its units and its Compose files."""
+- The places of a catalog: its units, its Compose files and its seeds."""
 
 import bisect
 import re
@@ -156,6 +156,11 @@ def is_compose(path: str) -> bool:
     if name in COMPOSE_NAMES or name.endswith((".compose.yml", ".compose.yaml")) or path == "catalog.yml":
         return True
     return path.startswith("setups/") and unit_of(path) is not None
+
+
+def is_seed(path: str) -> bool:
+    """Whether a file is in the seed of a unit: under a `seed/` folder of an add-on, a playground or a setup."""
+    return unit_of(path) is not None and "seed" in path.split("/")[:-1]
 
 
 def is_binary(data: bytes) -> bool:

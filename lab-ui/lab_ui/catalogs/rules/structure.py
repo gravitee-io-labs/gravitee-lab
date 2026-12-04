@@ -23,8 +23,8 @@ from .. import store
 from ..report import ERROR, WARNING, Problem
 from ..tree import REGULAR
 from .secrets import flow_items, flow_key
-from . import TEXT_LIMIT, Context, basename, garbled, is_binary, line_of, newlines, outline, problem, read_limit, scalar, \
-    table, text_of, unit_of
+from . import TEXT_LIMIT, Context, basename, garbled, is_binary, is_seed, line_of, newlines, outline, problem, read_limit, \
+    scalar, table, text_of, unit_of
 
 RULES = table([
     ("ST01", ERROR, "Symbolic link (git mode 120000)",
@@ -329,7 +329,7 @@ def _files(entries, ctx: Context) -> List[Problem]:
             found.append(problem(RULES, "ST21", path))
         if runs_on_reader(path):
             found.append(problem(RULES, "ST22", path))
-        if unit_of(path) is not None and "seed" in path.split("/")[:-1] and entry.mode in REGULAR \
+        if is_seed(path) and entry.mode in REGULAR \
                 and (path.lower().endswith(CODE_SUFFIXES) or entry.mode == "100755"):
             found.append(problem(RULES, "ST20", path))
     return found
