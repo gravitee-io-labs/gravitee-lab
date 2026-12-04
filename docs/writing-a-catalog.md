@@ -203,10 +203,10 @@ workflows in as a reviewed pull request.
 ### Gravitee versions
 
 Every 30 minutes `versions.yml` tries each playground on the releases of Gravitee it does not say it was tested with yet: the newest
-release of each of the five newest minor versions, and a pre-release above them all, once every image of its variable has it (Gravitee
-publishes the images of a release one after the other). A version below what the playground requires (`requires.images`) is never
-tried, nor a set it has already, nor a playground whose sets are builds of its own (`amp-demo-latest`, a registry other than Docker
-Hub's). Each one starts on a machine with no lab, with the license, as the end-to-end run does.
+release of each of the five newest minor versions, and a pre-release above them all, once every image that version starts has it
+(Gravitee publishes the images of a release one after the other). A version below what the playground requires (`requires.images`)
+is never tried, nor a set it has already, nor a playground whose sets are builds of its own (`amp-demo-latest`, a registry other
+than Docker Hub's). Each one starts on a machine with no lab, with the license, as the end-to-end run does.
 
 What works is written in the playground's `tested`: a newer release replaces the set of its minor version, a minor version that
 falls out of the five newest goes, and a pre-release goes once a release of its minor version is there. The workflow commits that to
