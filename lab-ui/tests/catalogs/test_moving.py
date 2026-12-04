@@ -410,6 +410,19 @@ class Copying(Base):
         moving.copy("addon", "echo")
         self.assertEqual(moving.copy_plan("addon", "echo")["alone"]["held"], "Echo is in Personal already: delete or rename that one first")
 
+    def test_two_users_that_would_be_one_item_of_personal_hold_the_copy_with_users(self):
+        catalog = (fixtures.CATALOGS / "partner" / "catalog.yml").read_text()
+        fixtures.install(self, "partner", kind="git", audience="public", files={
+            "catalog.yml": catalog + '  requires:\n    catalogs:\n      fixture: {name: Fixture catalog, '
+                                     'url: "https://example.invalid/fixture.git", min: 1.0.0}\n',
+            "setups/pair.yml": "x-gravitee:\n  kind: setup\n  name: Pair two\n  category: Other\n  description: Echo again\n"
+                               "include:\n  - ../../fixture/addons/echo/compose.yml\n"})
+        project.forget()
+        self.assertEqual(moving.copy_plan("addon", "echo")["with_users"]["held"],
+                         "Pair and Pair two would both be pair in Personal: copy Echo alone")
+        self.refusal(lambda: moving.copy("addon", "echo", users=True), "held")
+        self.assertFalse(self.local("setups").exists() and any(self.local("setups").iterdir()), "nothing was written")
+
     def test_back_to_the_catalog_version_drops_the_copy_and_what_used_it_uses_the_original_again(self):
         moving.copy("addon", "echo", users=True)
         contribute.use_catalog_version(project.load(), "addon", "local/echo")

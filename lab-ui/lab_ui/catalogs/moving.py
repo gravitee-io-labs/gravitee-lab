@@ -552,11 +552,15 @@ def _copies(found, kind, uid, users):
 
 def _copy_check(found, copies, switches):
     """Why the copy cannot be made now, or ""."""
-    units = _units(found)
-    home = paths.ROOT / paths.CATALOGS_DIR / paths.LOCAL
+    units, home, placed = _units(found), paths.ROOT / paths.CATALOGS_DIR / paths.LOCAL, {}
     for k, one in copies:
-        if (home / _rel(k, _slug(one))).exists():
+        rel = _rel(k, _slug(one))
+        if (home / rel).exists():
             return f"{_name(units, (k, one))} is in Personal already: delete or rename that one first"
+        if rel in placed:   # items of two catalogs with one name: both copies would be one item of Personal
+            return (f"{_name(units, placed[rel])} and {_name(units, (k, one))} would both be {_slug(one)} in Personal: "
+                    f"copy {_name(units, copies[0])} alone")
+        placed[rel] = (k, one)
     reason = _judged(units, copies)[1]
     if reason:
         return reason
