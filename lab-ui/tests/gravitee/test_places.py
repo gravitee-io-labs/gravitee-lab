@@ -35,14 +35,14 @@ NOT_TOKEN_ADDRESS = {"GATEWAY_INTERNAL_URL"}
 
 
 def _names_read():
-    """The settings of the contract that the modules of the seeder which read the Cloud Token (APIM_TOKEN) read, by the
-    source of the seeder itself."""
+    """The settings of the contract that the modules of the seeder which read the Cloud Token (APIM_TOKEN), or sign in with it
+    (`apim_sign_in`), read, by the source of the seeder itself."""
     lock = {line.split()[1] for line in (REPOSITORY / "contract.lock").read_text(encoding="utf-8").splitlines()
             if line.startswith("seed.setting ")}
     names = set()
     for module in sorted((REPOSITORY / "seeder" / "lab_seeder").glob("*.py")):
         text = module.read_text(encoding="utf-8")
-        if "APIM_TOKEN" in text:
+        if "APIM_TOKEN" in text or "apim_sign_in(" in text:
             names |= set(re.findall(r"""(?:setting|getenv)\(\s*["']([A-Z][A-Z0-9_]*)["']""", text))
     return names & lock
 

@@ -559,8 +559,8 @@ class Api:
 
 
 def apim_sign_in(api):
-    """Signs an Api in to the APIM management API: with APIM_TOKEN as a Bearer token, else with APIM_USERNAME and
-    APIM_PASSWORD. Access Management signs in otherwise (`am`)."""
+    """Signs an Api in to what APIM serves (its management API, Gamma and /automation): with APIM_TOKEN as a Bearer token,
+    else with APIM_USERNAME and APIM_PASSWORD. Access Management signs in otherwise (`am`)."""
     token = os.getenv("APIM_TOKEN")
     if token:
         api.session.headers["Authorization"] = f"Bearer {token}"
