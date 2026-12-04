@@ -80,9 +80,9 @@ LINES = {
 UNDECLARED = "Includes {item} ({owner}), which {catalog} does not declare."   # the reason of a disabled destination
 
 
-def _refusal(code, **fields) -> CatalogError:
+def _refusal(code, detail=None, **fields) -> CatalogError:
     status, line = LINES[code]
-    return CatalogError(code, line.format(**fields), status)
+    return CatalogError(code, line.format(**fields), status, **(detail or {}))
 
 
 def _clock() -> float:
@@ -395,8 +395,7 @@ def collect(kind, slug, ns, source=LOCAL, moved=()) -> Copy:
     except ValueError:
         kept = ""
         problems.append("compose.yml is not UTF-8 text.")
-    table = [(paths.unit_file(kind, uid), f"{paths.CATALOGS_DIR}/{ns}/{head}")] if kind == "setup" else [(before, after)]
-    table += list(moved)
+    table = [(_here(kind, uid), _target(kind, slug, ns)), *moved]
     text = moves.repoint(kept, before, after, table)
     where, place = str((paths.ROOT / paths.unit_file(kind, uid)).parent), (before, after, table)
     if kind == "setup":
@@ -639,8 +638,7 @@ def _staged_all(items, ns):
     for kind, slug, _ in items:
         _, after, head = _place(kind, slug, ns)
         there = f"{stage}/setups" if kind == "setup" else f"{stage}/{kind}s/{slug}"
-        here = f"{paths.CATALOGS_DIR}/{ns}/{head}" if kind == "setup" else after
-        table.append((here, f"{stage}/{head}" if kind == "setup" else there))
+        table.append((_target(kind, slug, ns), f"{stage}/{head}" if kind == "setup" else there))
         places[(kind, slug)] = (after, there, head)
     try:
         os.mkdir(top, 0o755)
@@ -709,12 +707,12 @@ def _vouched(project, uid, copy) -> Copy:
         return copy._replace(problems=[*copy.problems, "It has not run yet. Fix: start it here and let its seed end without an error."])
     if (project["playgrounds"].get(uid) or {}).get("tested") or not tested.sets(uid):
         return copy
-    text = _declared(copy.text, tested.sets(uid)[-1]["versions"])
+    text = _declared(block.drop(copy.text, "tested"), tested.sets(uid)[-1]["versions"])   # an empty or unread one is replaced
     if text is None:
         return copy._replace(problems=[*copy.problems, "Its file has no x-gravitee block to say the versions it ran on. Fix: add "
                                                       "x-gravitee.tested with the versions it started on."])
     files = dict(copy.files)
-    head = next(path for path in files if path.endswith("/compose.yml"))
+    head = _place("playground", uid.rsplit("/", 1)[-1], LOCAL)[2]   # not an app's compose.yml
     files[head] = (files[head][0], text.encode("utf-8"))
     return copy._replace(files=files, text=text)
 
@@ -848,21 +846,21 @@ def _push(address, store, commit, branch, name):
     if error.code in ("no_access", "ssh_denied", "not_found"):
         raise _refusal("no_write_access", name=name)
     if error.code == "git_failed":
-        raise CatalogError("push_rejected", LINES["push_rejected"][1].format(host=address.host or address.display),
-                           LINES["push_rejected"][0], output=gitx.redact(done.err).strip()[-2000:])
+        raise _refusal("push_rejected", detail=error.detail, host=address.host or address.display)
     raise error
 
 
-def _pull_request(address, branch) -> Optional[str]:
-    """The address that opens a pull request for the branch, built from the catalog's own address; None for a host the Lab does
-    not know (the dialog then gives the branch only)."""
+def _pull_request(address, branch, base=None) -> Optional[str]:
+    """The address that opens a pull request for the branch into the branch the catalog follows (`base`, None for the default
+    one), built from the catalog's own address; None for a host the Lab does not know (the dialog then gives the branch only)."""
     if address.kind != "git" or not address.repo:
         return None
     if address.host == "github.com":
-        return f"https://github.com/{address.repo}/compare/{branch}?expand=1"
+        return f"https://github.com/{address.repo}/compare/{quote(base) + '...' if base else ''}{branch}?expand=1"
     if address.host == "gitlab.com":
+        target = f"&merge_request[target_branch]={quote(base, safe='')}" if base else ""
         return (f"https://gitlab.com/{address.repo}/-/merge_requests/new?merge_request[source_branch]="
-                f"{quote(branch, safe='')}")
+                f"{quote(branch, safe='')}{target}")
     return None
 
 
@@ -954,7 +952,7 @@ def _publish(ns, catalog, name, kind, slug, address, branch, who, copy, also=(),
             _PROBES[(address.url, branch)] = (_clock(), "no")
         raise
     return {"branch": where, "commit": commit[:7], "repository": address.repo or address.display,
-            "pull_request": _pull_request(address, where)}
+            "pull_request": _pull_request(address, where, branch)}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1154,7 +1152,7 @@ def labelled(text, found, keep_empty=False):
     text = block.drop(block.drop(text, "private_id"), "private_from")
     if not found and not keep_empty:
         return text
-    fields = {"private_from": [called for _, called in found], "private_id": [one or "" for one, _ in found]}
+    fields = _fields(found, keep_empty=True)
     text = block.put(text, "private_id", fields["private_id"]) or text
     return block.put(text, "private_from", fields["private_from"]) or text
 
@@ -1382,10 +1380,8 @@ def _remember_renames(to, items, mapping):
     if not mapping:
         return
     path = paths.ROOT / RENAMES
-    try:
-        kept = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        kept = {}
+    kept = paths.read_record(path)   # one that does not read is moved aside, not overwritten
+    kept = kept if isinstance(kept, dict) else {}
     for kind, _, slug in items:
         kept[f"{kind}:{_uid(to, slug)}"] = dict(mapping)
     paths.write_atomic(path, json.dumps(kept, indent=2, sort_keys=True) + "\n")
@@ -1394,9 +1390,8 @@ def _remember_renames(to, items, mapping):
 def _rename_settings(kind, uid):
     """The person's values under the names the catalog's item reads: what a share renamed is renamed in its .env, then forgotten."""
     path = paths.ROOT / RENAMES
-    try:
-        kept = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    kept = paths.read_record(path)
+    if not isinstance(kept, dict):
         return
     mapping = kept.pop(f"{kind}:{uid}", None)
     env = paths.unit_env(kind, uid)
@@ -1512,10 +1507,10 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         raise ValueError(problems[0])
     shared = [(kind, uid, slug), *[(k, one, s) for k, one, s, _ in along]]
     needed = _needed(project, [(k, one) for k, one, _ in shared])
+    files = dict(copy.files)   # every path is under its own item's folder: the union of what is shared
+    for _, _, _, other in along:
+        files.update(other.files)
     if address is not None:
-        files = dict(copy.files)
-        for _, _, _, other in along:
-            files.update(other.files)
         done = _publish(to, row["name"], name, kind, slug, address, branch, who, copy._replace(files=files),
                         also=[(k, s) for k, _, s, _ in along], needed=needed)
         _remember_renames(to, shared, renames)
@@ -1524,9 +1519,7 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         for k, one, s, other in along:
             _copy_into(to, row["name"], named(k, one), k, s, other)
         _copy_into(to, row["name"], name, kind, slug, copy)
-        for one in [copy, *(other for *_, other in along)]:
-            needed = files_lab(one.files, needed)   # the label is in the files copied, not in the person's: older Labs count it
-        warning = _raise_lab(to, needed)
+        warning = _raise_lab(to, files_lab(files, needed))   # the label is in the files copied, not in the person's: older Labs count it
     _remember_renames(to, shared, renames)
     return {"copied": row["name"], **({"warning": warning} if warning else {})}
 
@@ -1534,12 +1527,6 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
 # ---------------------------------------------------------------------------------------------------------------------
 # The end of a share: the catalog has the item
 # ---------------------------------------------------------------------------------------------------------------------
-
-def _machine(folder) -> List[str]:
-    """The machine's entries of a folder with no manifest (`install._scan`): `.env` and `.env.*` but `.env.example`, a
-    `.state` or `secrets` folder, a key, as the top-most paths that hold nothing else."""
-    return install._scan(folder, None)
-
 
 def _kept(kind, slug, rel) -> str:
     return os.path.join(str(paths.ROOT), moves.MIGRATION, "kept", "local", f"{kind}s", slug, rel)
@@ -1589,7 +1576,7 @@ def moved(kind: str, old: str, new: str) -> None:
     stuck = []
     if kind != "setup":
         source, target = (str(paths.ROOT / paths.unit_folder(kind, one)) for one in (old, new))
-        for top in _machine(source) if os.path.isdir(source) else ():
+        for top in install._scan(source, None) if os.path.isdir(source) else ():
             answer = moves.relocate(os.path.join(source, top), os.path.join(target, top))
             if answer == "conflict":
                 answer = _meet(kind, old, top, os.path.join(source, top), os.path.join(target, top))
@@ -1647,7 +1634,7 @@ def _set_aside(kind, uid, slug) -> None:
         return
     text = registry._read(os.path.join(folder, "compose.yml"), bare.TEXT_FILE, follow=False)[0]
     stuck = []
-    for rel in _unshared(folder, (text or b"").decode("utf-8", "replace"), set(_machine(folder))):
+    for rel in _unshared(folder, (text or b"").decode("utf-8", "replace"), set(install._scan(folder, None))):
         if moves.relocate(os.path.join(folder, rel), _kept(kind, slug, rel)) not in ("moved", "copied", "gone"):
             stuck.append(rel)
     if stuck:
@@ -1680,8 +1667,8 @@ def _cannot_run(unit) -> str:
 
 
 def use_catalog_version(project: dict, kind: str, uid: str) -> dict:
-    """"Use the catalog version": the personal item `uid` and the unit of a catalog that is the same item (its `twin`,
-    6.5) are one item twice, and this keeps the catalog's. What the personal folder holds besides the item is set aside in
+    """"Use the catalog version": the personal item `uid` and the unit of a catalog that is the same item (its `twin`)
+    are one item twice, and this keeps the catalog's. What the personal folder holds besides the item is set aside in
     `.lab/migration/kept/`, `moved` takes the settings to the catalog's item and re-keys the star and the tested set, and the
     personal copy is deleted. Answers {"id": the catalog's id}. `held` (409) while either is on or runs. ValueError when the
     personal item has no twin or its file is gone, when the twin cannot run here (the personal copy is the one that works),
