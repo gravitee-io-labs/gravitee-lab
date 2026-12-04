@@ -244,14 +244,15 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 }
 .tip-text > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* The popover: a card of the surface, 12 by 16 inside, 8 px between its parts: its title, its sentence, its rows under a hairline, its
-   foot under another. Taller than the window allows, its body scrolls (ui.js caps the card's height to the room there is). */
+   foot under another. Taller than the window allows, its body scrolls inside its border (ui.js caps the card's height to the room there
+   is, and the body, the one item of its column, shrinks to what is inside). */
 .tip-card {
-  min-width: 260px; max-width: 460px; max-height: calc(100dvh - 16px); border-radius: var(--r-pop);   /* as wide as its content, between the two */
+  display: flex; flex-direction: column; min-width: 260px; max-width: 460px; max-height: calc(100dvh - 16px); border-radius: var(--r-pop);   /* as wide as its content, between the two */
   background: var(--surface); color: var(--text-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md);
   font-size: var(--fs-2); line-height: var(--lh-2); font-weight: var(--fw-1);
 }
 .pop-body {
-  display: grid; align-content: start; gap: var(--sp-2); max-height: inherit; padding: var(--sp-3) var(--sp-4); border-radius: inherit;
+  display: grid; align-content: start; gap: var(--sp-2); min-height: 0; padding: var(--sp-3) var(--sp-4); border-radius: inherit;
   overflow: hidden auto; overscroll-behavior: contain;   /* it scrolls down, never sideways */
 }
 .tip-card::after { border: solid var(--border-strong); border-width: 1px 0 0 1px; top: -5px; }
