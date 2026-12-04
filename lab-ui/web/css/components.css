@@ -10,7 +10,7 @@
 /* The look of a button is in its variables: one that rolls (.pbtn, below) gives it to its two faces. A button of
    another height sets --btn-h, which its roll is measured by. */
 .btn {
-  --btn-h: 32px; --btn-pad: 12px; --btn-bg: var(--surface); --btn-line: var(--border-strong); --btn-color: var(--text);
+  --btn-h: var(--h-control); --btn-pad: 12px; --btn-bg: var(--surface); --btn-line: var(--border-strong); --btn-color: var(--text);
   --btn-shadow: var(--shadow-sm);
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   height: var(--btn-h); padding: 0 var(--btn-pad); border: 1px solid var(--btn-line); border-radius: var(--r-control);
@@ -31,8 +31,8 @@
 .btn.danger { --btn-bg: var(--err); --btn-line: var(--err); --btn-color: var(--bg); }
 .btn.danger:hover:not(:disabled, [aria-disabled="true"], .busy, .said) { --btn-bg: color-mix(in srgb, var(--err) 90%, #000); }
 .icon-btn {
-  --btn-h: 32px;
-  display: inline-grid; place-items: center; width: 32px; height: var(--btn-h); border: 0; border-radius: 8px;
+  --btn-h: var(--h-control);
+  display: inline-grid; place-items: center; width: var(--h-control); height: var(--btn-h); border: 0; border-radius: var(--r-control);
   background: none; color: var(--text-2); cursor: pointer; text-decoration: none;
 }
 .icon-btn:hover:not(:disabled, [aria-disabled="true"], .busy, .said) { background: var(--surface-3); color: var(--text); }
@@ -81,7 +81,10 @@
 .search input:focus { outline: none; }
 /* Its clear button is the Lab UI's (ui.js), shown while it holds text; the browser's own is hidden */
 .search input::-webkit-search-cancel-button { -webkit-appearance: none; appearance: none; }
-.search-clear { --btn-h: var(--h-inner); width: var(--h-inner); flex: none; color: var(--muted); }
+/* A button inside a field (clear, show, copy) is a choice in a control, the copy button's own 24 px included */
+.search .icon-btn { width: var(--h-inner); height: var(--h-inner); flex: none; }
+.search .icon-btn svg { width: 14px; height: 14px; }
+.search-clear { color: var(--muted); }
 .search:has(> input:placeholder-shown) > .search-clear { display: none; }
 .search.grow { flex: 1; min-width: min(280px, 100%); }
 /* A text of several lines, in the same field */
@@ -113,8 +116,8 @@ input:is([type="checkbox"], [type="radio"]):disabled { cursor: default; }
    among several is a segmented control instead. Its box is out of sight but keeps the keyboard: Tab reaches it, Space
    ticks it, the chip shows the focus. */
 .toggle-chip {
-  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
-  border-radius: 8px; background: var(--surface-2); color: var(--text-2);
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--h-control); padding: 0 11px;
+  border-radius: var(--r-control); background: var(--surface-2); color: var(--text-2);
   font-weight: var(--fw-2); cursor: pointer; user-select: none; white-space: nowrap;
 }
 .toggle-chip input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
@@ -129,12 +132,11 @@ input:is([type="checkbox"], [type="radio"]):disabled { cursor: default; }
 .toggle-chip:not(:has(> svg))::before {
   content: ""; flex: none; width: 13px; height: 13px; border-radius: 4px; box-shadow: inset 0 0 0 1.5px var(--muted);
 }
-.toggle-chip:not(:has(> svg)):has(input:checked)::before { box-shadow: none; background: var(--text); }
-/* Its tick, in the color of the surface over the box, in either theme */
-.toggle-chip:not(:has(> svg)):has(input:checked)::after {
-  content: ""; position: absolute; left: 11px; top: 50%; width: 13px; height: 13px; transform: translateY(-50%); background: var(--surface);
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.5 3 3 6-7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.5 3 3 6-7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat;
+/* Ticked, the box is filled and its tick cut out of it: the chip's own surface shows through, in either theme, wherever the box sits */
+.toggle-chip:not(:has(> svg)):has(input:checked)::before {
+  box-shadow: none; background: var(--text);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.5 3 3 6-7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3.5 8.5 3 3 6-7' fill='none' stroke='%23000' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 11px no-repeat, linear-gradient(#000 0 0); mask-composite: exclude;
 }
 
 /* --- Status atoms ------------------------------------------------------------------ */
@@ -163,7 +165,7 @@ input:is([type="checkbox"], [type="radio"]):disabled { cursor: default; }
 
 /* PILL: the one badge of a status or a label (Running, Pre-release, Apply needed, Connected). 24 px high, 10 px at its sides, 6 px
    between its parts: a leading dot or icon, its word, a trailing information mark when it opens an explanation (then the pill is the
-   button). Tones: neutral (none), ok, warn, err, info, each its soft fill, its foreground and a line of its own. The pill with a leading
+   button). Tones: neutral (none), ok, warn, err, each its soft fill, its foreground and a line of its own. The pill with a leading
    dot is .state, below. */
 .pill, .state {
   --pill-bg: var(--surface-2); --pill-fg: var(--text-2); --pill-line: var(--border-strong);
@@ -172,9 +174,9 @@ input:is([type="checkbox"], [type="radio"]):disabled { cursor: default; }
   background: var(--pill-bg); color: var(--pill-fg); box-shadow: inset 0 0 0 1px var(--pill-line);
 }
 :is(.pill, .state) svg { width: 14px; height: 14px; }
-.pill.ok { --pill-bg: var(--ok-soft); --pill-fg: var(--ok); --pill-line: var(--ok-line); }
-.pill.warn { --pill-bg: var(--warn-soft); --pill-fg: var(--warn); --pill-line: var(--warn-line); }
-.pill.err { --pill-bg: var(--err-soft); --pill-fg: var(--err); --pill-line: var(--err-line); }
+:is(.pill, .state).ok { --pill-bg: var(--ok-soft); --pill-fg: var(--ok); --pill-line: var(--ok-line); }
+:is(.pill, .state).warn { --pill-bg: var(--warn-soft); --pill-fg: var(--warn); --pill-line: var(--warn-line); }
+:is(.pill, .state).err { --pill-bg: var(--err-soft); --pill-fg: var(--err); --pill-line: var(--err-line); }
 /* A trailing mark nearer its edge, so that the pill keeps its optical balance */
 .pill > svg:last-child:not(:first-child) { margin-right: -3px; opacity: .85; }
 /* A pill that opens an explanation is its button: a hover a shade deeper, the focus ring of every control */
@@ -192,9 +194,6 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 
 /* STATE: what something is doing, in the head of a page (the platform's chip): a pill with a dot */
 .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-.state.ok { --pill-bg: var(--ok-soft); --pill-fg: var(--ok); --pill-line: var(--ok-line); }
-.state.warn { --pill-bg: var(--warn-soft); --pill-fg: var(--warn); --pill-line: var(--warn-line); }
-.state.err { --pill-bg: var(--err-soft); --pill-fg: var(--err); --pill-line: var(--err-line); }
 .state.busy::before { animation: pulse 1.2s infinite; }   /* on its way, not merely a warning */
 .state > svg:last-child { margin-right: -3px; opacity: .85; }
 /* The tags of a playground: pills on a line that wraps */
@@ -211,7 +210,7 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 .tip-btn:not(.pill, .state) { min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 .tip-btn:not(.pill, .state) > svg:last-child:not(:first-child) { width: 13px; height: 13px; color: var(--muted); }
 /* The warning beside a Start: what keeps the item from starting, in the control size of its row */
-.tip-btn.blocker { justify-content: center; width: 32px; height: 32px; border-radius: 8px; color: var(--warn); }
+.tip-btn.blocker { justify-content: center; width: var(--h-control); height: var(--h-control); border-radius: var(--r-control); color: var(--warn); }
 .tip-btn.blocker.err { color: var(--err); }
 .tip-btn.blocker:hover { background: var(--surface-3); }
 .tip-btn.blocker svg { width: 15px; height: 15px; }
@@ -245,14 +244,15 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 }
 .tip-text > span { display: block; overflow: hidden; text-overflow: ellipsis; }
 /* The popover: a card of the surface, 12 by 16 inside, 8 px between its parts: its title, its sentence, its rows under a hairline, its
-   foot under another. Taller than the window allows, its body scrolls (ui.js caps the card's height to the room there is). */
+   foot under another. Taller than the window allows, its body scrolls inside its border (ui.js caps the card's height to the room there
+   is, and the body, the one item of its column, shrinks to fit inside it). */
 .tip-card {
-  min-width: 260px; max-width: 460px; max-height: calc(100dvh - 16px); border-radius: var(--r-pop);   /* as wide as its content, between the two */
+  display: flex; flex-direction: column; min-width: 260px; max-width: 460px; max-height: calc(100dvh - 16px); border-radius: var(--r-pop);   /* as wide as its content, between the two */
   background: var(--surface); color: var(--text-2); border: 1px solid var(--border-strong); box-shadow: var(--shadow-md);
   font-size: var(--fs-2); line-height: var(--lh-2); font-weight: var(--fw-1);
 }
 .pop-body {
-  display: grid; align-content: start; gap: var(--sp-2); max-height: inherit; padding: var(--sp-3) var(--sp-4); border-radius: inherit;
+  display: grid; align-content: start; gap: var(--sp-2); min-height: 0; padding: var(--sp-3) var(--sp-4); border-radius: inherit;
   overflow: hidden auto; overscroll-behavior: contain;   /* it scrolls down, never sideways */
 }
 .tip-card::after { border: solid var(--border-strong); border-width: 1px 0 0 1px; top: -5px; }
@@ -272,9 +272,9 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 .pop-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--sp-5); row-gap: var(--sp-2); align-items: start; padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 .pop-title:empty + .pop-rows { padding-top: 0; border-top: 0; }
 .pop-row, .pop-line { display: contents; }
-.pop-row + .pop-row::before { content: ""; grid-column: 1 / -1; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
-/* Between two causes of one row: a hairline, so that each list of components stands with the reason that goes with it */
-.pop-line + .pop-line::before { content: ""; grid-column: 1 / -1; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
+/* A hairline between two rows, and between two causes of one row, so that each list of components stands with the reason that goes
+   with it */
+.pop-row + .pop-row::before, .pop-line + .pop-line::before { content: ""; grid-column: 1 / -1; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
 .pop-head { grid-column: 1 / -1; }
 .pop-subject { color: var(--text); font-weight: var(--fw-2); line-height: 20px; overflow-wrap: anywhere; }
 .pop-who { display: flex; flex-direction: column; gap: var(--sp-1); max-width: 200px; color: var(--text); line-height: 20px; overflow-wrap: anywhere; }
@@ -307,7 +307,6 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
    stopped, amber or red while it warns or fails; it is cut with an ellipsis, and a word that opens a tooltip is underlined while it
    is hovered or focused, with no mark of its own. A bar under it fills while it is on its way. */
 .status { position: relative; display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
-.status.muted { color: var(--muted); }
 .status.warn { color: var(--warn); }
 .status.err { color: var(--err); }
 .status-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -336,19 +335,21 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
   .spinner, .activity.running .activity-icon, .job-state:not(.ok, .failed, .warn, .idle) { animation-duration: 2.4s; }
   .dot-status:is(.starting, .stopping), .state.busy::before, .plat-skel > span, .menu-pop, .combo-pop, .drawer, .toast, dialog.catalog-sheet { animation: none; }
   .sidebar, .progress > span, .pbtn-fill, .tip-text, .tip-card, .s-toggle svg, .link svg, .more-options > summary svg, .connect-toggle svg, .choice-summary svg { transition: none; }
+  /* A bubble shown has its own transition, more specific than the line above: it still waits on hover, then shows whole */
+  .tip:hover:not(.dismissed) > :is(.tip-text, .tip-card), .tip-float.shown { transition: visibility 0s var(--delay); }
+  .tip:is(:focus-within, .open):not(.dismissed) > :is(.tip-text, .tip-card) { transition: none; }
 }
 
-/* Windows high contrast: the system's colors only. A state keeps its dot (a disc, a ring for what is stopped or off), what is on keeps a
-   frame, a pill and a state its outline, the current page its outline. */
+/* Windows high contrast: the system's colors only. A state keeps its dot (a disc for what runs, is on its way, warns, fails or is
+   done, a ring for everything else: stopped, off, not created, not known), what is on keeps a frame, a pill and a state its outline, the current page its outline. */
 @media (forced-colors: active) {
   .dot-status, .nav-dot { forced-color-adjust: none; background: CanvasText; box-shadow: none; }
-  .dot-status:is(.stopped, .off) { background: Canvas; box-shadow: inset 0 0 0 2px CanvasText; }
+  .dot-status:not(.healthy, .running, .partly, .starting, .stopping, .issue, .warn, .done) { background: Canvas; box-shadow: inset 0 0 0 2px CanvasText; }
   .segmented button:is([aria-checked="true"], [aria-selected="true"]), .toggle-chip:has(input:checked) {
     forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none;
   }
   .toggle-chip:not(:has(> svg))::before { forced-color-adjust: none; box-shadow: inset 0 0 0 1.5px CanvasText; }
   .toggle-chip:not(:has(> svg)):has(input:checked)::before { background: HighlightText; }
-  .toggle-chip:not(:has(> svg)):has(input:checked)::after { forced-color-adjust: none; background: Highlight; }
   .pill, .state, .chip, .notice { border: 1px solid CanvasText; }
   .nav-item[aria-current="page"] { outline: 2px solid Highlight; outline-offset: -2px; }
   .tip-card, .tip-text, .menu-pop, .combo-pop { border: 1px solid CanvasText; }
@@ -356,7 +357,7 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
 
 /* Progress: one bar everywhere, with the spinner or the state of what changes. Each place gives it its room: showing
    it moves nothing. */
-.progress { display: block; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 18%, var(--surface-3)); overflow: hidden; }
+.progress { display: block; height: 4px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--warn) 18%, var(--surface-3)); overflow: hidden; }
 .progress > span { display: block; width: 0; min-width: 8px; height: 100%; border-radius: inherit; background: var(--warn); transition: width var(--dur-3) var(--ease); }
 /* In a head, it runs along the bottom edge */
 .card-head, .drawer-head { position: relative; }
@@ -472,7 +473,7 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
 
 /* NOTICE: what is wrong with the lab, above every page, one callout for each fact (the banner, sidebar.js): its icon, its headline, a
    short summary that a popover explains, its action at the right. 44 px with a button; the words wrap first, the button keeps its size.
-   Tones: warn, err, info, and calm (neutral) for a fact that is no problem (the platform is stopped). */
+   Tones: warn, err, and calm (neutral) for a fact that is no problem (the platform is stopped). */
 .banner { display: grid; gap: var(--sp-2); margin-top: var(--sp-5); }
 .notice {
   --n-bg: var(--warn-soft); --n-fg: var(--warn); --n-line: var(--warn-line);
@@ -501,7 +502,6 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
 
 .table-wrap { overflow: auto; border-top: 1px solid var(--border); }
 .table { width: 100%; border-collapse: collapse; }
-/* The name of a column: of a table, a list, the Stack, a panel, a guide's table, the Dashboard's */
 /* TABLES: one family for the card tables of every page (the lists, Containers, Images, the Dashboard, Gravitee Cloud). The head of the
    columns is 32 px of caption (12 px, medium, muted, sentence case); a group of rows opens with a band (.stack-sep, the Dashboard's
    .dash-sub); rows are 56, 48 or 40 px for one kind, cells centered on the row, hairlines between rows, a hover that tints. The first
@@ -509,7 +509,7 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
 .table th, .list-head, .stack-head, .panel-head, .dash-heads, .dash-label { font-size: var(--fs-1); line-height: var(--lh-1); font-weight: var(--fw-2); color: var(--muted); }
 .table th { height: var(--h-head); padding: 0 var(--pad); text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }
 /* A row is as high as a row of a list */
-.table td { height: 56px; padding: 0 var(--pad); border-bottom: 1px solid var(--border); vertical-align: middle; }
+.table td { height: var(--h-row); padding: 0 var(--pad); border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table tbody tr:last-child td { border-bottom: 0; }
 /* A row with a change that is not applied yet */
 .table tr.pending { background: color-mix(in srgb, var(--warn-soft) 50%, transparent); }
@@ -550,7 +550,7 @@ button.stack-sep { display: flex; align-items: center; gap: 8px; width: 100%; bo
 .list-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px var(--pad); }
 .list-tools .combo-btn { width: 190px; }   /* one width on every page, whatever its longest choice */
 .page-actions .combo-btn { width: 290px; }   /* where a playground deploys, "Deploy to" and the place ("Deploy to Development (My Account)" fits), cut with an ellipsis */
-.search .toggle-chip { height: 26px; border-radius: 6px; }   /* an option of a search, inside its field */
+.search .toggle-chip { height: var(--h-inner); border-radius: var(--r-inner); }   /* an option of a search, inside its field */
 /* What filters a list besides its search: at its right, and under it as one row once the line is too short */
 .list-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
@@ -578,7 +578,6 @@ button.stack-sep { display: flex; align-items: center; gap: 8px; width: 100%; bo
 .list-head, .stack-head { height: var(--h-head); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
 .list-rows { list-style: none; margin: 0; padding: 0; }
 .list-item + .list-item { border-top: 1px solid var(--border); }
-.list-item { scroll-margin-top: var(--head); }   /* a row brought into view by its address shows under the page's head */
 /* Two lines at a fixed height: a row never moves when its state changes */
 .list-row { height: var(--h-row); }
 /* A row that opens: a list item on its detail, a group of the Stack on its containers, a pack of the license on its
@@ -699,7 +698,6 @@ p.panel-row { padding-block: 9px; }
   .list-detail { grid-template-columns: minmax(0, 1fr); }
   /* The name keeps its star and its marks on its line, as wide as they are: the name gives way */
   .list-main { row-gap: var(--sp-1); }
-  .list-marks:not(:has(> :not(.star[aria-pressed="false"]))) { display: none; }
 }
 /* On a phone a row's buttons and icons keep one line, across the row: its buttons at its left, Start or Stop as wide as its word, its
    icons at its right, no empty slot */
@@ -713,6 +711,7 @@ p.panel-row { padding-block: 9px; }
 @media (hover: hover) {
   @container (max-width: 900px) {
     .list-row:not(:hover, :focus-within) .star[aria-pressed="false"] { display: none; }
+    .list-row:not(:hover, :focus-within) .list-marks:not(:has(> :not(.star[aria-pressed="false"]))) { display: none; }
   }
 }
 
@@ -807,7 +806,7 @@ p.panel-row { padding-block: 9px; }
 .combo-group { position: sticky; top: 0; z-index: 1; margin: 0 -4px; padding: 10px 14px 4px; background: var(--surface); }
 .combo-list > :first-child:not(.combo-group) { margin-top: 4px; }
 /* A title inside a group: a part of it, under a hairline, quieter than the group's own */
-.combo-subgroup { margin: 6px 0 0; padding: 10px 14px 4px 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-1); font-weight: var(--fw-1); line-height: var(--lh-1); }   /* in line with the names of the options, lighter than the group's title */
+.combo-subgroup { margin: 6px 0 0; padding: 10px 14px 4px 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-1); font-weight: var(--fw-1); line-height: var(--lh-1); }   /* in line with the names of the options */
 .combo-option {
   display: flex; align-items: center; gap: 8px; min-height: var(--h-option); padding: 0 10px; border-radius: var(--r-inner); cursor: pointer;
 }
@@ -848,7 +847,7 @@ p.panel-row { padding-block: 9px; }
 
 .drawer {
   position: fixed; right: 20px; bottom: 20px; z-index: 50; width: min(760px, calc(100vw - 40px));
-  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg);
   overflow: hidden; animation: pop-in var(--dur-1) var(--ease);
 }
 .job-state { flex: none; width: 12px; height: 12px; border-radius: 50%; color: var(--accent); }
@@ -874,8 +873,7 @@ p.panel-row { padding-block: 9px; }
 .job-step-status.failed { color: var(--err); }
 .job-step-status.warn { color: var(--warn); }
 .job-log-head { display: flex; align-items: center; justify-content: space-between; padding: 6px 12px 6px 16px; }
-/* Its buttons are words: the capitals of the head stop at them */
-.job-log-tools { display: flex; align-items: center; gap: 6px; text-transform: none; letter-spacing: 0; }
+.job-log-tools { display: flex; align-items: center; gap: 6px; }
 .drawer pre {
   margin: 0; min-height: 0; max-height: 240px; overflow: auto; padding: 10px 16px; background: var(--log-bg); flex: 1 1 auto;
   font: 12px/1.55 var(--mono); white-space: pre-wrap; word-break: break-word; color: var(--text-2);
@@ -892,6 +890,9 @@ dialog:has(> .dialog-x) form > h2 { padding-right: calc(var(--sp-5) + 12px); }
 dialog::backdrop { background: var(--backdrop, rgb(10 12 16 / .45)); backdrop-filter: blur(2px); }   /* a browser whose backdrop inherits nothing takes the light one */
 #confirm-text { margin: 8px 0 14px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.dialog-actions > .grow { flex: 1; }   /* what pushes the buttons after it to the end of the line */
+/* A large dialog is a column: its head, then what fills it */
+:is(.editor-dialog, .license-dialog, .welcome-dialog, .lab-dialog, .platform-wizard)[open] { display: flex; flex-direction: column; }
 /* The head of a large dialog and of the drawer: its title first, the cross that closes it last */
 .dialog-head { display: flex; align-items: center; gap: 10px; padding: 10px 10px 10px var(--pad); border-bottom: 1px solid var(--border); }
 .dialog-head > :last-child { margin-left: auto; }
@@ -1025,7 +1026,6 @@ dialog.catalog-sheet .choice-list { gap: 16px; }
   --pad: var(--sp-5);
   width: min(1200px, 96vw); height: min(720px, calc(100dvh - 48px)); max-width: none; max-height: none; padding: 0; overflow: hidden;
 }
-.platform-wizard[open] { display: flex; flex-direction: column; }
 /* Its steps in the middle of the dialog: the head's sides are even, its cross keeps its place at the edge */
 .platform-wizard > .dialog-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); padding-right: var(--pad); }
 .platform-wizard > .dialog-head > .icon-btn { grid-column: 3; justify-self: end; margin-right: calc(10px - var(--pad)); }

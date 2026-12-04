@@ -46,7 +46,7 @@ stylesheet is a token; a literal is a fault, but for a one-off geometry (a chart
 | Motion | `--dur-1` .12s, `--dur-2` .2s, `--dur-3` .6s, `--delay` .15s, `--ease` | Hovers, popovers and menus; larger moves (a chevron, the menu's width); the glide of a measure (a progress bar, the fill of a button at work); the wait before a bubble opens on hover. Nothing moves under `prefers-reduced-motion` but a slow spinner. A pulse and a spinner keep their own beat |
 
 Contrast of text, measured: `--ok` on `--ok-soft` 4.6:1 light, 8.2:1 dark; `--warn` 4.8 and 7.2; `--err` 6.0 and 5.7; `--info`
-5.4 and 8.1; `--muted` on `--surface` 5.8 and 5.6.
+5.4 and 8.1; `--muted` on `--surface` 5.8 and 5.6. The check of a done mark, `--surface` on `--ok`: 5.3:1 light, 10.6:1 dark.
 
 ### Components
 
@@ -1578,10 +1578,11 @@ dark, at 1440 and 900 px wide.
    - Light and dark, keyboard only: Tab goes through the head, each row and tile, with the same ring as every page.
 2. **The three lists.** Search (`/` focuses it), categories (several, then All), the toggle chips Running and Starred (kept
    at the next visit), the catalog picker, a star on a row (S on its toggle) and on a playground's page, the pager,
-   "Clear filters". A row opened and closed (a click on it, Enter or Space on its toggle, which says expanded or collapsed),
-   its detail with what uses it, the setup of a playground opened on its add-ons, the
-   file and key buttons of a row and of what its detail lists. A name in a detail and a "via" note lead to that row
-   (`#/addons/<id>`, in view and focused), Back returns.
+   "Clear filters". Under 900 px of card, the hollow star of a row with no other mark: always shown on a touch screen (375 px),
+   with a mouse only under the pointer or the focus, and no gap after the name at rest. A row opened and closed (a click on
+   it, Enter or Space on its toggle, which says expanded or collapsed), its detail with what uses it, the setup of a playground
+   opened on its add-ons, the file and key buttons of a row and of what its detail lists. A name in a detail and a "via" note
+   lead to that row (`#/addons/<id>`, in view and focused), Back returns.
 3. **Start and stop an add-on.** Its button says so at the click and fills, the activity chip too, the drawer has
    its bar. Once the job ended the button stays at work until the add-on runs, then says "✓ Start" and gives its face
    back, "Stop", after 100% for a moment when the job got all the way (not while a gateway it restarts still passes its health

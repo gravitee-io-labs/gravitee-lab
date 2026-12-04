@@ -1,8 +1,8 @@
 """The page and the Lab UI as files, without running them: what a module imports exists and what it exports is
 imported, the routes the page calls exist, the sprite has the icons the page draws and nothing more, every class of
-the stylesheets is used and every class the page writes is styled, Enter in a dialog of the page presses its action,
-every script of a CDN is pinned and checked by its hash, nothing of the page needs a script or a style the policy of its
-address would refuse, and every module is valid JavaScript."""
+the stylesheets is used and every class the page writes is styled, every color of a rule is a token, Enter in a dialog of
+the page presses its action, every script of a CDN is pinned and checked by its hash, nothing of the page needs a script
+or a style the policy of its address would refuse, and every module is valid JavaScript."""
 
 import http.client
 import itertools
@@ -247,6 +247,21 @@ class Styles(Case):
                     head = ""
                 else:
                     head += char
+
+    def test_every_color_of_a_rule_is_a_token(self):
+        """A color is a token of base.css, which the dark theme redefines: a literal (#fff) stays as it is in the dark, where the
+        surface it sits on is not. A mask's shape and the shade of a hover toward black (color-mix) are no color of their own."""
+        for sheet in sorted((WEB / "css").glob("*.css")):
+            if sheet.name == "base.css":
+                continue
+            text = re.sub(r"/\*.*?\*/", "", sheet.read_text(), flags=re.S)
+            for block in re.findall(r"\{([^{}]*)\}", text):
+                for declaration in block.split(";"):
+                    prop, _, value = declaration.partition(":")
+                    if "mask" in prop:
+                        continue
+                    value = re.sub(r"url\([^)]*\)|color-mix\((?:[^()]|\([^()]*\))*\)", "", value)
+                    self.assertNotRegex(value, r"#[0-9a-fA-F]{3,8}\b", f"{name(sheet)} writes a color literal: {declaration.strip()}")
 
 
 class Libraries(Case):
