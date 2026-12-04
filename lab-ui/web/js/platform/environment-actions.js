@@ -91,5 +91,5 @@ export function connectAccount(done) {
 // account is shown on the Gravitee Cloud page once it is connected
 document.addEventListener("lab:connect-cloud", () => connectAccount(() => {
   store.refresh();
-  location.hash = "#/cloud";
+  router.go("#/cloud");
 }));
