@@ -345,6 +345,19 @@ function poll() {
 const confirmRemove = (title, rows, label = "Remove") => effectsDialog({ title, options: [{ rows }], action: () => label, danger: () => true });
 const turnsOff = (addon) => (addon ? [{ name: addon.name, kind: "addon" }] : []);
 
+// A removal the Lab asks of the server, its steps one after the other: said Removed once all are done, else what refused one, which
+// stops it there
+async function removed(steps) {
+  try {
+    await steps();
+    toast("Removed");
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+const dropToken = (p, envId) => busy(`remote:${p.id}:token:${envId}`, "delete", api(`/api/platforms/${p.id}/environments/${encodeURIComponent(envId)}/token/delete`, {}));
+const dropGateway = (p, id) => busy(`remote:${p.id}:${id}`, "delete", api(`/api/platforms/${p.id}/gateways/${id}/delete`, {}));
+
 // What playgrounds deployed in a platform, one line each ("Acme Hostels: 3 APIs in Development")
 function deployed(p) {
   const environments = checks.get(p.id)?.environments || [];
@@ -359,12 +372,7 @@ async function removePlatform(p) {
     { label: "Turns off", items: here ? turnsOff(addonOf(p)) : [] },
     { label: "Stays there", items: [...gateways.map((g) => g.name), ...deployed(p)], note: true }];
   if (!(await confirmRemove(`Remove ${p.name}`, rows))) return;
-  try {
-    await busy(`remote:${p.id}`, "delete", api(`/api/platforms/${p.id}/delete`, {}));
-    toast("Removed");
-  } catch (err) {
-    toast(err.message, true);
-  }
+  await removed(() => busy(`remote:${p.id}`, "delete", api(`/api/platforms/${p.id}/delete`, {})));
   checks.delete(p.id);
   wide.delete(p.id);
   load();
@@ -381,12 +389,7 @@ async function removeGateway(p, id) {
   const rows = [{ label: "Removes", hint: elsewhere(gateway) ? "In Gravitee Cloud, connected from another machine" : "In Gravitee Cloud", items: [gateway.name], tone: "danger" },
     { label: "Turns off", items: gateway.here ? turnsOff(addonOf(p)) : [] }];
   if (!(await confirmRemove(`Remove gateway of ${byId(checks.get(p.id)?.environments || [], gateway.environmentId)?.name || gateway.name}`, rows))) return;
-  try {
-    await busy(`remote:${p.id}:${id}`, "delete", api(`/api/platforms/${p.id}/gateways/${id}/delete`, {}));
-    toast("Removed");
-  } catch (err) {
-    toast(err.message, true);
-  }
+  await removed(() => dropGateway(p, id));
   check(p.id);
   store.refresh();
 }
@@ -398,12 +401,7 @@ async function removeToken(p, id) {
   const rows = [{ label: "Removes", items: [`Cloud Token of ${env.name}`], tone: "danger" },
     { label: "Stays there", items: [`the token in ${kindOf(p).name}`], note: true }];
   if (!(await confirmRemove("Remove Cloud Token", rows))) return;
-  try {
-    await busy(`remote:${p.id}:token:${id}`, "delete", api(`/api/platforms/${p.id}/environments/${encodeURIComponent(id)}/token/delete`, {}));
-    toast("Removed");
-  } catch (err) {
-    toast(err.message, true);
-  }
+  await removed(() => dropToken(p, id));
   check(p.id);
   store.refresh();
 }
@@ -420,13 +418,10 @@ async function stopUsing(p, env) {
     { label: "Turns off", items: own.some((g) => g.here) ? turnsOff(addonOf(p)) : [] },
     { label: "Stays there", items: [...(token ? [`the token in ${kindOf(p).name}`] : []), ...st.deployed.map((d) => `${d.name}: ${seeded(d).join(", ")}`)], note: true }];
   if (!(await confirmRemove(`Stop using ${env.name}`, rows, "Stop using"))) return;
-  try {
-    if (token) await busy(`remote:${p.id}:token:${env.id}`, "delete", api(`/api/platforms/${p.id}/environments/${encodeURIComponent(env.id)}/token/delete`, {}));
-    for (const g of own) await busy(`remote:${p.id}:${g.id}`, "delete", api(`/api/platforms/${p.id}/gateways/${g.id}/delete`, {}));
-    toast("Removed");
-  } catch (err) {
-    toast(err.message, true);
-  }
+  await removed(async () => {
+    if (token) await dropToken(p, env.id);
+    for (const g of own) await dropGateway(p, g.id);
+  });
   check(p.id);
   store.refresh();
 }

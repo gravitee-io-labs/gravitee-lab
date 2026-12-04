@@ -1902,13 +1902,16 @@ test("Stop using an environment removes its token and its gateways with one conf
 });
 
 test("Stop using says a failure and stops there", async () => {
-  await open(ok([gateway({ here: true, connection: "CONNECTED" })], { Development: VALID }));
-  server.refuse = (path) => (path.endsWith("/gateways/g1/delete") ? "Gravitee Cloud refuses this token" : "");
+  // Two gateways the Lab keeps: the one that runs here goes last, and is not asked for once the first is refused
+  await open(ok([gateway({ id: "g0", name: "lab-before" }), gateway({ here: true, connection: "CONNECTED" })], { Development: VALID }));
+  server.refuse = (path) => (path.endsWith("/gateways/g0/delete") ? "Gravitee Cloud refuses this token" : "");
   menu(envMore("Development"));
   await choose("Stop using Development");
   page.ids.toasts.replaceChildren();
   await answer(true);
   assert.deepEqual(toasts(), ["Gravitee Cloud refuses this token"]);
+  assert.deepEqual(posted("/delete").map((c) => c.path), ["/api/platforms/cloud-eu/environments/env-development/token/delete",
+    "/api/platforms/cloud-eu/gateways/g0/delete"]);
   platformsPage.hide();
 });
 
