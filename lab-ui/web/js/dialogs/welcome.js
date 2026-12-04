@@ -126,8 +126,7 @@ function stepOf(id) {
   return failure() ? { state: "attention", line: "Did not start" } : { state: "todo", line: "Not started yet" };
 }
 
-const TITLE = { machine: "Your machine", core: () => product(), start: "Start" };
-const title = (id) => (typeof TITLE[id] === "function" ? TITLE[id]() : TITLE[id]);
+const title = (id) => (id === "core" ? product() : { machine: "Your machine", start: "Start" }[id]);
 
 function railHtml() {
   const mark = (id, i, { state }) => ({ done: icon("check"), attention: icon("alert"), checking: '<span class="spinner" aria-hidden="true"></span>' }[state]
@@ -364,10 +363,8 @@ async function show(step = null) {
     if (!machine.report) await refreshMachine(true);
     step = stepOf("machine").state === "done" ? "guide" : "machine";
   }
-  current = step;
-  render();
   if (!dialog.open) dialog.showModal();
-  $(".welcome-actions .btn.primary, .welcome-actions .btn:last-child", dialog)?.focus();
+  go(step);
   store.refreshPlaces();
   License.load();   // who is invited follows the license and GRAVITEE_EMPLOYEE, read again at each opening: its notify draws this again
 }
