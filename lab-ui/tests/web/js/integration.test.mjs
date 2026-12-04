@@ -94,7 +94,7 @@ test("the holder is the last click, whatever the order they end in; a click alon
   assert.equal(store.pending.has("catalog-op:refused"), false);
 });
 
-// --- The timer of the menu ------------------------------------------------------------------------------------------------------------
+// --- The menu: its timer and its separators -------------------------------------------------------------------------------------------
 
 test("a menu whose button is drawn away closes once the state is drawn, on a timer with the delay a browser reads", () => {
   store.state = lab();
