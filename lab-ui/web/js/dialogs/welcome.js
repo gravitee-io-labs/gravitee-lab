@@ -5,7 +5,7 @@
 // your machine while a line of it is red; the notices about Docker on your machine. What it says follows the lab while it is open.
 
 import { $, esc, icon, setHTML, recall, remember, store } from "../core.js";
-import { paintBusy, licenseForm, contentLead, setOff, statusHtml, progressBar, paintProgress, safeHref } from "../components/ui.js";
+import { paintBusy, LICENSE_FORM, contentLead, setOff, statusHtml, progressBar, paintProgress, safeHref } from "../components/ui.js";
 import { runPlatform, showOutput } from "../activity/jobs.js";
 import { CHOICES, coreOf, onCloud, movable, linkedPlaces, chooseCore, environmentControl, pickEnvironment, runCore, gatewayWhy } from "../platform/core-choice.js";
 import { License } from "./license.js";
@@ -163,7 +163,7 @@ function startPanel() {
   const cloud = onCloud(), why = failure();
   const unlicensed = store.state?.license?.status === "none";
   const license = unlicensed ? `<div class="welcome-license">${icon("key")}<span>No license: Enterprise features are off</span>
-      <button class="btn" ${licenseForm()}>Set license</button></div>` : "";
+      <button class="btn" ${LICENSE_FORM}>Set license</button></div>` : "";
   const first = cloud ? `Start all starts the hybrid gateway of ${esc(coreOf().name)} and the rest of the platform on this machine.`
     : "Its first start downloads about 15 GB of images: about 10 to 15 minutes.";
   if (running()) {

@@ -5,8 +5,8 @@
 
 import { $, $$, esc, icon, setHTML, loading, api, store, router, recall, remember, hrefOf, ID_PATTERN, splitKey, credHtml, catalogRows } from "../core.js";
 import { effectsDialog, paintLinks, platformLinks, progressBar, dockerDown, stateDot, toast, openMenu, originLink, catalogNeed,
-  actionButton, paintActions, planRows, accepted, itemLink, openButton, noteHtml, licenseForm, starButton, toggleStar, pluginWords,
-  GAP, applyBadge, TURNS, fileButtons } from "../components/ui.js";
+  actionButton, paintActions, planRows, accepted, itemLink, openButton, noteHtml, LICENSE_FORM, starButton, toggleStar, pluginWords,
+  GAP, applyBadge, TURNS, fileButtons, settingsButton } from "../components/ui.js";
 import { runJob, busy, showOutput, cancelJob, jobTitle } from "../activity/jobs.js";
 import { openFile, openSettings } from "../dialogs/editor.js";
 import { share, home } from "../dialogs/create.js";
@@ -554,9 +554,7 @@ function prepGroups(item) {
 
 // What answers a line: the key of the settings of the item it names (an add-on, or the playground itself), or the form
 // that takes a new license, a button of its words
-const settingsButton = (it) => (it.target
-  ? `<button class="icon-btn" data-settings="${esc(`${it.target.kind}:${it.target.id}`)}" data-tip="Settings" aria-label="Settings">${icon("key")}</button>`
-  : `<button class="btn" ${licenseForm()}>Set license</button>`);
+const lineButton = (it) => (it.target ? settingsButton(it.target) : `<button class="btn" ${LICENSE_FORM}>Set license</button>`);
 
 // The button of a line of a remote place that the person answers here, `fix` being what it lacks: a plus creates the hybrid
 // gateway of the environment, a key gives it its Cloud Token (or replaces the one it has)
@@ -579,7 +577,7 @@ const elsewhere = (target) => target && !(target.kind === "playground" && target
 const prepItem = (it, cls) => `<li class="pg-prep-item ${cls}">
   <span class="pg-prep-icon">${PREP_ICON[cls]}</span>
   <span class="pg-prep-name">${elsewhere(it.target) ? itemLink(it.target, it.name) : it.plugin ? pluginName(it.plugin) : esc(it.name)}</span>
-  <span class="pg-prep-action">${esc(it.action)}${it.file ? settingsButton(it) : ""}${it.fix ? fixButton(it.fix) : ""}${it.button || ""}</span>
+  <span class="pg-prep-action">${esc(it.action)}${it.file ? lineButton(it) : ""}${it.fix ? fixButton(it.fix) : ""}${it.button || ""}</span>
   ${it.sub || it.help ? `<div class="pg-prep-more">
     ${it.reason ? applyBadge(it.reason) : it.sub ? `<div class="sub">${esc(it.sub)}</div>` : ""}
     ${it.help ? `<div class="pg-prep-help">${helpHtml(it.help, it.variable)}</div>` : ""}</div>` : ""}</li>`;
