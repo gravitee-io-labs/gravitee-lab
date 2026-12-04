@@ -221,6 +221,11 @@ class GitTrees(WithGit):
             for entry in listing.entries():
                 self.assertEqual(f"file {int(entry.path[-7:-4])}\n".encode(), listing.read(entry.path))
         self.assertLessEqual(spy.call_count, 8, "250 files were read with a git for each, not a batch")
+        repo, commit = self.commit_of({"a.txt": "a" * 50, "b.txt": "b" * 60, "c.txt": "c" * 60})
+        self.patch(tree, "CACHE_BYTES", 100)
+        listing = tree.GitTree(repo, commit)
+        self.assertEqual(b"a" * 50, listing.read("a.txt"), "the files read ahead fill the cache: the one asked for stays")
+        self.assertEqual(b"b" * 60, listing.read("b.txt"))
 
     def test_a_blob_over_the_limit_is_not_read(self):
         repo, commit = self.commit_of({"big.txt": "x" * 200, "small.txt": "x"})

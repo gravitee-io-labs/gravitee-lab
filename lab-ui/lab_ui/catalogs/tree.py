@@ -298,15 +298,15 @@ class GitTree(Tree):
             loaded = dict(store.blobs(self.git_dir, [self._oids[name] for name in wanted]))
         except (gitx.CatalogError, ValueError):
             return False
+        # Room is made for the whole batch before any of it is kept, so that the file asked for is never the one cleared
+        if self._cached + sum(len(loaded.get(self._oids[name], b"")) for name in wanted) > CACHE_BYTES:
+            self._cache.clear()
+            self._cached = 0
         for name in wanted:
             data = loaded.get(self._oids[name])
-            if data is None:
-                continue
-            if self._cached + len(data) > CACHE_BYTES:
-                self._cache.clear()
-                self._cached = 0
-            self._cache[name] = data
-            self._cached += len(data)
+            if data is not None:
+                self._cache[name] = data
+                self._cached += len(data)
         return path in self._cache
 
 
