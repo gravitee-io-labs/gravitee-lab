@@ -284,6 +284,9 @@ class Command(Case):
     def test_a_refusal_is_one_line_on_standard_error_and_exit_2(self):
         code, out, err = self.run_main("1.2")
         self.assertEqual((code, out, err), (2, "", "VERSION is three numbers, for example 1.5.0.\n"))
+        for error in (OSError("disk full"), release.gitx.CatalogError("git_failed", "disk full", 502)):
+            self.patch(release, "release", side_effect=error)
+            self.assertEqual(self.run_main("1.0.0")[0::2], (2, "disk full\n"))
 
     def test_a_usage_mistake_is_exit_2_too(self):
         out, err = io.StringIO(), io.StringIO()
