@@ -1,8 +1,8 @@
 """install.ps1, which runs on Windows only: read here as a file and, where PowerShell is installed, parsed by it. What Windows
 PowerShell 5.1, the one every Windows has, needs of it: ASCII (it reads no other encoding without a byte order mark), LF line
 ends as every file of the project has, and no syntax of PowerShell 7 alone. What keeps its look right: a program whose error
-output it drops runs inside Silently, as 5.1 shows that output as its own red error otherwise. And what it tells a person: the
-pages it links to have the heading it names."""
+output it drops runs inside Silently, as 5.1 shows that output as its own red error otherwise, and no parameter hides a mark
+the helpers read. And what it tells a person: the pages it links to have the heading it names."""
 
 import json
 import os
@@ -57,6 +57,13 @@ class InstallPs1(unittest.TestCase):
         loud = [f"{number}: {line.strip()}" for number, line in enumerate(self.text.splitlines(), 1)
                 if dropped.search(line) and not line.lstrip().startswith("#") and "Silently {" not in line]
         self.assertEqual(loud, [])
+
+    def test_no_parameter_hides_the_marks_the_helpers_read(self):
+        # A function sees the variables of the one that called it: a parameter named as a mark hides it from the helpers it calls
+        marks = set(re.findall(r"\$(\w+)", re.search(r"(?m)^\s+(\$good, .*?) = ", self.text).group(1))) | {"help", "frames", "live"}
+        for name, params in re.findall(r"function (\w+)\(([^)]*)\)", self.text):
+            with self.subTest(function=name):
+                self.assertEqual(marks & set(re.findall(r"\$(\w+)", params)), set())
 
     def test_the_pages_it_links_to_have_the_headings_it_names(self):
         links = set(re.findall(r"docs/([\w-]+\.md)#([\w-]+)", self.text))

@@ -94,7 +94,7 @@
     # What the person does outside this window for a step to go on (a window of Windows, a setting): a line that stays
     function Note($text) { Fold $text | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray } }
     # The end: the step that failed with the last lines of its tool, what to do, and where to read more
-    function Halt($label, $text, $more, $said) {
+    function Halt($label, $text, $page, $said) {
         if ($label) { Mark $bad Red $label '' }
         $lines = @($said | ForEach-Object { "$_" } | Where-Object { $_.Trim() } | Select-Object -Last 6)
         if ($lines) {
@@ -103,7 +103,7 @@
         }
         Write-Host ''
         Fold $text | ForEach-Object { Write-Host $_ -ForegroundColor Red }
-        Write-Host "  Help: $(if ($more) { $more } else { $help })" -ForegroundColor DarkGray
+        Write-Host "  Help: $(if ($page) { $page } else { $help })" -ForegroundColor DarkGray
         Write-Host ''
     }
     # A stop for a step the person finishes outside, a restart or a sign-out: no failure, so the step's mark says it is done,
