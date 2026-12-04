@@ -622,40 +622,39 @@ def _audiences(folder, ns, summary, notes):
     return found
 
 
-def _items(target, folder, summary, args, notes):
-    """The items half of a check, with Compose: `catalog_problems` and the units for the rules of the images. An added catalog
-    is read in the Lab's project. A folder is read through a temporary link into a copy of it (check.temporary_link), so that the
-    Lab's own folder and `catalogs.json` stay as they are. Answers Items."""
-    if target.kind == "catalog":
-        try:
-            check.available(target.ns)
-        except check.Unavailable as error:
-            raise Usage(str(error)) from None
-        with check.scrubbed():
-            built, inputs = check.loaded()
-            try:
-                found = check.catalog_problems(target.ns, built, inputs)
-            except check.ComposeGone:
-                return Items([], [], None, [check.NO_COMPOSE])
-            return Items(check.as_problems(found, built, target.ns, (paths.ROOT, target.path)), check.catalog_files(target.ns),
-                         check.audit_units(target.ns, built, inputs), [])
-    ns, problems = _descriptor(folder, summary, notes)
-    if ns is None:
-        return Items(problems, [], None, [])
-    needs = sorted(summary.get("requires_catalogs") or {})
-    try:
-        check.needs_here(ns, needs, registry.inputs())
-    except check.Unavailable as error:
-        raise Usage(str(error)) from None
-    audiences = _audiences(target.path, ns, summary, notes) if args.online else None   # its origin is in the folder it was cloned to
-    with check.temporary_link(folder, ns, needs, audiences) as linked, check.scrubbed():
+def _read_items(ns, hide):
+    """The items of `ns`, read in the scrubbed environment: its problems (the paths in `hide` taken out of them), its files and
+    its units. Compose going away while they are read is a skip."""
+    with check.scrubbed():
         built, inputs = check.loaded()
         try:
             found = check.catalog_problems(ns, built, inputs)
         except check.ComposeGone:
             return Items([], [], None, [check.NO_COMPOSE])
-        hide = (linked.root / paths.CATALOGS_DIR / ns, linked.root, linked.lab, linked.folder)
         return Items(check.as_problems(found, built, ns, hide), check.catalog_files(ns), check.audit_units(ns, built, inputs), [])
+
+
+def _needs(ns, summary):
+    """The catalogs a folder's catalog.yml includes from, sorted; check.Unavailable when one is not here."""
+    needs = sorted(summary.get("requires_catalogs") or {})
+    check.needs_here(ns, needs, registry.inputs())
+    return needs
+
+
+def _items(target, folder, summary, args, notes):
+    """The items half of a check, with Compose: `catalog_problems` and the units for the rules of the images. An added catalog
+    is read in the Lab's project. A folder is read through a temporary link into a copy of it (check.temporary_link), so that the
+    Lab's own folder and `catalogs.json` stay as they are. Answers Items."""
+    if target.kind == "catalog":
+        check.available(target.ns)
+        return _read_items(target.ns, (paths.ROOT, target.path))
+    ns, problems = _descriptor(folder, summary, notes)
+    if ns is None:
+        return Items(problems, [], None, [])
+    needs = _needs(ns, summary)
+    audiences = _audiences(target.path, ns, summary, notes) if args.online else None   # its origin is in the folder it was cloned to
+    with check.temporary_link(folder, ns, needs, audiences) as linked:
+        return _read_items(ns, (linked.root / paths.CATALOGS_DIR / ns, linked.root, linked.lab, linked.folder))
 
 
 class Pulled(NamedTuple):
@@ -891,11 +890,7 @@ def _folder_index(path):
             complain("catalog.py: no index was made: " + re.sub(r"^the items: |, so the units were not read$", "", notes[-1]
                                                                    if notes else "catalog.yml cannot be used"))
         return None
-    needs = sorted(summary.get("requires_catalogs") or {})
-    try:
-        check.needs_here(ns, needs, registry.inputs())
-    except check.Unavailable as error:
-        raise Usage(str(error)) from None
+    needs = _needs(ns, summary)
     with check.temporary_link(path, ns, needs), check.scrubbed():
         return manifest.render_index(manifest.build_index(ns))
 
@@ -906,10 +901,7 @@ def index(args):
     _compose()
     target = _target(args.target)
     if target.kind == "catalog":
-        try:
-            check.available(target.ns)
-        except check.Unavailable as error:
-            raise Usage(str(error)) from None
+        check.available(target.ns)
         with check.scrubbed():
             text = manifest.render_index(manifest.build_index(target.ns))
     else:
@@ -1059,10 +1051,7 @@ def main(argv=None):
     try:
         with _at_the_engine():
             return args.function(args) or 0
-    except Usage as error:
-        complain(f"catalog.py: {error}")
-        return 2
-    except check.Unavailable as error:
+    except (Usage, check.Unavailable) as error:
         complain(f"catalog.py: {error}")
         return 2
     except CatalogError as error:
