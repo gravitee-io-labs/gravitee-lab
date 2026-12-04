@@ -344,6 +344,9 @@ class Rendering(unittest.TestCase):
             meta = catalog_meta(render(name=name)["catalog.yml"].decode())
             self.assertEqual(meta["name"], name)
             self.assertEqual(meta["id"], "acme-hub")
+        # Written by hand in single quotes, where '' is an apostrophe and does not end the scalar before its #
+        text = render(name="x")["catalog.yml"].decode().replace('name: "x"', "name: 'It''s # one hub'   # the name")
+        self.assertEqual(catalog_meta(text)["name"], "It's # one hub")
 
     def test_the_standard_json_is_the_example_of_section_3_2(self):
         text = render()[".github/standard.json"].decode()
