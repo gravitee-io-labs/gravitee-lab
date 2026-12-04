@@ -507,10 +507,10 @@ def overflows(entries: Iterable[Entry]) -> List[Overflow]:
 
 
 def selected(entries: Iterable[Entry]) -> Tuple[List[Entry], int]:
-    """(kept, ignored): the files of a listing that are installed, in the order given, and the number of files that are
-    not but count as refused. It is `rejections` read the other way, and `rejections` names the rules: `kept` are the
-    files it does not refuse (`catalog.yml` and the files of the complete units below `addons/`, `setups/` and
-    `playgrounds/`), `ignored` is the number it refuses. A listing over a limit of this module (ST10, `overflows`) is
+    """(kept, ignored): the files of a listing that are installed, in the order given, and the number of files refused. It
+    is `rejections` read the other way, and `rejections` names the rules: `kept` are `catalog.yml` and the files of the
+    complete units below `addons/`, `setups/` and `playgrounds/` that it does not refuse, `ignored` is the number it
+    refuses. A listing over a limit of this module (ST10, `overflows`) is
     `too_large`, not a quiet subset. Pure: it reads nothing and writes nothing."""
     entries = list(entries)
     codes, kept, over = _judge(entries)
