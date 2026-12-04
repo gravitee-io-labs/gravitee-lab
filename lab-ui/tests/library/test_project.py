@@ -1529,7 +1529,7 @@ class Gathered(AsOwn):
     def test_the_environment_of_the_process_is_gathered(self):
         self.folder(paths, project, envfiles, files={CORE: ""})
         self.patch(project, "_resolved", return_value={})
-        self.patch(project, "_raw", lambda path: ({"services": {}}, None))
+        self.patch(project, "_raw", lambda path, **how: ({"services": {}}, None))
         self.patch(compose, "includes", return_value=[])
         self.patch(compose, "variables", return_value=[])
         with mock.patch.dict("os.environ", {"WELCOME_PASSWORD": "shell"}):
@@ -1546,7 +1546,7 @@ class License(AsOwn):
         self.folder(paths, project, envfiles, files={CORE: ""})
         self.patch(project, "_cache", {"key": None, "project": None, "inputs": None})
         self.patch(project, "_resolved", return_value={})
-        self.patch(project, "_raw", lambda path: (self.CORE_LICENSE, None))
+        self.patch(project, "_raw", lambda path, **how: (self.CORE_LICENSE, None))
         self.patch(compose, "includes", return_value=[])
         self.patch(compose, "variables", return_value=[])
         # A license is genuine when its text says so
@@ -1565,7 +1565,7 @@ class License(AsOwn):
                 self.assertIs(project.gather()["license_usable"], usable)
 
     def test_nothing_reads_a_license_when_no_core_service_does(self):
-        self.patch(project, "_raw", lambda path: ({"services": {"gateway": {}}}, None))
+        self.patch(project, "_raw", lambda path, **how: ({"services": {"gateway": {}}}, None))
         self.write(".env", "GRAVITEE_LICENSE=genuine\n")
         self.assertIs(project.gather()["license_usable"], False)
 

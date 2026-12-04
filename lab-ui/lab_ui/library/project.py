@@ -594,7 +594,7 @@ def _read_raw(file, reach):
     skip = reach["missing"]
 
     def read():
-        raw, problem = _raw(file, skip=skip) if skip else _raw(file)
+        raw, problem = _raw(file, skip=skip)
         return {"raw": raw, "problem": problem}
     return _remembered(f"raw:{file}", _stamp(reach["files"], skip), read, _answered)
 
@@ -2173,7 +2173,7 @@ def read_own(file):
     held = held_reasons(reach, bad)
     if held:
         return None, held[0]
-    config, problem = _raw(file, skip=reach["missing"]) if reach["missing"] else _raw(file)
+    config, problem = _raw(file, skip=reach["missing"])
     return config, (None if config is not None else compose.cause((problem or {}).get("message") or "", reach["targets"]))
 
 
