@@ -13,14 +13,14 @@ request's commit to, because a push runs every workflow of the pushed commit wit
     e2e-gate PATH --change DIR --sha SHA
         E2E03 again, in the job that holds the license: the head can move between the plan and that job.
 
-    E2E01  An item whose own services (`project._own`: neither the core's nor an included unit's) reference the license variable in
-           `environment`, `env_file`, `command` or a build argument. Otherwise a unit could map the license into a container of its own
-           and send it out over open egress, and after a human review that would look like the legitimate use of the variable by the
-           platform's services. Only an overlay on a core service may read it. How it is found: the unit is read again by Compose, in
-           the scrubbed environment of 5.5, with the variable set to a marker made at random for this run, and a service of the unit's own
-           whose resolved definition holds the marker reads the license, whichever way the file wrote it (an alias, a block scalar, a
-           `$${...}` that is not a reference, an `env_file`). The summary says `Surface reads: license` for a unit whose files reference
-           the variable at all (REVIEWING.md asks about it).
+    E2E01  An item with a service that is not the core's (its own, or one of a unit it includes, with whatever the item overlays on
+           it) that references the license variable in `environment`, `env_file`, `command` or a build argument. Otherwise a unit could
+           map the license into a container that is not the platform's and send it out over open egress, and after a human review that
+           would look like the legitimate use of the variable by the platform's services. Only an overlay on a core service may read it.
+           How it is found: the unit is read again by Compose, in the scrubbed environment of 5.5, with the variable set to a marker made
+           at random for this run, and a service that is not the core's whose resolved definition holds the marker reads the license,
+           whichever way the file wrote it (an alias, a block scalar, a `$${...}` that is not a reference, an `env_file`). The summary
+           says `Surface reads: license` for a unit whose files reference the variable at all (REVIEWING.md asks about it).
     E2E02  A pull request tried from a ref other than `main`.
     E2E03  A head that is not the commit given.
     E2E04  A bad input: a commit that is not 40 hexadecimal characters, an `--items` word that does not name an item or starts with a
@@ -42,6 +42,8 @@ import re
 import secrets
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
+from ... import paths
+from ...docker import compose
 from .. import gitx, report, tree as trees
 from ..report import Problem
 from ..rules import catalog_meta
@@ -185,18 +187,24 @@ def folder_references_license(folder: str) -> bool:
     return False
 
 
+def core_services() -> frozenset:
+    """The services of the Lab's core file: the only ones whose definition may hold the license (an overlay on them). Read from the
+    Lab's own file, which a catalog's pull request cannot change."""
+    return frozenset(compose.top_keys((paths.ROOT / paths.CORE_FILE).read_text(encoding="utf-8"), "services"))
+
+
 class Surface(NamedTuple):
-    """What the license reaches in a unit: the own services that read it (E2E01), and whether its files reference it at all."""
+    """What the license reaches in a unit: the services that are not the core's and read it (E2E01), and whether its files reference
+    it at all."""
     own: List[str]
     reads: bool
 
 
 def license_surface(unit, root: str, tree=None) -> Surface:
-    """E2E01 for a loaded unit: its own services whose resolved definition holds a marker that only this run knows, set as the license
-    variable. The unit must be resolvable with it (`Loaded.resolve`); one that is not is Unavailable, because the run that follows holds
-    the real license."""
-    if not unit.own:   # (it defines no service of its own: there is none that could read the license)
-        return Surface([], unit_references_license(unit, root, tree))
+    """E2E01 for a loaded unit: the services of its resolved configuration that are not the core's (its own, and those of the units it
+    includes, which it may overlay) whose definition holds a marker that only this run knows, set as the license variable. The unit
+    must be resolvable with it (`Loaded.resolve`); one that is not is Unavailable, because the run that follows holds the real
+    license."""
     marker = "LABMARK-" + secrets.token_hex(12)
     try:
         resolved = unit.resolve({LICENSE_VARIABLE: marker})
@@ -204,10 +212,10 @@ def license_surface(unit, root: str, tree=None) -> Surface:
         raise Unavailable(f"{unit.key} could not be read again to look for the license: "
                           + report.printable(str(error))[:120]) from None
     services = resolved.get("services") if isinstance(resolved, dict) else None
+    core = core_services()
     exposed = []
-    for name in unit.own:
-        definition = (services or {}).get(name) if isinstance(services, dict) else None
-        if definition is not None and marker in json.dumps(definition, default=str):
+    for name, definition in (services.items() if isinstance(services, dict) else ()):
+        if name not in core and definition is not None and marker in json.dumps(definition, default=str):
             exposed.append(str(name))
     return Surface(sorted(exposed), unit_references_license(unit, root, tree))
 
