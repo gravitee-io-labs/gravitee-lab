@@ -181,7 +181,9 @@ class Dialogs(Case):
 
     def test_enter_in_a_dialog_of_the_page_presses_its_action(self):
         # Enter submits a form through its first submit button, hidden or not: any other button that is one would answer for it
-        for dialog, form in re.findall(r'<dialog id="([\w-]+)".*?<form method="dialog">(.*?)</form>', INDEX, re.S):
+        dialogs = re.findall(r'<dialog id="([\w-]+)"[^>]*>\s*<form method="dialog">(.*?)</form>', INDEX, re.S)
+        self.assertTrue(dialogs, "the page's dialogs are found")
+        for dialog, form in dialogs:
             submits = [button for button in re.findall(r"<button\b[^>]*>", form) if 'type="button"' not in button]
             self.assertEqual([re.search(r'id="([\w-]+)"', button)[1] for button in submits], [f"{dialog}-ok"], dialog)
 
