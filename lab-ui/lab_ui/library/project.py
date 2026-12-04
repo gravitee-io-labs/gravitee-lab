@@ -1442,8 +1442,7 @@ def unit_asks(kind, unit, project):
     it, or what it brings, sets a service of API Management's control plane) and that it wait for none (`uses`). What it
     sets on the gateway, or waits for it, goes to the gateway of the platform. The add-on that runs a platform's gateway
     asks for nothing: it is the gateway."""
-    ids = [unit["id"]] if kind == "addon" else list(unit.get("members") or [])
-    ids = [*ids, *(uid for uid in (brought(unit) if kind == "addon" else ()) if uid not in ids)]
+    ids = [unit["id"], *brought(unit)] if kind == "addon" else list(unit.get("members") or [])
     gateway = any((project["addons"].get(uid) or {}).get("gateway") for uid in ids)
     found = [] if gateway else list(apart(ids, project))
     features = sorted({feature for uid in ids for feature in _apim_features((project["addons"].get(uid) or {}).get("requires"))})
