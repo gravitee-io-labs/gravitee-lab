@@ -275,8 +275,8 @@ def resolves(base: str, target: str, files: Set[str], folders: Set[str]) -> Opti
 
 def _svg_text(source: str) -> Optional[str]:
     """The text of a `data:image/svg...` source: base64 decoded, or percent-decoded; None if it cannot be read."""
-    head, _, body = source.partition(",")
-    if not _:
+    head, comma, body = source.partition(",")
+    if not comma:
         return None
     if ";base64" in head.lower():
         try:
@@ -400,17 +400,16 @@ def check(tree, ctx=None) -> List[Problem]:
         folders.update("/".join(parts[:count]) for count in range(1, len(parts)))   # would cost the square of its depth
     found: List[Problem] = []
     for entry in entries:
-        name = basename(entry.path).lower()
-        if entry.mode not in REGULAR or entry.size > read_limit(entry.path):
+        name, limit = basename(entry.path).lower(), read_limit(entry.path)
+        if not name.endswith((".md", ".markdown", ".svg")) or entry.mode not in REGULAR or entry.size > limit:
             continue
-        if name.endswith((".md", ".markdown")):
-            data = tree.read(entry.path, read_limit(entry.path))
-            if data is not None:
-                found += check_markdown(entry.path, text_of(data), files, folders)
-        elif name.endswith(".svg"):
-            data = tree.read(entry.path, read_limit(entry.path))
-            if data is not None:
-                what = svg_active(text_of(data))
-                if what:
-                    found.append(problem(RULES, "GD05", entry.path, what=what))
+        data = tree.read(entry.path, limit)
+        if data is None:
+            continue
+        if name.endswith(".svg"):
+            what = svg_active(text_of(data))
+            if what:
+                found.append(problem(RULES, "GD05", entry.path, what=what))
+        else:
+            found += check_markdown(entry.path, text_of(data), files, folders)
     return found
