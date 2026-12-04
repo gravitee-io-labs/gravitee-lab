@@ -642,7 +642,7 @@ class Audit(Case):
         self.assertEqual((NA, "the Lab is public: no key reads it"), (public.status, public.now))
         scene = Scene("org-private")
         scene.table["GET repos/acme-labs/lab"] = Reply(200, {"private": False})
-        self.assertIn("A public Lab needs no key", scene.finding("lab.key").fix)
+        self.assertIn("A public Lab needs no key: remove LAB_DEPLOY_KEY from both stores", scene.finding("lab.key").fix)
         for store in ("actions", "dependabot"):
             scene.set(f"/{store}/secrets", {"total_count": 0, "secrets": []})
         self.says(scene, "lab.key", NA, "the Lab is public: no key reads it")

@@ -923,7 +923,7 @@ class _Audit:
             if self.secret_state.endswith("in no store"):
                 return self.add("lab.key", NA, now="the Lab is public: no key reads it")
             return self.add("lab.key", MANUAL, now=self.secret_state,
-                            fix="A public Lab needs no key: remove LAB_DEPLOY_KEY from both stores and the deploy key "
+                            fix=f"A public Lab needs no key: remove {LAB_SECRET} from both stores and the deploy key "
                                 "from the Lab repository")
         self.add("lab.key", MANUAL, now=self.secret_state, fix="\n".join([
             "d=$(mktemp -d)", f"ssh-keygen -t ed25519 -N '' -C \"lab-read-{self.repo}\" -f \"$d/key\"",
