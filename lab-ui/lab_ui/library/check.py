@@ -39,14 +39,14 @@ from ..catalogs.report import ERROR, WARNING, Problem, render
 from ..catalogs.rules import secrets
 from ..catalogs.tree import ListTree, read_inside
 from ..paths import CORE_FILE, KINDS, NOUNS, ROOT
-from .project import PAGES, REACH_LIMIT, TEXT_LIMIT, _read as read_project_file, apart, brought, conflict_id, forget, loaded
+from .project import (PAGES, REACH_LIMIT, TEXT_LIMIT, _read as read_project_file, apart, brought, conflict_id, forget, loaded,
+                      steps)
 
 # What x-gravitee can say, of any item: a key outside it is read by nothing, and so does nothing (a typo, or a key
 # the Lab UI does not know)
 META = {"kind", "name", "description", "category", "conflicts", "requires", "tags", "source", "duration", "first_start",
         "accounts", "consoles", "terminal", "gateway", "tested", "host_access", "copy_of", "private_from", "private_id"}
 KEY_OF = {"gateway": "addon", "tested": "playground", "terminal": "playground"}   # the keys that only one kind of item reads
-PARTS = {"consoles": ("console", "as")}   # the keys of an entry of a list written as a mapping: a persona's console
 # How long a guide takes or a first start takes, as the page says it: "35 min", "1 h", "1 h 30 min"
 DURATION = re.compile(r"(?:\d+ h(?: \d{1,2} min)?|\d+ min)")
 # What x-gravitee.requires can ask for: add-ons and setups are included instead
@@ -57,7 +57,6 @@ FRONTMATTER = re.compile(r"\A\s*---\n(.*?)\n---[ \t]*(?:\n|\Z)", re.S)   # the h
 AGENTS, CLAUDE = "AGENTS.md", "CLAUDE.md"   # what an agent reads, and the file that sends Claude Code to it
 NOT_SCANNED = {"local", "plugins", "node_modules", "venv", "__pycache__"}   # folders without files of the project
 FEATURE = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")   # a license feature, as the license model writes it
-STEP = re.compile(r"^## (\d+)\.", re.M)   # a numbered section of a guide: one of its steps
 # The end of a link of a guide: the title marked reads after its address ("…", '…' or (…)), then the parenthesis that closes it
 TITLE = r"""(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
 ACTION = re.compile(r'\]\(action:([^)"]*?)' + TITLE)   # an action link of a guide, [text](action:id)
@@ -373,7 +372,7 @@ def _guide(folder, accounts=()):
     several accounts of that user), and its copy fields a text to copy. A guide that is no plain file, or is over 1 MB, is
     not read (`_not_read` says so)."""
     text = _read(folder / "guide.md") or ""
-    numbers = [int(n) for n in STEP.findall(text)]
+    numbers = [number for number, _ in steps(text)]
     if numbers != list(range(1, len(numbers) + 1)):
         yield f"guide.md: number its steps 1, 2, 3 in order, not {', '.join(map(str, numbers))}"
     # An action link whose id is none is shown as plain text: say so, before it is shared

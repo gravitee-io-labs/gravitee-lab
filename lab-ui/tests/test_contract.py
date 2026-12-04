@@ -16,7 +16,8 @@ What it lists, and where each line comes from (`<kind>` is the first word of a l
     core.category                  the categories a unit's `category` may take (x-gravitee.categories)
     catalog.key                    the keys of x-gravitee-catalog in a catalog.yml (`manifest.KEYS`), and the parts of the
                                    ones that are mappings (`manifest.PARTS`)
-    unit.key                       the keys of `check.META` (with the kind that reads one) and of `check.REQUIRES`
+    unit.key                       the keys of `check.META` (with the kind that reads one) and of `check.REQUIRES`, and the
+                                   keys of a console written as a mapping (`project.CONSOLE_KEYS`)
     label                          the `io.gravitee.*` labels the Lab UI reads (the string constants of lab_ui/, and the
                                    console labels its pattern accepts: `io.gravitee.console.<id>.name|url|legacy`) and
                                    those the core carries
@@ -372,7 +373,7 @@ def stated(config=None, variables=None):
     names = [found["key"] for found in compose.variables(CORE_FILE)] if variables is None else variables
     items = core_items(config, names)
     items.update(catalog_items(manifest.KEYS, manifest.PARTS))
-    items.update(key_items(check.META, check.KEY_OF, check.REQUIRES, check.PARTS))
+    items.update(key_items(check.META, check.KEY_OF, check.REQUIRES, {"consoles": project.CONSOLE_KEYS}))
     items.update(label_items(paths.LAB_UI_DIR / "lab_ui", config, project.CONSOLE_LABEL))
     items.update({("label.value", f"{label}={value}"): "" for label, values in understood.LABEL_VALUES.items() for value in values})
     items.update(seed_items(ROOT / "seeder"))

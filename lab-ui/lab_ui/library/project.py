@@ -31,18 +31,24 @@ from ..catalogs import manifest, registry, renames, resolve, trust, understood
 from ..products import AM, APIM, APIM_FEATURES, APIM_HERE, DEPLOYED, LOCAL_PRODUCTS, SEEDED, SEEDED_HERE
 from ..paths import CORE_FILE, ENV_FILE, KINDS, LAB_DIR, ROOT
 
-SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|LICENSE|_KEY|(?:^|_)PAT(?:_|$)")   # the word PAT: a personal access token, never a _PATH
+# The settings the form masks: these names (the word PAT: a personal access token, never a _PATH), and every name the catalog
+# check takes for a secret (trust.SECRET_NAME: PASSWD, PASSPHRASE, APIKEY), so a setting it guards is never shown in clear
+SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|LICENSE|_KEY|(?:^|_)PAT(?:_|$)")
 LICENSE_KEY = "gravitee_license_key"   # where a Gravitee component reads its license, in its environment
 LICENSE_LABEL = "io.gravitee.license"   # `required` on a service that exits without a usable license
 CONSOLE_LABEL = re.compile(r"io\.gravitee\.console\.([a-z0-9-]+)\.(name|url|legacy|username|password)")
-CHAPTER = re.compile(r"^## \d+\.\s*(.+)$", re.M)   # the guide's numbered sections: "## 1. Semantic caching"
+# A step of a guide, "## 1. Semantic caching", and the line that opens or closes a fenced block, as the page reads them
+# (guidePages in js/pages/playground.js): a heading inside a block is code
+STEP = re.compile(r"## +([0-9]+)\.\s*(\S.*?)\s*$")
+FENCE = re.compile(r"\s*(?:```|~~~)")
 URL_PORT = re.compile(r"\w+://[^/:]+:(\d+)")
 BROUGHT = {"addon": "needs", "setup": "members", "playground": "addons"}   # where a unit lists what it brings
 GATEWAY_KEYS = ("platform", "service", "token")   # what an add-on says of the gateway it runs, each a text
+CONSOLE_KEYS = ("console", "as")   # the keys of a console written as a mapping: a persona's tab (gravitee/frames.py)
 # The lists of an x-gravitee block that the pages read, each as how it must be written and whether an entry is: a console is a
 # service, or {console, as} for its UI signed in as one of the accounts, a persona's tab (gravitee/frames.py)
 LISTED = {"consoles": ("a list of services, or of {console: a service, as: the username of one of its accounts}",
-                       lambda one: isinstance(one, str) or (isinstance(one, dict) and set(one) == {"console", "as"}
+                       lambda one: isinstance(one, str) or (isinstance(one, dict) and set(one) == set(CONSOLE_KEYS)
                                                             and all(isinstance(one[key], str) and one[key] for key in one))),
           "tags": ("a list of short labels", lambda one: isinstance(one, str)),
           "accounts": ("a list of accounts, each a mapping", lambda one: isinstance(one, dict))}
@@ -857,7 +863,8 @@ def _image_variables(config):
 
 
 def _described(variables, skip):
-    return [dict(v, secret=bool(SECRET.search(v["key"]))) for v in variables if v["key"] not in skip]
+    return [dict(v, secret=bool(SECRET.search(v["key"]) or trust.SECRET_NAME.search(v["key"])))
+            for v in variables if v["key"] not in skip]
 
 
 def _conflicts(meta, path, problems):
@@ -1101,7 +1108,19 @@ def _playground(uid, inputs, core_names, problems):
             "seed": seeds[0] if seeds else None, "restarts": _restarts(config, others, core_names),
             # Its guide by a version of its text, which changes with it; None without one
             "guide": hashlib.sha256(guide.encode()).hexdigest()[:12] if guide is not None else None,
-            "chapters": [c.strip() for c in CHAPTER.findall(guide or "")]}
+            "chapters": [title for _, title in steps(guide or "")]}
+
+
+def steps(guide):
+    """The numbered steps of a guide, [(number, title)] in the order written, as its page reads them: a page per step."""
+    found, fenced = [], False
+    for line in guide.split("\n"):
+        if FENCE.match(line):
+            fenced = not fenced
+        step = None if fenced else STEP.match(line)
+        if step:
+            found.append((int(step[1]), step[2]))
+    return found
 
 
 def _owners(core, addons, playgrounds):
@@ -1945,14 +1964,17 @@ def build(inputs):
     for service in services.values():
         service["built"] = service["built"] or service["image"] in built
     products = _products(services, running)
-    _deployable(playgrounds, {"services": services, "addons": addons, "setups": setups, "products": products}, inputs)
+    # Where a unit can go is judged on the gateway the project chose, not on the first add-on by id
+    catalogs = inputs.get("catalogs") or {}
+    gateways = _gateways(addons, default, catalogs)
+    _deployable(playgrounds, {"services": services, "addons": addons, "setups": setups, "products": products,
+                              "platform": {"gateways": gateways}}, inputs)
     names = meta.get("groups") or []
     problems += [{"file": CORE_FILE, "message": f"{name}: io.gravitee.group must be one of x-gravitee.groups"}
                  for name in sorted(core_names) if services[name]["owner"]["name"] not in names]
     core_variables = _described(inputs["variables"].get(CORE_FILE, []), _image_variables(core))
     groups = _groups(names, core, services, products, core_variables)
     _gateway_groups(addons, services, groups)
-    catalogs = inputs.get("catalogs") or {}
     banner, by_catalog = _split_problems(problems, inputs.get("catalog_problems"))
     units = {(unit["kind"], unit["id"]): unit for group in (addons, setups, playgrounds) for unit in group.values()}
     return {"name": meta.get("name") or core.get("name") or "", "categories": meta.get("categories") or [],
@@ -1967,7 +1989,7 @@ def build(inputs):
             # What the catalogs add: what the units found out about each catalog, the problems of their files, which
             # are not the banner's, and the add-on that runs the gateway of each kind of platform
             "catalogs": _summaries(units, verdicts, catalogs, by_catalog),
-            "catalog_problems": by_catalog, "platform": {"gateways": _gateways(addons, default, catalogs)}}
+            "catalog_problems": by_catalog, "platform": {"gateways": gateways}}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
