@@ -1152,7 +1152,7 @@ def labelled(text, found, keep_empty=False):
     text = block.drop(block.drop(text, "private_id"), "private_from")
     if not found and not keep_empty:
         return text
-    fields = {"private_from": [called for _, called in found], "private_id": [one or "" for one, _ in found]}
+    fields = _fields(found, keep_empty=True)
     text = block.put(text, "private_id", fields["private_id"]) or text
     return block.put(text, "private_from", fields["private_from"]) or text
 
@@ -1528,12 +1528,6 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
 # The end of a share: the catalog has the item
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _machine(folder) -> List[str]:
-    """The machine's entries of a folder with no manifest (`install._scan`): `.env` and `.env.*` but `.env.example`, a
-    `.state` or `secrets` folder, a key, as the top-most paths that hold nothing else."""
-    return install._scan(folder, None)
-
-
 def _kept(kind, slug, rel) -> str:
     return os.path.join(str(paths.ROOT), moves.MIGRATION, "kept", "local", f"{kind}s", slug, rel)
 
@@ -1582,7 +1576,7 @@ def moved(kind: str, old: str, new: str) -> None:
     stuck = []
     if kind != "setup":
         source, target = (str(paths.ROOT / paths.unit_folder(kind, one)) for one in (old, new))
-        for top in _machine(source) if os.path.isdir(source) else ():
+        for top in install._scan(source, None) if os.path.isdir(source) else ():
             answer = moves.relocate(os.path.join(source, top), os.path.join(target, top))
             if answer == "conflict":
                 answer = _meet(kind, old, top, os.path.join(source, top), os.path.join(target, top))
@@ -1640,7 +1634,7 @@ def _set_aside(kind, uid, slug) -> None:
         return
     text = registry._read(os.path.join(folder, "compose.yml"), bare.TEXT_FILE, follow=False)[0]
     stuck = []
-    for rel in _unshared(folder, (text or b"").decode("utf-8", "replace"), set(_machine(folder))):
+    for rel in _unshared(folder, (text or b"").decode("utf-8", "replace"), set(install._scan(folder, None))):
         if moves.relocate(os.path.join(folder, rel), _kept(kind, slug, rel)) not in ("moved", "copied", "gone"):
             stuck.append(rel)
     if stuck:
