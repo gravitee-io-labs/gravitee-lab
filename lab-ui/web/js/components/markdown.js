@@ -27,9 +27,11 @@ const MERMAID = "https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.15.0/mermaid.
 const MERMAID_HASH = "sha384-yQ4mmBBT+vhTAwjFH0toJXNYJ6O4usWnt6EPIdWwrRvx2V/n5lXuDZQwQFeSFydF";
 
 // What a guide cannot carry besides what DOMPurify removes already: a form (it could send what is typed in it anywhere), a style,
-// element or attribute (it could cover the page, or hide part of what a field copies), and any data-* attribute: the page's own
-// handlers answer them, so a guide's could press its controls
-const SANITIZE = { FORBID_TAGS: ["form", "style"], FORBID_ATTR: ["style", "formaction"], ALLOW_DATA_ATTR: false };
+// element or attribute (it could cover the page, or hide part of what a field copies), any data-* attribute: the page's own
+// handlers answer them, so a guide's could press its controls; and an id or a name of its own, which the page would find in the
+// place of one of its controls (DOMPurify prefixes them with `user-content-`)
+const SANITIZE = { FORBID_TAGS: ["form", "style"], FORBID_ATTR: ["style", "formaction"], ALLOW_DATA_ATTR: false,
+  SANITIZE_NAMED_PROPS: true };
 
 let libs = null;      // the two libraries, loaded once
 let diagrams = null;  // Mermaid, loaded once a text has a diagram
