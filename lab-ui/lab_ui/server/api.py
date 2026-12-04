@@ -781,7 +781,7 @@ ROUTES = [(method, re.compile(pattern), handler) for method, pattern, handler in
     # Reading a platform sends it the token kept for it: a POST, so that only the page asks (the Lab UI's header). What
     # changes a platform reads it again, for the places
     ("POST", "/api/platforms", register_platform),
-    ("POST", f"/api/platforms/{ID}/check", lambda r, pid: changed(pid, platforms.check(pid, project.load()))),
+    ("POST", f"/api/platforms/{ID}/check", lambda r, pid: places.check(project.load(), pid)),
     ("POST", f"/api/platforms/{ID}/delete", delete_platform),
     ("POST", f"/api/platforms/{ID}/name", lambda r, pid: changed(pid, platforms.rename(pid, r.body.get("name")))),
     ("POST", f"/api/platforms/{ID}/token", lambda r, pid: changed(pid, platforms.replace_account_token(

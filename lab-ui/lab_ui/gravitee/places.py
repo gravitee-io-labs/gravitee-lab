@@ -48,7 +48,8 @@ _newest = {}    # platform id -> when the read that answered last began: one tha
 
 def _load(uid):
     """Reads a platform now and keeps what it said, unless a read that began after this one answered first: a read of the
-    background that was on its way when an action asked for a fresh one says what was before the action."""
+    background that was on its way when an action asked for a fresh one says what was before the action. Answers what it
+    read, None for a platform that is gone."""
     began = time.monotonic()
     record = next((record for record in platforms.read() if record["id"] == uid), None)
     try:
@@ -57,12 +58,13 @@ def _load(uid):
         found = {"state": "unreachable", "message": type(error).__name__, "environments": [], "gateways": []}
     with _lock:
         if _newest.get(uid, began) > began:
-            return
+            return found
         _newest[uid] = began
         if found:
             _cache[uid] = (began, found)
         else:
             _cache.pop(uid, None)
+    return found
 
 
 def _background(uid):
@@ -86,10 +88,17 @@ def _read(record):
 
 def invalidate(uid):
     """Forgets what a platform said and reads it again now: the page asks for the places right after an action on a
-    platform. A platform that is gone is forgotten."""
+    platform. A platform that is gone is forgotten. Answers what it read (_load)."""
     with _lock:
         _cache.pop(uid, None)
-    _load(uid)
+    return _load(uid)
+
+
+def check(project, uid):
+    """A platform read again now, with what this machine knows of it (platforms.annotate): a click asks. Raises
+    paths.NotFound for a platform that is not there."""
+    record = platforms.find(uid)
+    return platforms.annotate(record, invalidate(uid) or LOADING, project)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -199,11 +208,7 @@ def gateway(project, uid, gateway_id):
     platform is read again now, because a click asks. Raises paths.NotFound for a platform, a gateway or an add-on that
     is not there, ValueError with the platform's own words when it cannot be read and 'Its token is not kept here'
     for a gateway the Lab cannot start."""
-    record = platforms.find(uid)
-    invalidate(uid)
-    with _lock:
-        said = _cache.get(uid)
-    found = platforms.annotate(record, said[1], project) if said else LOADING
+    record, found = platforms.find(uid), check(project, uid)
     if found["state"] != "ok":
         raise ValueError(found["message"])
     # A gateway that Cloud hosts is none that runs here

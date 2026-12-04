@@ -408,12 +408,6 @@ def annotate(record, found, project=None):
             "orphan": _orphan(found, held)}
 
 
-def check(uid, project=None):
-    """A live read of a platform with what this machine knows of it (annotate)."""
-    record = find(uid)
-    return annotate(record, fetch(record), project)
-
-
 # ---------------------------------------------------------------------------------------------------------------------
 # What an environment runs
 # ---------------------------------------------------------------------------------------------------------------------

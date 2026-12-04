@@ -32,6 +32,12 @@ PROJECT = {"addons": {"hyssop": {"id": "hyssop", "env_file": ADDON_ENV, "setting
            "playgrounds": {}, "core_variables": []}
 
 
+def check(uid, project=None):
+    """A live read of a platform with what this machine knows of it, as places.check answers it without its cache."""
+    record = platforms.find(uid)
+    return platforms.annotate(record, platforms.fetch(record), project)
+
+
 def gateway_key(gateway, platform="GRAVITEE_CLOUD"):
     """The setting that keeps the token of a gateway, by hand and not with the code under test."""
     return f"PLATFORM_{platform}_GATEWAY_{gateway.upper().replace('-', '_')}_TOKEN"
@@ -100,7 +106,7 @@ class Register(Platforms):
         """The Cloud answers 401 to an Account Token on the list of accounts, /me and an hrid: only the account's own
         path works, and it is the only one the Lab calls, whatever it does after."""
         self.add()
-        platforms.check("gravitee-cloud")
+        check("gravitee-cloud")
         made = self.create()["gateway"]
         platforms.delete_gateway(PROJECT, "gravitee-cloud", made["id"])
         asked = self.fake.state.asked
@@ -261,7 +267,7 @@ class NotKnown(Platforms):
     def test_every_action_on_a_platform_that_is_not_known_is_not_found(self):
         for action, call in (("rename", lambda: platforms.rename("nope", "Work")),
                              ("replace the token", lambda: platforms.replace_account_token("nope", fake_cloud.TOKEN)),
-                             ("forget", lambda: platforms.remove("nope")), ("check", lambda: platforms.check("nope")),
+                             ("forget", lambda: platforms.remove("nope")), ("check", lambda: check("nope")),
                              ("prove", lambda: platforms.prove("nope", DEV)),
                              ("keep a Cloud Token", lambda: platforms.set_cloud_token("nope", DEV, fake_cloud.CLOUD_TOKEN)),
                              ("forget a Cloud Token", lambda: platforms.delete_cloud_token("nope", DEV)),
@@ -312,7 +318,7 @@ class ReplaceAccountToken(Platforms):
         before = envfiles.read(".env")
         platforms.replace_account_token("gravitee-cloud", fake_cloud.MEMBER_TOKEN)
         self.assertEqual(envfiles.read(".env"), {**before, KEY: fake_cloud.MEMBER_TOKEN})
-        self.assertEqual([g["id"] for g in platforms.check("gravitee-cloud", PROJECT)["gateways"]], [made["id"]])
+        self.assertEqual([g["id"] for g in check("gravitee-cloud", PROJECT)["gateways"]], [made["id"]])
 
     def test_a_token_of_another_account_is_refused_and_the_first_stays(self):
         for wrong in (fake_cloud.SECOND_TOKEN, "wrong-token-for-the-fake"):
@@ -329,9 +335,9 @@ class ReplaceAccountToken(Platforms):
 
     def test_a_platform_that_refused_its_token_reads_again_with_the_new_one(self):
         envfiles.write(".env", {KEY: "rotated-since"})
-        self.assertEqual(platforms.check("gravitee-cloud")["state"], "invalid")
+        self.assertEqual(check("gravitee-cloud")["state"], "invalid")
         platforms.replace_account_token("gravitee-cloud", fake_cloud.TOKEN)
-        self.assertEqual(platforms.check("gravitee-cloud")["state"], "ok")
+        self.assertEqual(check("gravitee-cloud")["state"], "ok")
 
 
 class Forget(Platforms):
@@ -403,7 +409,7 @@ class Listing(Platforms):
 class Check(Platforms):
     def test_what_the_platform_holds(self):
         self.add()
-        found = platforms.check("gravitee-cloud")
+        found = check("gravitee-cloud")
         unset = {"state": "unset"}
         self.assertEqual(found, {"state": "ok", "message": "", "gateways": [], "orphan": None, "environments": [
             {"id": "fake-env-dev", "name": "Development", "organizationId": "fake-organization", "token": unset, "installed": None},
@@ -418,7 +424,7 @@ class Check(Platforms):
         made = self.create(TEST, "lab")["gateway"]
         self.fake.state.gateways[made["id"]]["created"] -= 7200   # created long ago: it connected
         slow = self.create(DEV, "slow")["gateway"]
-        found = {g["name"]: g for g in platforms.check("gravitee-cloud", PROJECT)["gateways"]}
+        found = {g["name"]: g for g in check("gravitee-cloud", PROJECT)["gateways"]}
         both = ["localhost:8090", "apim-hyssop-gateway:8082"]
         self.assertEqual(found["lab"], {"id": made["id"], "name": "lab", "environmentId": "fake-env-test",
                                         "type": "HYBRID", "scope": "APIM", "status": "DEPLOYED",
@@ -433,14 +439,14 @@ class Check(Platforms):
                                (None, "No token is kept for Gravitee Cloud: register it again"),
                                ("'two words'", "The token is empty, or has spaces or characters that cannot be sent")):
             envfiles.write(".env", {"PLATFORM_GRAVITEE_CLOUD_TOKEN": token})
-            self.assertEqual(platforms.check("gravitee-cloud"), {"state": "invalid", "message": message, "environments": [],
+            self.assertEqual(check("gravitee-cloud"), {"state": "invalid", "message": message, "environments": [],
                                                                  "gateways": []}, token)
 
     def test_a_platform_that_does_not_answer(self):
         self.add()
         self.fake.shutdown()
         self.fake.server_close()
-        found = platforms.check("gravitee-cloud")
+        found = check("gravitee-cloud")
         self.assertEqual(found["state"], "unreachable")
         self.assertIn("refuses the connection", found["message"])
         self.assertEqual((found["environments"], found["gateways"]), ([], []))
@@ -450,13 +456,13 @@ class Check(Platforms):
         self.add()
         moved = {**platforms.read()[0], "url": address}
         self.write(platforms.FILE, json.dumps([moved]))
-        found = platforms.check("gravitee-cloud")
+        found = check("gravitee-cloud")
         self.assertEqual((found["state"], found["gateways"]), ("unreachable", []))
         self.assertIn("does not answer like Gravitee Cloud", found["message"])
 
     def test_a_token_that_only_reads(self):
         self.add(token=fake_cloud.MEMBER_TOKEN)
-        found = platforms.check("gravitee-cloud")
+        found = check("gravitee-cloud")
         self.assertEqual(found["state"], "ok")
         with self.assertRaisesRegex(cloud.CloudError, "not allowed"):
             self.create()
@@ -475,7 +481,7 @@ class Check(Platforms):
                                         for i in ("gw-1", "../y", "a/b", "a_b", "", None)]), None
             return 200, json.dumps({"id": "acc", "name": "Odd"}), None
         platforms.add(self.served(answer), "t", "acc")
-        found = platforms.check("odd", PROJECT)
+        found = check("odd", PROJECT)
         self.assertEqual(([e["id"] for e in found["environments"]], [g["id"] for g in found["gateways"]]),
                          (["good-1"], ["gw-1"]))
 
@@ -557,7 +563,7 @@ class Capabilities(Platforms):
         self.add()
 
     def runs(self, environment=DEV, project=NAMED):
-        return platforms.capabilities(project, platforms.check("gravitee-cloud", project), environment)
+        return platforms.capabilities(project, check("gravitee-cloud", project), environment)
 
     def hosted(self, scope, version, environment=DEV):
         """A gateway that Cloud hosts in an environment, as it lists one."""
@@ -648,7 +654,7 @@ class CloudTokens(Platforms):
         return [asked for asked in self.fake.state.asked if asked[1].startswith(cloud.GATE)]
 
     def token_of(self, environment=DEV):
-        return {e["id"]: e["token"] for e in platforms.check("gravitee-cloud")["environments"]}[environment]
+        return {e["id"]: e["token"] for e in check("gravitee-cloud")["environments"]}[environment]
 
     def test_a_cloud_token_is_kept_for_its_environment_after_one_question_to_cloud_gate(self):
         self.assertEqual(self.keep(f"  {fake_cloud.CLOUD_TOKEN}\n"), {})
@@ -744,7 +750,7 @@ class CloudTokens(Platforms):
                 platforms.delete_cloud_token("gravitee-cloud", environment)
 
     def test_no_token_in_anything_it_answers_says_or_keeps(self):
-        seen = [self.keep(), platforms.check("gravitee-cloud"), platforms.listing()]
+        seen = [self.keep(), check("gravitee-cloud"), platforms.listing()]
         for token, environment in [(fake_cloud.CLOUD_TOKEN_TEST, DEV), (fake_cloud.GATEWAY_TOKEN, DEV),
                                    (fake_cloud.CLOUD_TOKEN_EXPIRED, DEV), (fake_cloud.TOKEN, DEV),
                                    (fake_cloud.CLOUD_TOKEN, "nope")]:
@@ -870,7 +876,7 @@ class Gateways(Platforms):
         self.assertFalse((self.root / ADDON_ENV).exists())
 
     def test_no_token_in_anything_it_answers_says_or_keeps(self):
-        seen = [self.create(), platforms.check("gravitee-cloud", PROJECT), platforms.listing()]
+        seen = [self.create(), check("gravitee-cloud", PROJECT), platforms.listing()]
         for call in (lambda: self.create(name="x"), lambda: self.create(environment="nope"),
                      lambda: platforms.delete_gateway(PROJECT, "gravitee-cloud", "nope")):
             with self.assertRaises(ValueError) as caught:
@@ -888,7 +894,7 @@ class Swap(Platforms):
         self.first, self.second = self.create(DEV, "first")["gateway"], self.create(TEST, "second")["gateway"]
 
     def here(self):
-        return {g["name"]: g["here"] for g in platforms.check("gravitee-cloud", PROJECT)["gateways"]}
+        return {g["name"]: g["here"] for g in check("gravitee-cloud", PROJECT)["gateways"]}
 
     def test_the_kept_token_becomes_the_one_the_add_on_holds_and_the_first_can_come_back(self):
         self.assertEqual(self.here(), {"first": True, "second": False})
@@ -904,7 +910,7 @@ class Swap(Platforms):
     def test_a_gateway_whose_token_is_not_kept_cannot_be_swapped_to(self):
         held = self.held()
         envfiles.write(".env", {gateway_key(self.second["id"]): None})
-        self.assertEqual({g["name"]: g["kept"] for g in platforms.check("gravitee-cloud", PROJECT)["gateways"]},
+        self.assertEqual({g["name"]: g["kept"] for g in check("gravitee-cloud", PROJECT)["gateways"]},
                          {"first": True, "second": False})
         with self.assertRaisesRegex(ValueError, "^Its token is not kept here$"):
             platforms.swap_gateway(PROJECT, "gravitee-cloud", self.second["id"])
@@ -936,11 +942,11 @@ class Orphan(Platforms):
         platforms._client(record).delete_gateway(ACCOUNT, self.made["id"])
 
     def test_a_gateway_that_the_platform_lists_is_no_orphan(self):
-        self.assertIsNone(platforms.check("gravitee-cloud", PROJECT)["orphan"])
+        self.assertIsNone(check("gravitee-cloud", PROJECT)["orphan"])
 
     def test_the_gateway_the_platform_forgot_is_said_with_its_environment(self):
         self.deleted()
-        found = platforms.check("gravitee-cloud", PROJECT)
+        found = check("gravitee-cloud", PROJECT)
         self.assertEqual(found["orphan"], {"gateway": self.made["id"], "environmentId": DEV})
         self.assertEqual(found["gateways"], [])
         self.assertHidden(found)
@@ -948,12 +954,12 @@ class Orphan(Platforms):
     def test_nothing_is_said_without_a_token_held(self):
         self.deleted()
         envfiles.write(ADDON_ENV, {"HYSSOP_CLOUD_TOKEN": None})
-        self.assertIsNone(platforms.check("gravitee-cloud", PROJECT)["orphan"])
+        self.assertIsNone(check("gravitee-cloud", PROJECT)["orphan"])
 
     def test_a_gateway_of_an_environment_the_platform_does_not_list_is_none_of_its_own(self):
         """The token the add-on holds may be of another account's gateway: this platform says nothing of it."""
         other = self.second()
-        self.assertIsNone(platforms.check(other["id"], PROJECT)["orphan"])
+        self.assertIsNone(check(other["id"], PROJECT)["orphan"])
 
     def test_a_platform_that_does_not_answer_says_none(self):
         self.assertNotIn("orphan", platforms.annotate(platforms.find("gravitee-cloud"),
@@ -1062,9 +1068,9 @@ class TwoAccounts(Platforms):
         platforms.set_cloud_token("gravitee-cloud", DEV, fake_cloud.CLOUD_TOKEN)
         platforms.set_cloud_token("client-lab", "fake-client-test", fake_cloud.SECOND_CLOUD_TOKEN)
         mine, theirs = self.create(), self.create("fake-client-dev", platform="client-lab")
-        self.assertEqual([e["name"] for e in platforms.check("client-lab")["environments"]], ["Development", "Test"])
-        self.assertEqual([g["id"] for g in platforms.check("gravitee-cloud")["gateways"]], [mine["gateway"]["id"]])
-        self.assertEqual([g["id"] for g in platforms.check("client-lab")["gateways"]], [theirs["gateway"]["id"]])
+        self.assertEqual([e["name"] for e in check("client-lab")["environments"]], ["Development", "Test"])
+        self.assertEqual([g["id"] for g in check("gravitee-cloud")["gateways"]], [mine["gateway"]["id"]])
+        self.assertEqual([g["id"] for g in check("client-lab")["gateways"]], [theirs["gateway"]["id"]])
         self.assertEqual(sorted(envfiles.read(".env")), sorted([
             "GRAVITEE_LICENSE", KEY, "PLATFORM_CLIENT_LAB_TOKEN", DEV_KEY, gateway_key(mine["gateway"]["id"]),
             "PLATFORM_CLIENT_LAB_ENV_FAKE_CLIENT_TEST_TOKEN", gateway_key(theirs["gateway"]["id"], "CLIENT_LAB")]))

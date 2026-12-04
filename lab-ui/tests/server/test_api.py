@@ -299,7 +299,7 @@ class Calls(LabUI):
         ("GET", "/api/places", None, api.places, "places", (PROJECT,), {}),
         # A platform
         ("POST", "/api/platforms", {"url": "u", "token": "t"}, api.platforms, "add", (), {"url": "u", "token": "t", "account": None}),
-        ("POST", "/api/platforms/p/check", {}, api.platforms, "check", ("p", PROJECT), {}),
+        ("POST", "/api/platforms/p/check", {}, api.places, "check", (PROJECT, "p"), {}),
         ("POST", "/api/platforms/p/token", {"token": "new"}, api.platforms, "replace_account_token", ("p", "new"), {}),
         ("POST", "/api/platforms/p/token", {}, api.platforms, "replace_account_token", ("p", None), {}),
         ("POST", "/api/platforms/p/environments/e/token", {"token": "t"}, api.platforms, "set_cloud_token", ("p", "e", "t"), {}),
@@ -968,7 +968,8 @@ class PlatformRoutes(LabUI):
         """Add, check, replace the Account Token, set and delete a Cloud Token, create and delete a gateway, forget the
         platform: the places the page asks for next are those of now. A check that refuses changes nothing."""
         record = {"id": "gravitee-cloud"}
-        for function, answer in (("add", record), ("check", {"state": "ok"}), ("replace_account_token", record),
+        for function, answer in (("add", record), ("find", record), ("annotate", {"state": "ok"}),
+                                 ("replace_account_token", record),
                                  ("set_cloud_token", {}), ("delete_cloud_token", {}),
                                  ("create_gateway", {"gateway": {}}),
                                  ("delete_gateway", {}), ("remove", {})):
@@ -986,7 +987,7 @@ class PlatformRoutes(LabUI):
                 self.invalidate.assert_called_once_with("gravitee-cloud")
         api.platforms.remove.assert_called_once_with("gravitee-cloud", PROJECT)
         self.invalidate.reset_mock()
-        self.patch(api.platforms, "check", side_effect=paths.NotFound("No platform nope"))
+        self.patch(api.platforms, "find", side_effect=paths.NotFound("No platform nope"))
         self.assertEqual(self.request("POST", "/api/platforms/nope/check")[0], 404)
         self.invalidate.assert_not_called()
 
@@ -1045,7 +1046,10 @@ class PlatformFlow(LabUI):
                          ("my-account", {"id": fake_cloud.ACCOUNT["id"], "hrid": "my-account",
                                              "name": "My Account"}, True))
         self.assertEqual(self.ask("GET", "/api/platforms"), {"platforms": [record]})
+        before = len(self.fake.state.asked)
         found = self.ask("POST", "/api/platforms/my-account/check", {})
+        self.assertEqual([path for _, path in self.fake.state.asked[before:] if path.endswith("/environments")],
+                         [f"/accounts/{fake_cloud.ACCOUNT['id']}/environments"], "a Check reads the Cloud once")
         self.assertEqual((found["state"], [e["name"] for e in found["environments"]], found["gateways"]),
                          ("ok", ["Development", "Test", "Production"], []))
         made = self.ask("POST", "/api/platforms/my-account/gateways",
