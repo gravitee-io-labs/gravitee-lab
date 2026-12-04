@@ -1156,6 +1156,19 @@ class Skills(Catalog):
         self.assertIn("# Complaints", text)
         self.assertEqual([(x["label"], x["name"]) for x in self.records("skill")], [("skills", "complaints")])
 
+    def test_a_binary_file_is_zipped_as_it_is_and_what_running_a_script_leaves_stays_out(self):
+        folder = common.SEED_DIR / "aim/skills/complaints"
+        for file, data in (("assets/logo.png", b"\x89PNG\r\n\x1a\n\xff"), ("scripts/__pycache__/x.cpython-312.pyc", b"\xff\x00"),
+                           (".cache/state", b"\xff")):
+            (folder / file).parent.mkdir(parents=True, exist_ok=True)
+            (folder / file).write_bytes(data)
+        self.assertEqual(self.run_seed(), [("POST", "/catalog/skills")])
+        package = self.package()
+        self.assertEqual(sorted(package.namelist()), ["complaints/SKILL.md", "complaints/assets/logo.png",
+                                                      "complaints/references/escalation.md"])
+        self.assertEqual(package.read("complaints/assets/logo.png"), b"\x89PNG\r\n\x1a\n\xff")
+        self.assertEqual(self.run_seed(), [])
+
     def test_it_is_sent_as_a_file_and_not_as_json(self):
         self.run_seed()
         [call] = self.sent("POST", "/catalog/skills")
@@ -1203,6 +1216,10 @@ class Skills(Catalog):
                 self.seed_files({"aim/skills/complaints/SKILL.md": text})
                 with self.assertRaisesRegex(common.SeedError, "complaints/SKILL.md must start with a front matter"):
                     aim_catalog.seed()
+        (common.SEED_DIR / "aim/skills/complaints/SKILL.md").write_bytes(b"---\nname: \xff\n---\n")
+        with self.assertRaisesRegex(common.SeedError, "complaints/SKILL.md is not UTF-8 text"):
+            aim_catalog.seed()
+        self.assertEqual(self.platform.changes(), [])
 
     def test_a_front_matter_that_is_a_bomb_of_pairs_or_no_yaml_stops_the_seed_on_one_line(self):
         for text, why in (("---\n" + doubling(22) + "---\n", "merges mappings with << keys"), ("---\nx: 2026-13-45\n---\n", "not valid YAML")):

@@ -117,6 +117,7 @@ of the providers. A credential's secret is sent when it is created and again whe
 the playground's settings): its record keeps the fingerprint of the secret, never the secret.
 """
 
+import hashlib
 import io
 import json
 import os
@@ -899,27 +900,33 @@ def seed_mcp_servers(aim):
 # --- Skills ---------------------------------------------------------------------------------
 
 def skill_files(folder):
-    """The text files of a skill folder, by their path in it, and the name SKILL.md gives the skill."""
-    texts = {path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8") for path in sorted(folder.rglob("*"))
-             if path.is_file() and not path.name.startswith(".")}
-    head = re.match(r"---\n(.*?)\n---", texts.get("SKILL.md", ""), re.S)
+    """The files of a skill folder, as bytes by their path in it, and the name SKILL.md gives the skill. A skill may carry
+    scripts and images; what is hidden, and the __pycache__ that running a script locally leaves, stays out."""
+    contents = {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*"))
+             if path.is_file() and not any(part.startswith(".") or part == "__pycache__"
+                                           for part in path.relative_to(folder).parts)}
+    try:
+        skill = contents.get("SKILL.md", b"").decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        raise SeedError(f"{folder.name}/SKILL.md is not UTF-8 text: save it as UTF-8") from None
+    head = re.match(r"---\n(.*?)\n---", skill, re.S)
     try:
         meta = common.parse_yaml(head.group(1), f"{folder.name}/SKILL.md") if head else None
     except (yaml.YAMLError, ValueError) as e:   # ValueError: a value that YAML reads as a date that is none
         raise SeedError(common.unreadable(f"{folder.name}/SKILL.md", e)) from None
     if not isinstance(meta, dict) or not meta.get("name") or not meta.get("description"):
         raise SeedError(f"{folder.name}/SKILL.md must start with a front matter that gives a name and a description")
-    return texts, meta["name"]
+    return contents, meta["name"]
 
 
-def skill_package(name, texts):
+def skill_package(name, contents):
     """The zip a skill is uploaded as: its files inside one folder, with fixed dates so the same files make the same zip."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as package:
-        for path, text in texts.items():
+        for path, data in contents.items():
             entry = zipfile.ZipInfo(f"{name}/{path}", date_time=(2026, 1, 1, 0, 0, 0))
             entry.external_attr = 0o644 << 16
-            package.writestr(entry, text, compress_type=zipfile.ZIP_DEFLATED)
+            package.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
     return buffer.getvalue()
 
 
@@ -927,10 +934,10 @@ def seed_skills(aim):
     """A package cannot change in place: a skill whose files changed is deleted and uploaded again."""
     folder = common.SEED_DIR / "aim" / "skills"
     for path in sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []:
-        texts, name = skill_files(path)
+        contents, name = skill_files(path)
         rows = [s for s in aim.rows(PATHS["skill"], CATALOG) if s["entityId"] == f"skill.{name}"]
         found, ours = own("skill", rows, f"The skill '{name}'", name)
-        digest = digest_of(texts)
+        digest = digest_of({file: hashlib.sha256(data).hexdigest() for file, data in contents.items()})
         if found and ours.get("digest") == digest:
             say("skill", "up to date", name)
             continue
@@ -938,7 +945,7 @@ def seed_skills(aim):
             aim.delete(f"{PATHS['skill']}/{found['id']}")
             common.forget(ours)   # gone: its upload is noted
         with common.making(SECTION, "skill", LABELS["skill"], name, missing=True):
-            uploaded = aim.post(PATHS["skill"], files={"file": (f"{name}.zip", skill_package(name, texts), "application/zip")},
+            uploaded = aim.post(PATHS["skill"], files={"file": (f"{name}.zip", skill_package(name, contents), "application/zip")},
                                 headers={"Content-Type": None}).json()
             record(SECTION, "skill", LABELS["skill"], name, uploaded["id"], digest=digest)
         say("skill", "replaced" if found else "uploaded", name)
