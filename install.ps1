@@ -12,9 +12,9 @@
 # the certificates the distribution trusts), and never deletes anything. Run it again at any time, also after a restart it
 # asks for.
 #
-# GRAVITEE_LAB_DISTRO names the distribution to use. GRAVITEE_LAB_BRANCH, GRAVITEE_LAB_DIR, GRAVITEE_LAB_REPOSITORY and
-# GRAVITEE_LAB_YES are install.sh's, and GRAVITEE_LAB_YES=1 answers yes here too. Written for Windows PowerShell 5.1, the
-# one every Windows has, in ASCII: it reads no other encoding without a byte order mark.
+# GRAVITEE_LAB_DISTRO names the distribution to use. The settings of install.sh (docs/installation.md) pass through to it,
+# and GRAVITEE_LAB_YES=1 answers yes here too. Written for Windows PowerShell 5.1, the one every Windows has, in ASCII: it
+# reads no other encoding without a byte order mark.
 
 & {
     # Each step reads the exit code of what it runs: with errors that stop, Windows PowerShell 5.1 stops at the first line a

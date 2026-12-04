@@ -107,9 +107,9 @@ what your computer has and adds only what is missing:
 
 Run it again at any time: it skips what is done and never deletes anything. Keep its window open while you use the lab:
 Ctrl+C stops the Lab UI, and the containers keep running. `GRAVITEE_LAB_DISTRO` names the distribution to use, and the
-settings of `install.sh` (`GRAVITEE_LAB_BRANCH`, `GRAVITEE_LAB_DIR`, `GRAVITEE_LAB_YES`) pass through. The commands of this
-page run in the distribution: open it from the Start menu, then `cd ~/gravitee-lab`, or run `gravitee-lab` there. PowerShell, cmd
-and Git Bash cannot run the lab. Items that run AI models through Ollama on Windows are untested.
+settings of `install.sh` in the table above pass through. The commands of this page run in the distribution: open it from
+the Start menu, then `cd ~/gravitee-lab`, or run `gravitee-lab` there. PowerShell, cmd and Git Bash cannot run the lab.
+Items that run AI models through Ollama on Windows are untested.
 
 To read the script before it runs, download it, open it, then run it:
 
