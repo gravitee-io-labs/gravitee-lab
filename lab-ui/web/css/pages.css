@@ -27,7 +27,7 @@
 .dash-row { border-top: 1px solid var(--border); color: inherit; text-decoration: none; }
 :is(.dash-product, .dash-cloud, .dash-item):hover { background: var(--row-hover); }
 .dash-clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.dash-card .tip-btn:not(.pill) { min-width: 0; font: inherit; text-transform: inherit; letter-spacing: inherit; }
+.dash-card .tip-btn:not(.pill) { min-width: 0; }
 .dash-card .tip-btn:not(.pill, .state):is(:hover, :focus-visible) > :first-child:not(svg) { text-decoration: underline dotted; text-underline-offset: 3px; }   /* a pill hovers a shade deeper instead */
 
 /* The platform: a row for each product, then one for Gravitee Cloud, on four columns: what it is, its version (the accounts of the Cloud),
@@ -160,9 +160,6 @@
 .dash-cell.dash-storage { grid-template-columns: auto auto; grid-template-areas: "label tail" "value tail"; justify-content: start; column-gap: var(--sp-5); }
 .dash-tail { grid-area: tail; display: inline-flex; align-items: center; gap: var(--sp-2); }
 .dash-unused { display: inline-flex; }
-.dash-unused .tip-btn { gap: 6px; }
-/* The load's label says which containers weigh most: its popover opens on the label, which shows its mark and takes no more room */
-.dash-weigh .tip-btn { gap: 6px; padding: 0; color: inherit; font: inherit; }
 /* The memory of Docker running out: its figure warms, then reddens, before a container is killed for want of it */
 [data-value][data-level="warn"] { color: var(--warn); }
 [data-value][data-level="err"] { color: var(--err); }
