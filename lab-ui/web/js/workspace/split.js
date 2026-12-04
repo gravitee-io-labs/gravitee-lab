@@ -27,12 +27,14 @@ export function limits(width) {
 // minimum: `width` is its container's. Narrower, the same two panels are rows, the guide over the UIs.
 export const fits = (width) => width - MARGINS >= SPLIT_MIN;
 
-// The width of the guide's panel: the one asked for, or kept (a number, or the text the browser kept it as), brought
-// within the limits of the container; its starting width when there is none
-export function guideWidth(wanted, width) {
-  const { min, max } = limits(width), asked = wanted === null || wanted === "" ? NaN : Number(wanted);
-  return Math.min(max, Math.max(min, Number.isFinite(asked) ? Math.round(asked) : GUIDE_START));
+// A size asked for, or kept (a number, or the text the browser kept it as), brought within `{min, max}`; `start` when there is none
+function size(wanted, start, { min, max }) {
+  const asked = wanted === null || wanted === "" ? NaN : Number(wanted);
+  return Math.min(max, Math.max(min, Number.isFinite(asked) ? Math.round(asked) : start));
 }
+
+// The width of the guide's panel, within the limits of the container; its starting width when there is none
+export const guideWidth = (wanted, width) => size(wanted, GUIDE_START, limits(width));
 
 // Which end of its travel a divider is at, for its cursor: it can only go the other way
 export const edge = (now, { min, max }) => (now <= min ? "min" : now >= max ? "max" : "");
@@ -161,12 +163,8 @@ export function termLimits(height) {
   return { min: TERM_MIN, max: Math.max(TERM_MIN, height - UIS_MIN) };
 }
 
-// The height of the terminal: the one asked for, or kept (a number, or the text the browser kept it as), brought within the
-// limits; its start height when there is none
-export function termHeight(wanted, height) {
-  const { min, max } = termLimits(height), asked = wanted === null || wanted === "" ? NaN : Number(wanted);
-  return Math.min(max, Math.max(min, Number.isFinite(asked) ? Math.round(asked) : TERM_START));
-}
+// The height of the terminal, within the limits; its start height when there is none
+export const termHeight = (wanted, height) => size(wanted, TERM_START, termLimits(height));
 
 // What a key does to the terminal's divider: the new height, or null for a key that is not its own. Up makes the terminal
 // taller, Down shorter (the divider moves with the arrow); Home and End take it to its limits.
