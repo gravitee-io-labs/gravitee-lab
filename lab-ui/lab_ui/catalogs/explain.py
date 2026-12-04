@@ -217,16 +217,16 @@ def document() -> str:
              "`make explain CODE=ST05` prints the same for one code. A finding is an error, which fails the check, or a warning, which "
              "says what to look at.", ""]
     order = (*FAMILIES, "BD", "MF", "TS", "ND", "SM", "PB", "E2E", "LK", "SC", "T", "N")
+    known = codes()
+    found = {family: [code for code in known if code.rstrip("0123456789") == family] for family in order}
     lines += ["## Families", "", "| Family | Codes |", "|---|---|"]
-    for family in order:
-        found = [code for code in codes() if code.rstrip("0123456789") == family]
+    for family, listed in found.items():
         lines.append(f"| [{FAMILY_NAMES[family]}](#{FAMILY_NAMES[family].lower().replace(' ', '-').replace(chr(39), '')}) "
-                     f"| {'`' + found[0] + '`' + (' to `' + found[-1] + '`' if len(found) > 1 else '')} |")
+                     f"| {'`' + listed[0] + '`' + (' to `' + listed[-1] + '`' if len(listed) > 1 else '')} |")
     lines.append("")
-    for family in order:
-        found = [code for code in codes() if code.rstrip("0123456789") == family]
+    for family, listed in found.items():
         lines += [f"## {FAMILY_NAMES[family]}", ""]
-        for code in found:
+        for code in listed:
             entry = entries[code]
             rule = entry.rule if entry.rule.endswith((".", ":", "?")) else entry.rule + "."
             lines += [f"### {code}", "", f"*{entry.severity.capitalize()}.* {_text(rule[0].upper() + rule[1:])}", "", f"- **Message**: {_text(entry.message)}"]
