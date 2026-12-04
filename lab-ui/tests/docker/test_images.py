@@ -384,12 +384,13 @@ class Images(Case):
         answers["--include"] = (0, "X-Oauth-Scopes: gist, read:org, repo\n\n{}", "")
         job = mock.Mock(lines=[])
         steps[0](job)
-        job.exec.assert_called_once_with([images.GH, "auth", "refresh", "--hostname", "github.com", "--scopes", "read:packages"])
+        job.exec.assert_called_once_with([images.GH, "auth", "refresh", "--hostname", "github.com", "--clipboard", "--scopes",
+                                          "read:packages"])
         answers["--include"] = (1, "", "To get started with GitHub CLI, please run:  gh auth login")
         job = mock.Mock(lines=[])
         steps[0](job)
-        job.exec.assert_called_once_with([images.GH, "auth", "login", "--hostname", "github.com", "--web", "--scopes",
-                                          "read:packages"])
+        job.exec.assert_called_once_with([images.GH, "auth", "login", "--hostname", "github.com", "--web", "--clipboard",
+                                          "--scopes", "read:packages"])
         # Docker refusing the login fails the job with its reason
         answers["login"] = (1, "", "Error response from daemon: Get https://ghcr.io/v2/: denied")
         with self.assertRaisesRegex(images.JobFailed, "denied$"):

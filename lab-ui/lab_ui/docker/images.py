@@ -604,16 +604,17 @@ def _gh():
 
 def _github_login(gh):
     """The step of a login to ghcr.io. The GitHub CLI signs in, or adds the right to read packages to a session that
-    lacks it, as `gh auth login` does it without a terminal: it copies a one-time code, opens github.com/login/device
-    in the browser, where the person pastes it, and waits. A fine-grained token says no scopes: it is tried as it is.
+    lacks it, as `gh auth login` does it without a terminal: it copies a one-time code (`--clipboard`, whatever its
+    config says) and prints github.com/login/device, which the job's row shows and the person opens to paste the code
+    in (no browser opens without a terminal), and waits. A fine-grained token says no scopes: it is tried as it is.
     Its token then goes to `docker login` on standard input, in no argument and no line of the job."""
     def step(job):
         rc, out, _ = compose.run([gh, "api", "--include", "user"], timeout=30)
         scopes = SCOPES.search(out)
         if rc != 0:
-            job.exec([gh, "auth", "login", "--hostname", GITHUB, "--web", "--scopes", "read:packages"])
+            job.exec([gh, "auth", "login", "--hostname", GITHUB, "--web", "--clipboard", "--scopes", "read:packages"])
         elif scopes and not PACKAGES.search(scopes.group(1)):
-            job.exec([gh, "auth", "refresh", "--hostname", GITHUB, "--scopes", "read:packages"])
+            job.exec([gh, "auth", "refresh", "--hostname", GITHUB, "--clipboard", "--scopes", "read:packages"])
         rc, user, err = compose.run([gh, "api", "user", "--jq", ".login"], timeout=30)
         if rc == 0:
             rc, token, err = compose.run([gh, "auth", "token", "--hostname", GITHUB], timeout=30)
