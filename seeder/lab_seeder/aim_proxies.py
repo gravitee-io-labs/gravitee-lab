@@ -61,8 +61,8 @@ from . import gamma
 from . import versions
 from .apim import (ENDED, UNSUPPORTED, digest_of, find_application, held_or_subscribed, merge, owner_named, paused_as_mode_says,
                    require_organization_admin, transfer_ownership, user_id)
-from .common import (KEYS, OK, Api, SeedError, adopted, contains, created, excerpt, files, forget, has_seed, load, log, making, owned,
-                     record, recorded, setting, slugify, wait_until, waits_for_gateway)
+from .common import (KEYS, OK, Api, SeedError, adopted, contains, created, excerpt, files, forget, gateway_timeout, has_seed, load, log,
+                     making, owned, record, recorded, slugify, wait_until, waits_for_gateway)
 
 SECTION = "aim-proxies"
 # The folders of the seed it owns
@@ -607,7 +607,7 @@ class McpProxies:
                     raise SeedError(excerpt(f"{user['username']}: {e}")) from None
 
         what = f"{spec['automation']['name']} on the gateway ({path})"
-        wait_until(SECTION, what, check, int(setting("GATEWAY_READY_TIMEOUT", "300")))
+        wait_until(SECTION, what, check, gateway_timeout())
 
     # --- An MCP studio ------------------------------------------------------------------------
 
@@ -945,7 +945,7 @@ class McpProxies:
             if answer.status_code != 401:
                 raise SeedError(f"HTTP {answer.status_code} without a token, 401 expected")
 
-        wait_until(SECTION, f"{spec['name']} on the gateway ({path})", check, int(setting("GATEWAY_READY_TIMEOUT", "300")))
+        wait_until(SECTION, f"{spec['name']} on the gateway ({path})", check, gateway_timeout())
 
 
 def check():

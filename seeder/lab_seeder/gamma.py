@@ -17,11 +17,10 @@ Settings, from the environment of the seed:
     AIM_AUTOMATION_URL          where /automation is served: both default to APIM_MANAGEMENT_URL, and differ where the platform serves them from other hosts
 """
 
-import os
 import time
 
 from . import versions
-from .common import REFUSED, Api, Gone, HttpError, SeedError, setting, wait_until
+from .common import REFUSED, Api, Gone, HttpError, SeedError, apim_sign_in, setting, wait_until
 
 SECTION = "gamma"
 UNSERVED = 30   # seconds a 404 lasts before it says the platform does not serve a module: its routes answer a moment after it is healthy
@@ -111,8 +110,6 @@ class Gamma:
         self.scope = f"/organizations/{self.org}/environments/{self.env}"
         management = setting("APIM_MANAGEMENT_URL")
         self.gamma_url = setting("AIM_GAMMA_URL", management)
-        self.token = os.getenv("APIM_TOKEN")
-        self.login = None if self.token else (setting("APIM_USERNAME"), setting("APIM_PASSWORD"))
         self.v1 = self._client(management, f"/management{self.scope}")
         self.v2 = self._client(management, f"/management/v2{self.scope}")
         self.org_v1 = self._client(management, f"/management/organizations/{self.org}")
@@ -123,10 +120,7 @@ class Gamma:
 
     def _client(self, root, path):
         api = ManagementApi(root.rstrip("/") + path, SECTION)
-        if self.token:
-            api.session.headers["Authorization"] = f"Bearer {self.token}"
-        else:
-            api.session.auth = self.login
+        apim_sign_in(api)
         return api
 
     def connect(self, section, probe, what="the management API"):

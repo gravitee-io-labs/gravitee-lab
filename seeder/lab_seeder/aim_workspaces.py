@@ -25,8 +25,8 @@ from . import controls
 from . import gamma
 from . import refills
 from .apim import find_user
-from .common import (Api, HttpError, SeedError, adopted, contains, excerpt, files, forget, has_seed, load, log, making, owned, record,
-                     recorded, setting, wait_until, waits_for_gateway)
+from .common import (Api, HttpError, SeedError, adopted, contains, excerpt, files, forget, gateway_timeout, has_seed, load, log, making,
+                     owned, record, recorded, wait_until, waits_for_gateway)
 
 SECTION = "aim-workspaces"
 # The folder of the seed it owns
@@ -295,7 +295,7 @@ class AiWorkspaces:
             if answer.status_code not in (200, 429) or answer.headers.get("X-Cost-Rate-Limit-Limit") != str(budget["costBudget"]):
                 raise SeedError(f"HTTP {answer.status_code} {excerpt(answer.text, 200)}")
 
-        wait_until(SECTION, f"{name} on the gateway ({path})", accepted, int(setting("GATEWAY_READY_TIMEOUT", "300")))
+        wait_until(SECTION, f"{name} on the gateway ({path})", accepted, gateway_timeout())
         controls.settle()
 
     # --- Removal ------------------------------------------------------------------------------

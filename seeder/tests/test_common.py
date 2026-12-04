@@ -53,6 +53,26 @@ class Client(Seed):
         self.answer({("DELETE", "/x"): 404})
         self.assertEqual(common.Api("http://apim").delete("/x").status_code, 404)
 
+    def test_a_refusal_says_the_platform_s_message_else_its_body(self):
+        for body, said in (('{"message": "no such tool", "http_status": 400}', "no such tool"),
+                           ('{"message": "", "error": "x"}', '{"message": "", "error": "x"}'),
+                           ('[{"message": "a list"}]', '[{"message": "a list"}]'), ("<html>Bad Gateway</html>", "<html>Bad Gateway</html>"),
+                           ("", "")):
+            with self.subTest(body=body):
+                self.assertEqual(common.reason(body), said)
+
+    def test_apim_is_signed_in_to_with_its_token_else_its_login(self):
+        for values, auth, bearer in (({"APIM_TOKEN": "t0ken", "APIM_USERNAME": None, "APIM_PASSWORD": None}, None, "Bearer t0ken"),
+                                     ({"APIM_TOKEN": "", "APIM_USERNAME": "admin", "APIM_PASSWORD": "pw"}, ("admin", "pw"), None)):
+            with self.subTest(token=values["APIM_TOKEN"]):
+                self.env(**values)
+                api = common.Api("http://apim")
+                common.apim_sign_in(api)
+                self.assertEqual((api.session.auth, api.session.headers.get("Authorization")), (auth, bearer))
+        self.env(APIM_TOKEN=None, APIM_USERNAME=None)
+        with self.assertRaisesRegex(common.SeedError, "APIM_USERNAME is not set"):
+            common.apim_sign_in(common.Api("http://apim"))
+
 
 def refused_connection():
     """What requests raises for a connection that could not be made: the request never reached the platform."""
@@ -363,6 +383,16 @@ class YamlValues(Seed):
         self.assertNotIn("S3cr3t", str(raised.exception))
         self.assertNotIn("\n", str(raised.exception))
 
+    def test_a_text_read_as_it_is_says_so_when_it_is_no_yaml(self):
+        """A text whose variables were never replaced (the front matter of a SKILL.md) is not told that they broke it."""
+        self.assertEqual(common.read_yaml("a: 1\n", "a.yaml"), {"a": 1})
+        for text in ("a: 1\nb: [1, 2\n", "x: 2026-13-45\n"):
+            for rendered, said in ((True, "a.yaml: it is not valid YAML once its variables are replaced"),
+                                   (False, "a.yaml: it is not valid YAML")):
+                with self.subTest(text=text, rendered=rendered), self.assertRaises(common.SeedError) as raised:
+                    common.read_yaml(text, "a.yaml", rendered=rendered)
+                self.assertRegex(str(raised.exception), rf"^{said}( \(line \d+\))?$")
+
 
 class MergeKeys(unittest.TestCase):
     """A `<<` key makes the loader of YAML copy the pairs of the mappings it merges into its own, and each of those may have
@@ -458,6 +488,11 @@ class Bombs(Seed):
                     common.load(common.SEED_DIR / "bomb.yaml")
                 self.assertEqual(str(raised.exception), f"{common.SEED_DIR / 'bomb.yaml'}: {common.MERGES}")
 
+    def test_a_text_read_as_it_is_refuses_a_bomb_with_the_same_words(self):
+        with self.refuses_to_build(), self.assertRaises(common.MergeError) as raised:
+            common.read_yaml(self.BOMBS["doubling"], "bomb.yaml", rendered=False)
+        self.assertEqual(str(raised.exception), f"bomb.yaml: {common.MERGES}")
+
     def test_the_refusal_says_what_to_do(self):
         self.assertIn("Fix: write the values out, or merge less", common.MERGES)
 
@@ -496,6 +531,17 @@ class Bombs(Seed):
         for text in corpus:
             with self.subTest(text=text[:60]):
                 self.assertEqual(outcome(common.parse_yaml, text), outcome(yaml.safe_load, text))
+
+
+class Records(Seed):
+
+    def test_a_record_is_told_from_the_others_by_its_product_kind_name_and_id(self):
+        api = {"product": "apim", "kind": "api", "name": "Orders", "id": "a1"}
+        self.assertEqual(common.key({**api, "label": "APIs", "digest": "d"}), ("apim", "api", "Orders", "a1"))
+        others = [{**api, "id": "a2"}, {**api, "kind": "application"}, {**api, "product": "aim"}]
+        common.save_created([{**api, "label": "APIs", "digest": "d"}, *[{**x, "label": ""} for x in others]])
+        common.forget(api)
+        self.assertEqual([common.key(x) for x in common.created()], [common.key(x) for x in others])
 
 
 class Folders(Seed):

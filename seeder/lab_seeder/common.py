@@ -115,6 +115,12 @@ def waits_for_gateway():
     return os.getenv("SEED_WAIT_GATEWAY", "0").strip().lower() in ("1", "true", "yes", "on")
 
 
+def gateway_timeout():
+    """How many seconds the seed waits for the gateway to serve what it deployed, or to drop what it deleted
+    (GATEWAY_READY_TIMEOUT, 300 by default)."""
+    return int(setting("GATEWAY_READY_TIMEOUT", "300"))
+
+
 def together(jobs):
     """Calls each of `jobs`, no argument, at the same time as SEED_WORKERS allows: steps of different kinds that do not depend on
     one another."""
@@ -371,10 +377,20 @@ def _filler(missing, provided):
     return fill
 
 
-def unreadable(path, error):
-    """Why a YAML file cannot be read, with its line and never its text: what the parser quotes of it may hold a password."""
+def unreadable(path, error, rendered=True):
+    """Why a YAML file cannot be read, with its line and never its text: what the parser quotes of it may hold a password.
+    `rendered` says that its variables were replaced, which may be what broke it."""
     mark = getattr(error, "problem_mark", None)
-    return f"{path}: it is not valid YAML once its variables are replaced" + (f" (line {mark.line + 1})" if mark else "")
+    return (f"{path}: it is not valid YAML" + (" once its variables are replaced" if rendered else "")
+            + (f" (line {mark.line + 1})" if mark else ""))
+
+
+def read_yaml(text, path, rendered=True):
+    """`parse_yaml(text, path)`, with a text that is no YAML a SeedError that says why (`unreadable`). A MergeError stays one."""
+    try:
+        return parse_yaml(text, path)
+    except (yaml.YAMLError, ValueError) as e:   # ValueError: a value that YAML reads as a date that is none
+        raise SeedError(unreadable(path, e, rendered)) from None
 
 
 def render_yaml(text, path, provided=None):
@@ -472,6 +488,15 @@ def trouble(error, timeout=None):
     return "the connection was cut"
 
 
+def reason(body):
+    """What a refusal says: the platform's `message` when its body gives one, else the body."""
+    try:
+        said = json.loads(body)
+    except ValueError:
+        said = None
+    return said["message"] if isinstance(said, dict) and said.get("message") else body
+
+
 class Api:
     """A JSON HTTP client that reports the response body on errors. `section` prefixes what it says when it asks again."""
 
@@ -531,6 +556,16 @@ class Api:
     def delete(self, path, **kw):
         """What is already gone counts as deleted; any other refusal is an error."""
         return self.call("DELETE", path, expect=(200, 202, 204, 404), **kw)
+
+
+def apim_sign_in(api):
+    """Signs an Api in to the APIM management API: with APIM_TOKEN as a Bearer token, else with APIM_USERNAME and
+    APIM_PASSWORD. Access Management signs in otherwise (`am`)."""
+    token = os.getenv("APIM_TOKEN")
+    if token:
+        api.session.headers["Authorization"] = f"Bearer {token}"
+    else:
+        api.session.auth = (setting("APIM_USERNAME"), setting("APIM_PASSWORD"))
 
 
 POLLS = (0.5, 1, 2, 3)   # seconds before each look again at what is not ready: the first looks are close, then every 3 s
@@ -596,6 +631,11 @@ def contains(live, wanted):
 
 KEYS = ("product", "kind", "name", "id")   # what every record has: what it is, and how the seed finds it again
 _holding = [False]   # whether a step holds the record
+
+
+def key(record):
+    """What tells a record from every other: its KEYS."""
+    return tuple(record[name] for name in KEYS)
 
 
 def _record(problem, fix=False):
@@ -679,8 +719,8 @@ def forget(*gone):
     if not gone:
         return
     with held():
-        drop = {tuple(x[key] for key in KEYS) for x in gone}
-        save_created([x for x in _read() if tuple(x[key] for key in KEYS) not in drop])
+        drop = {key(x) for x in gone}
+        save_created([x for x in _read() if key(x) not in drop])
 
 
 def notes(product, kind):
