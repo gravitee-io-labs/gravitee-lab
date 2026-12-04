@@ -1,12 +1,11 @@
 """The bare git store of a catalog (`.lab/cache/git/<ns>.git`) and the pure filter of what is installed from it. A store
-holds objects, the ref `refs/lab/tip`, the release tags of the remote as `refs/lab/releases/v*`, and the
-file a fetch locks (`lab-fetch.flock`); it has
-no working tree, no hooks and no automatic garbage collection, and is disposable (a fetch makes it again). `rejections`
-is as a pure function of a listing: it decides, from modes, names and sizes alone, which files of a
-repository are never written to disk, and names the rule (ST01 to ST15 of the catalog standard) that refuses each.
-`selected` is defined by it: what is installed, and how many files were refused. A catalog's CI reports the same list as
-errors. Every command goes through `gitx` and names its store with `--git-dir`, so that a store that is missing or
-damaged is an error and never a search for a repository in a parent folder."""
+holds objects, the ref `refs/lab/tip`, the release tags of the remote as `refs/lab/releases/v*`, and the file a fetch
+locks (`lab-fetch.flock`); it has no working tree, no hooks and no automatic garbage collection, and is disposable (a
+fetch makes it again). `rejections` is a pure function of a listing: it decides, from modes, names and sizes alone, which
+files of a repository are never written to disk, and names the rule (ST01 to ST15 of the catalog standard) that refuses
+each. `selected` is defined by it: what is installed, and how many files were refused. A catalog's CI reports the same
+list as errors. Every command goes through `gitx` and names its store with `--git-dir`, so that a store that is missing
+or damaged is an error and never a search for a repository in a parent folder."""
 
 import contextlib
 import fcntl
@@ -357,7 +356,7 @@ def listing(store, commit: str) -> List[Entry]:
 # ---------------------------------------------------------------- the filter
 
 class Overflow(NamedTuple):
-    """A limit of that a listing passes (ST10). `scope`: the unit (`addon:echo`), or "" for the whole
+    """A limit that a listing passes (ST10). `scope`: the unit (`addon:echo`), or "" for the whole
     catalog; `measure`: `files`, `bytes` or `units`; `found`: what the listing holds; `limit`: what it may."""
     scope: str
     measure: str
@@ -377,7 +376,7 @@ def _unit_of(parts):
 
 
 def _why(entry, parts):
-    """The code of the first rule that refuses a file whatever the unit it is in (), or None. The order is
+    """The code of the first rule that refuses a file whatever unit it is in, or None. The order is
     the rule's: its mode, the depth and the length of its path, each name in it from the top, the name of the file and
     its size. `.git` is counted with the folders of a machine (ST06): a repository does not hold one."""
     if entry.mode not in REGULAR:
@@ -502,28 +501,17 @@ def rejections(entries: Iterable[Entry]) -> List[Tuple[Entry, str]]:
 
 
 def overflows(entries: Iterable[Entry]) -> List[Overflow]:
-    """The limits (: ST10) that the installable files of a listing pass, each with what the listing holds
+    """The limits (ST10) that the installable files of a listing pass, each with what the listing holds
     and what it may: what a message about a unit or a catalog that is too large says. Empty for a listing that fits."""
     return _judge(list(entries))[2]
 
 
 def selected(entries: Iterable[Entry]) -> Tuple[List[Entry], int]:
-    """(kept, ignored): the files of a listing that are installed, in the order given, and the number of files in the
-    installable places of a catalog that are not. It is `rejections` read the other way: `ignored` is the number of
-    refused files, `kept` are those that nothing refuses. Pure: it reads nothing and writes nothing.
-
-    Installed: `catalog.yml` at the root and the files of the units below `addons/`, `setups/` and `playgrounds/`
-    (a unit is complete or absent). Never installed, counted: a link, a submodule, any file whose mode is not
-    `100644` or `100755`; `.env` and `.env.*` (except `.env.example`), `secrets/` and `.state/` at any depth, `.git`;
-    keys, certificates and requests (`.key .pem .p12 .pfx .jks .keystore .crt .csr .srl`); the instructions of AI
-    agents (`AGENTS.md CLAUDE.md GEMINI.md`, `.claude/ .agents/ .gemini/ .cursor* .windsurf*`,
-    `.github/copilot-instructions.md`) in a unit or elsewhere than as a guide of a kind folder; a segment outside
-    `[A-Za-z0-9._+-]`, a `.` or `..`, an empty one; a path of more than 8 components or 200 characters; a unit folder
-    outside `[a-z0-9-]+`; a file over 1 MB (`.yml .yaml .md .json`) or 2 MB; a unit without its `compose.yml`, a setup
-    that is not `setups/<name>.yml`, a file directly in `addons/`, `setups/` or `playgrounds/` that is none of the guides
-    (GUIDES; LISTINGS); and, because a Mac would write the second over the first, every file whose path, or the path of a
-    folder above it, differs from another's only by case. The rest of the top level (`README.md`, `Makefile`, `.github/`)
-    is not installed and not counted. A catalog over the limits of this module is `too_large`, not a quiet subset."""
+    """(kept, ignored): the files of a listing that are installed, in the order given, and the number of files that are
+    not but count as refused. It is `rejections` read the other way, and `rejections` names the rules: `kept` are the
+    files it does not refuse (`catalog.yml` and the files of the complete units below `addons/`, `setups/` and
+    `playgrounds/`), `ignored` is the number it refuses. A listing over a limit of this module (ST10, `overflows`) is
+    `too_large`, not a quiet subset. Pure: it reads nothing and writes nothing."""
     entries = list(entries)
     codes, kept, over = _judge(entries)
     if over:
@@ -683,14 +671,12 @@ def changes(store, tip: str, paths: Iterable[str], limit: int = 50, since: Optio
 def read(store, commit: str, path: str, limit: int = MIB) -> Optional[bytes]:
     """The content of a regular file at a commit, or None when the commit has no such file, it is a link, a submodule or
     a folder, or it is over `limit` bytes. Never raises for a file that is not there."""
-    found = _run(store, "ls-tree", "-z", "--long", _rev(commit), "--", _pathspec(path))
-    if found.code != 0:
-        gitx.require_ok(found)
+    found = _git(store, "ls-tree", "-z", "--long", _rev(commit), "--", _pathspec(path))
     records = [record for record in found.out.split(b"\0") if record]
     if len(records) != 1:
         return None
     match = _RECORD.fullmatch(records[0])
-    if not match or match.group(1) not in (b"100644", b"100755") or match.group(4).decode("utf-8", "surrogateescape") != path:
+    if not match or match.group(1).decode() not in REGULAR or match.group(4).decode("utf-8", "surrogateescape") != path:
         return None
     if int(match.group(3)) > limit:
         return None
