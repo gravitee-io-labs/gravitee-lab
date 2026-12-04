@@ -507,7 +507,7 @@ Every rule that `catalog.py check` and the stages of `catalog.py ci` can print, 
 
 *Error.* The file lacks the line * or the line /.github/, a line names no owner, or an owner is not @user or @organization/team (ASCII only).
 
-- **Message**: .github/CODEOWNERS: {path} has no owner. Fix: add the line: {path} {maintainers}
+- **Message**: .github/CODEOWNERS: {pattern} has no owner. Fix: add the line: {pattern} {maintainers}
   .github/CODEOWNERS: {value} is not a GitHub name. Fix: write @name or @organization/team.
 
 ## Images
