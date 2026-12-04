@@ -474,8 +474,9 @@ def wanted(entry: dict, given: dict) -> bool:
 
 def render_new(params: dict) -> Dict[str, bytes]:
     """{path: bytes} of a new catalog at the Lab's level: the managed files verbatim, the seeded files with their placeholders
-    replaced, `.github/standard.json`, the two CODEOWNERS lines and the sample add-on. A folder catalog (`local`) gets the
-    files whose scope is `local` or `both`. Deterministic: the same parameters give the same bytes. A TemplateError says what is wrong."""
+    replaced, `.github/standard.json`, the two CODEOWNERS lines and the sample add-on. A folder catalog (`local`) gets the files
+    whose scope is `local` or `both`. Deterministic: the same parameters give the same bytes. A TemplateError says what is
+    wrong."""
     given = values(params)
     local = given["local"]
     found: Dict[str, bytes] = {}
@@ -543,8 +544,8 @@ def _issue(code: str, path: str, line: int = 0, **fields) -> Problem:
 
 def _managed(tree, images: bool, modules: Iterable[str]) -> Iterable[Tuple[dict, str, Optional[str]]]:
     """(entry, state, text) of each managed file of the repository in `tree`, the state one of `missing`, `odd`, `owned` (no
-    marker), `current` or `differs` (as `comparable` makes them). A missing file of the registry when the catalog names none
-    (`images`), or of a module that is not in `modules`, is left out."""
+    marker), `current` or `differs` (as `comparable` makes them). A missing file that publishes images when the catalog names
+    no registry (`images`), or of a module that is not in `modules`, is left out."""
     for entry in entries():
         if entry["class"] != "managed":
             continue
