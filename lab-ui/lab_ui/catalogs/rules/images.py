@@ -26,8 +26,8 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from ..report import ERROR, Problem
 from ..tree import REGULAR
-from . import COMPOSE_NAMES, TEXT_LIMIT, Context, Node, Outline, basename, merged, outline, problem, read_limit, scalar, \
-    table, text_of, unit_of
+from . import COMPOSE_NAMES, TEXT_LIMIT, Context, Node, Outline, basename, clip, merged, outline, problem, read_limit, \
+    scalar, table, text_of, unit_of
 
 RULES = table([
     ("IM01", ERROR, "A service that builds an image has no pull_policy (the seeder's service too)",
@@ -46,7 +46,6 @@ MORE = {"IM02": ("{service}: the image {image} is outside {prefix}. Fix: name it
 _DEFAULT = re.compile(r"\$\{[A-Za-z_][A-Za-z0-9_]*:?-([^${}]*)\}")
 _VARIABLE = re.compile(r"\$\{|\$[A-Za-z_]")
 _REMOTE = re.compile(r"(?:https?://|git@|git://|ssh://|github\.com/)", re.I)
-SHOWN = 80
 
 
 class Service(NamedTuple):
@@ -88,10 +87,6 @@ def repository(image: str) -> Optional[str]:
     head, slash, tail = name.rpartition("/")
     base = head + slash + tail.split(":", 1)[0]
     return None if _VARIABLE.search(base) else base.lower() or None
-
-
-def _clip(text: str) -> str:
-    return text if len(text) <= SHOWN else text[:SHOWN - 1] + "…"
 
 
 MAX_DEPTH = 8    # how long a chain of `extends` is followed
@@ -222,7 +217,7 @@ def evaluate(rows: List[Service], ctx: Context) -> List[Problem]:
         if prefix and (repo is None or not repo.startswith(prefix.lower() + "/")):
             unit, app = _app(row)
             found.append(problem(RULES, "IM02", row.path, row.line, template=MORE["IM02"][0], service=row.name,
-                                 image=_clip(row.image), prefix=prefix, unit=unit, app=app))
+                                 image=clip(row.image), prefix=prefix, unit=unit, app=app))
         if repo is not None:
             built.setdefault(repo, []).append(row)
     for repo, group in built.items():
@@ -232,10 +227,10 @@ def evaluate(rows: List[Service], ctx: Context) -> List[Problem]:
             if row.unit != first.unit:
                 if (first.unit, row.unit) not in reported:
                     reported.add((first.unit, row.unit))
-                    found.append(problem(RULES, "IM02", row.path, row.line, image=_clip(repo), a=first.unit, b=row.unit))
+                    found.append(problem(RULES, "IM02", row.path, row.line, image=clip(repo), a=first.unit, b=row.unit))
             elif _place(row) != _place(first):
-                found.append(problem(RULES, "IM03", row.path, row.line, image=_clip(repo), a=_clip(" ".join(
-                    part for part in _place(first) if part != "Dockerfile")), b=_clip(" ".join(
+                found.append(problem(RULES, "IM03", row.path, row.line, image=clip(repo), a=clip(" ".join(
+                    part for part in _place(first) if part != "Dockerfile")), b=clip(" ".join(
                         part for part in _place(row) if part != "Dockerfile"))))
     return found
 
@@ -264,7 +259,7 @@ def check_publish(tree, ctx: Context) -> List[Problem]:
     wanted = publishes_to(ctx.repository)
     if images.rstrip("/").lower() == wanted:
         return []
-    return [problem(RULES, "IM04", "catalog.yml", _images_line(tree), x=_clip(images), y=wanted)]
+    return [problem(RULES, "IM04", "catalog.yml", _images_line(tree), x=clip(images), y=wanted)]
 
 
 def check(tree, ctx: Context) -> List[Problem]:

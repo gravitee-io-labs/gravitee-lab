@@ -25,8 +25,8 @@ from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 from ..report import ERROR, WARNING, Problem
 from ..tree import REGULAR
 from ..trust import NOT_SECRET, SECRET_NAME
-from . import PER_FILE, Context, basename, is_compose, line_of, newlines, outline, problem, read_limit, say, scalar, \
-    table, text_of, unit_of, walk
+from . import PER_FILE, Context, basename, flow_items, flow_key, is_compose, is_seed, line_of, newlines, outline, problem, \
+    read_limit, say, scalar, table, text_of, unit_of, walk
 
 SUFFIX = " in commit {sha}, removed later in this pull request"
 
@@ -72,6 +72,7 @@ _ALLOW = re.compile(r"(?i)gitleaks:allow|pragma:\s{0,3}allowlist\s{1,3}(?:nextli
                     r"secretlint-disable")
 _REFERENCE = re.compile(r"\$(?:\{|[A-Za-z_])")
 _ENV_LINE = re.compile(r"(?:export\s+)?([A-Za-z_][A-Za-z0-9_.-]*)\s*[=:]\s*(.*)\Z")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_.-]*")   # a setting's name
 # Each pattern with the literals one of which every match holds
 _TOKENS = (
     ("github", _GITHUB, ("ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_")),
@@ -85,7 +86,7 @@ _SECRET_FILES = (".env.example",)
 
 
 class Hit(NamedTuple):
-    """A pattern that matched: its code, where in the text, and what kind (SE02) or which name (SE04)."""
+    """A pattern that matched: its code (SE01 or SE02), where in the text, and the kind of token (SE02)."""
     code: str
     offset: int
     kind: str = ""
@@ -199,50 +200,6 @@ FLOW_BUDGET = 4000     # items of the flow collections of one value that are rea
 FLOW_CHARS = 262144   # and the characters those items hold, counted again for each collection that holds them
 
 
-def flow_items(body: str) -> List[str]:
-    """The items of the body of a flow collection (the text between its brackets): the text between its commas that are outside
-    quotes and brackets."""
-    items, depth, quote, start, at = [], 0, None, 0, 0
-    while at < len(body):
-        char = body[at]
-        if quote:
-            if char == "\\" and quote == '"':
-                at += 1
-            elif char == quote:
-                quote = None
-        elif char in "\"'":
-            quote = char
-        elif char in "[{":
-            depth += 1
-        elif char in "]}":
-            depth -= 1
-        elif char == "," and depth <= 0:
-            items.append(body[start:at])
-            start = at + 1
-        at += 1
-    items.append(body[start:])
-    return items
-
-
-def flow_key(item: str) -> Tuple[str, str]:
-    """(key, value) of the `key: value` item of a flow mapping, or ("", "") for an item with no colon."""
-    if item[:1] in "\"'":
-        end = item.find(item[0], 1)
-        rest = item[end + 1:].lstrip() if end != -1 else ""
-        return (item[1:end], rest[1:].strip()) if rest.startswith(":") else ("", "")
-    depth, at = 0, 0
-    while at < len(item):
-        char = item[at]
-        if char in "[{":
-            depth += 1
-        elif char in "]}":
-            depth -= 1
-        elif char == ":" and depth <= 0 and (at + 1 == len(item) or item[at + 1] in " \t"):
-            return item[:at].strip(), item[at + 1:].strip()
-        at += 1
-    return "", ""
-
-
 def flow_pairs(text: str) -> List[Tuple[str, str]]:
     """The (name, value) of what a flow collection writes as a setting: each `NAME=value` item of a `[...]` and each `name: value`
     of a `{...}`, in the collections nested in it as well. Read with no recursion and within FLOW_BUDGET items."""
@@ -269,7 +226,7 @@ def flow_pairs(text: str) -> List[Tuple[str, str]]:
                 work.append(item)
             else:
                 name, equals, value = scalar(item).partition("=")
-                if equals and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", name):
+                if equals and _NAME.fullmatch(name):
                     pairs.append((name, value))
     return pairs
 
@@ -315,7 +272,7 @@ def compose_literals(text: str) -> List[Tuple[int, str]]:
             judge(node.line, node.key, value, account)
         else:
             name, equals, item = scalar(value).partition("=")
-            if equals and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.-]*", name) and names_a_secret(name) and is_literal(item):
+            if equals and _NAME.fullmatch(name) and names_a_secret(name) and is_literal(item):
                 found.append((node.line, name))
     return found
 
@@ -326,12 +283,8 @@ def _commit_message(message: str, sha: str) -> str:
     return head + say(SUFFIX, sha=sha[:7]) + sep + tail
 
 
-def _is_seed(path: str) -> bool:
-    return unit_of(path) is not None and "seed" in path.split("/")[:-1]
-
-
 def _severity_url(path: str) -> str:
-    return ERROR if is_compose(path) or _is_seed(path) else WARNING
+    return ERROR if is_compose(path) or is_seed(path) else WARNING
 
 
 def _wants_env(path: str) -> bool:
@@ -345,7 +298,7 @@ def _compose_like(path: str, text: str) -> bool:
     """Whether a YAML file of a unit that is not named like a Compose file is one: it has a top-level `services:`. A unit can
     include or extend any file (`compose.override.yml`, `services.yml`). A seed brings data and a configuration is no Compose
     file, so neither is asked."""
-    return path.lower().endswith((".yml", ".yaml")) and unit_of(path) is not None and not _is_seed(path) and "services" in text \
+    return path.lower().endswith((".yml", ".yaml")) and unit_of(path) is not None and not is_seed(path) and "services" in text \
         and bool(_SERVICES.search(text))
 
 
@@ -373,14 +326,12 @@ def scan_text(path: str, text: str) -> List[Problem]:
         add("SE07", offset)
     if _wants_env(path) or _compose_like(path, text):
         if basename(path) in _SECRET_FILES:
-            for number, line in enumerate(text.split("\n"), 1):
-                name = env_literal(line) if line.strip() and not line.lstrip().startswith("#") else None
-                if name and count.get("SE04", 0) < PER_FILE:
-                    count["SE04"] = count.get("SE04", 0) + 1
-                    found.append(problem(RULES, "SE04", path, number, name=name))
+            rows = [(number, env_literal(line)) for number, line in enumerate(text.split("\n"), 1)
+                    if line.strip() and not line.lstrip().startswith("#")]
+            rows = [(number, name) for number, name in rows if name]
         else:
-            for number, name in compose_literals(text)[:PER_FILE]:
-                found.append(problem(RULES, "SE04", path, number, name=name))
+            rows = compose_literals(text)
+        found += [problem(RULES, "SE04", path, number, name=name) for number, name in rows[:PER_FILE]]
     return found
 
 
@@ -391,29 +342,22 @@ def scan_added(added: Iterable, tree) -> List[Problem]:
     found: List[Problem] = []
     count: Dict[Tuple[str, str], int] = {}
     reported: Set[Tuple[str, str, int, str]] = set()
-    current: Dict[str, Set[str]] = {}
-    composes: Dict[str, bool] = {}
+    current: Dict[str, Tuple[Set[str], bool]] = {}
 
-    def lines_of(path: str) -> Set[str]:
+    def now(path: str) -> Tuple[Set[str], bool]:
         """The lines of the file as it is now, with no carriage return and no NUL, and whether it is a Compose file."""
         if path not in current:
             data = tree.read(path, read_limit(path))
             if len(current) >= 64:
                 current.clear()
-                composes.clear()
             text = text_of(data) if data is not None else ""
-            current[path] = {each.rstrip("\r") for each in text.split("\n")}
-            composes[path] = _compose_like(path, text)
+            current[path] = ({each.rstrip("\r") for each in text.split("\n")}, _compose_like(path, text))
         return current[path]
-
-    def compose_now(path: str) -> bool:
-        lines_of(path)
-        return composes[path]
 
     def still_there(path: str, text: str) -> bool:
         """Whether the scan of the tree sees this very line: a whole line of the file as it is now. A line that only contains
         the old one (a character added to a key that was public) is another line, and the old one is still public."""
-        return text.rstrip("\r") in lines_of(path)
+        return text.rstrip("\r") in now(path)[0]
 
     for line in added:
         text = line.text[:read_limit(line.path)].replace("\0", "")
@@ -423,7 +367,7 @@ def scan_added(added: Iterable, tree) -> List[Problem]:
         if allow_markers(text):
             hits.append(("SE07", "", ""))
         name = env_literal(text)
-        if name and (_wants_env(line.path) or (line.path.lower().endswith((".yml", ".yaml")) and compose_now(line.path))):
+        if name and (_wants_env(line.path) or (line.path.lower().endswith((".yml", ".yaml")) and now(line.path)[1])):
             hits.append(("SE04", "", name))
         if not hits or still_there(line.path, text):
             continue

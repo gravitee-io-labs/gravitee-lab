@@ -52,8 +52,11 @@ RULES = table([
 
 _FRONTEND = re.compile(r"(?:docker\.io/)?docker/dockerfile(?::[\w.-]{1,128})?(?:@sha256:[0-9a-f]{64})?")
 _DIRECTIVE = re.compile(r"#\s{0,8}([A-Za-z]{1,16})\s{0,8}=\s{0,8}(\S.{0,512})\Z")
-# At the start of a word, where the builder looks: `<<<` and `$((1<<X))` open nothing
-_HEREDOC = re.compile(r"(?<!\S)[0-9]{0,9}<<(-?)\s{0,4}([\"']?)([A-Za-z_][A-Za-z0-9_]{0,64})\2")
+# At the start of a word outside quotes, where the builder looks: `<<<`, `$((1<<X))`, `"a <<B"` and `\ <<B` open nothing. A quoted
+# span and an escaped character with the rest of its word are matched too, to step over the `<<` they hold; the builder's lexer
+# escapes with a backslash whatever the escape directive says
+_HEREDOC = re.compile(r"(?<!\S)[0-9]{0,9}<<(-?)\s{0,4}([\"']?)([A-Za-z_][A-Za-z0-9_]{0,64})\2|\"(?:[^\"\\]|\\.?)*(?:\"|\Z)|'[^']*(?:'|\Z)"
+                      r"|\\.[^\s\"'\\]*")
 _SOURCE_URL = re.compile(r"(?:https?://|git@|git://|ssh://)|\.git(?:#|\Z)", re.I)
 _ARG_USE = re.compile(r"\$(?:\{([A-Za-z_][A-Za-z0-9_]{0,64})(?::?-([^}${]{0,256}))?\}|([A-Za-z_][A-Za-z0-9_]{0,64}))")
 _PAIR = re.compile(r"(?<![A-Za-z0-9_])([A-Za-z_][A-Za-z0-9_]{0,255})=(\"[^\"]*\"|'[^']*'|\S+)")
@@ -121,6 +124,8 @@ def instructions(text: str) -> Tuple[List[Instruction], Dict[str, Tuple[int, str
         keyword, rest = keyword.upper(), rest.strip()
         if keyword in ("RUN", "COPY", "ADD", "ONBUILD"):
             for marker in _HEREDOC.finditer(joined[:65536]):
+                if marker.group(3) is None:   # a quoted span or an escape
+                    continue
                 strip_tabs, word = marker.group(1) == "-", marker.group(3)
                 body = []
                 while at < len(lines):
@@ -202,7 +207,7 @@ def check_text(path: str, text: str) -> List[Problem]:
     parsed, directives = instructions(text)
     if "syntax" in directives and not _FRONTEND.fullmatch(directives["syntax"][1]):
         add("DF01", directives["syntax"][0])
-    known: Dict[str, int] = {}      # the stages so far, by name (lower case) and by number: the position of each
+    stages: Dict[str, int] = {}     # the stages so far, by name (lower case) and by number: the position of each
     users: List[str] = []           # the USER each stage ends with, "" while it has none
     args: Dict[str, str] = {}       # the ARG of the file before its first FROM: the base images are written with them
     variables: Dict[str, str] = {}  # every ARG and ENV with a value, as far as the instruction that reads it: an ADD source
@@ -222,7 +227,7 @@ def check_text(path: str, text: str) -> List[Problem]:
                 continue
             image = words[0]
             name = words[2].lower() if len(words) >= 3 and words[1].lower() == "as" else ""
-            parent = known.get(image.lower())
+            parent = stages.get(image.lower())
             resolved = _resolve(image, args) if "$" in image else image
             if parent is None and resolved not in (None, "scratch"):
                 tag, digest = _parts(resolved)
@@ -232,8 +237,8 @@ def check_text(path: str, text: str) -> List[Problem]:
                     add("DF22", line, image=resolved)
             users.append(users[parent] if parent is not None else "")
             if name:
-                known[name] = len(users) - 1
-            known[str(len(users) - 1)] = len(users) - 1
+                stages[name] = len(users) - 1
+            stages[str(len(users) - 1)] = len(users) - 1
             last = line
         elif keyword == "ADD":
             given, tail = flags(rest)
@@ -258,7 +263,7 @@ def check_text(path: str, text: str) -> List[Problem]:
                     add("DF05", line, name=name)
         elif keyword == "COPY":
             for name, value in flags(rest)[0]:
-                if name == "from" and value and value.lower() not in known:
+                if name == "from" and value and value.lower() not in stages:
                     add("DF24", line, image=value)
         elif keyword == "USER" and users:
             users[-1] = _user(rest)

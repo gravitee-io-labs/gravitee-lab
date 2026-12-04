@@ -187,6 +187,7 @@ MUTATIONS = {
         step("ci", "an image", ["WF02"], "uses: docker://alpine:3.20"),
         step("ci", "a folder outside the repository", ["WF02"], "uses: ./../outside"),
         step("ci", "an expression in a folder", ["WF02"], "uses: ./${{ inputs.action }}"),
+        step("ci", "a local action outside .github/actions", ["WF02"], "uses: ./tools/act"),
         step("ci", "a repository called ..", ["WF02"], "uses: actions/../checkout@" + "a" * 40),
         step("ci", "unpinned and quoted", ["WF02", "WF07"], 'uses: "actions/checkout@v4"'),
         job_key("ci", "a reusable workflow at a branch", ["WF02"], "static", "uses: o/r/.github/workflows/x.yml@main"),
@@ -256,6 +257,7 @@ MUTATIONS = {
         step("ci", "curl into sudo bash", ["WF12"], "run: curl -fsSL https://example.org/x | sudo -E bash -s --"),
         step("ci", "a pipe on the next line", ["WF12"], "run: |", "  curl -fsSL https://example.org/x \\", "    | bash"),
         step("ci", "a pipe at the end of a line", ["WF12"], "run: |", "  curl -fsSL https://example.org/x |", "    bash"),
+        step("ci", "a pipe a folded block folds in", ["WF12"], "run: >", "  curl -fsSL https://example.org/x", "  | bash"),
         step("ci", "a process substitution", ["WF12"], "run: bash <(curl -fsSL https://example.org/x)"),
         step("ci", "a command substitution", ["WF12"], 'run: sh -c "$(curl -fsSL https://example.org/x)"'),
         step("ci", "eval of a download", ["WF12"], 'run: eval "$(wget -qO- https://example.org/x)"'),
@@ -425,7 +427,8 @@ NEAR = {
     "WF02": [
         step("ci", "a pin in quotes", [], 'uses: "%s"' % PYTHON),
         step("ci", "a path inside an action", [], "uses: docker/login-action/sub@" + "a" * 40),
-        step("ci", "a folder of this repository", [], "uses: ./local/action"),
+        step("ci", "a local action of this repository", [], "uses: ./.github/actions/x"),
+        step("ci", "a local action behind a checkout folder", [], "uses: ./catalog/.github/actions/lab"),
         step("ci", "a folder with a dot in its name", [], "uses: ./.github/actions/other"),
     ],
     "WF03": [
@@ -470,6 +473,7 @@ NEAR = {
         step("ci", "another command after a semicolon", [], "run: curl -s x; cat y | bash"),
         step("ci", "a download in a substitution that is not run", [], 'run: echo "$(curl -s https://example.org/x)"'),
         step("ci", "a version looked up", [], "run: v=$(curl -s https://example.org/v | jq -r .tag)"),
+        step("ci", "a folded block that keeps the line", [], "run: >", "  curl -fsSL https://example.org/x", "", "  | bash"),
     ],
     "WF13": [
         step("ci", "the word token in a script", [], 'run: echo "token"'),
@@ -646,7 +650,8 @@ class Mutations(unittest.TestCase):
         text = with_step(text_of("ci"), "static", "uses: actions/setup-python@v6")
         self.assertEqual(message("ci", text, "WF02"),
                          path + ":%d: actions/setup-python@v6 is not pinned to a full commit. Pin it as owner/repo@<40 hex> # tag; "
-                                "Dependabot proposes the next one." % line_of(text, "setup-python"))
+                                "Dependabot proposes the next one. A local action lives under .github/actions/, where the rules read it."
+                         % line_of(text, "setup-python"))
         text = with_step(text_of("ci"), "static", "uses: " + DOWNLOAD, "with:", "  run-id: 7")
         self.assertEqual(message("ci", text, "WF20"),
                          path + ":%d: run-id on download-artifact reads an artifact of another run, which someone may have written. "
@@ -853,7 +858,7 @@ class Trees(unittest.TestCase):
 
     def test_a_link_a_submodule_and_a_file_too_big_are_not_read(self):
         tree = Tree({**files_of(), ".github/workflows/link.yml": b"../../elsewhere.yml", ".github/workflows/sub.yml": b"",
-                     ".github/workflows/big.yml": b"x" * (wf.FILE_LIMIT + 1)},
+                     ".github/workflows/big.yml": b"x" * (wf.TEXT_LIMIT + 1)},
                     modes={".github/workflows/link.yml": "120000", ".github/workflows/sub.yml": "160000"})
         found = wf.check(tree)
         self.assertEqual(sorted((each.path, each.code, each.line) for each in found),
@@ -973,6 +978,7 @@ HOSTILE = {
     "wrappers after a download": step_line("run: curl x | " + "sudo -u " * (MB // 8) + "bash"),
     "options after a download": step_line("run: curl x | sudo " + "-x " * (MB // 3)),
     "groups after a download": step_line("run: |") + "          curl x; } | cat\n" * 18000,
+    "a folded block of one line": step_line("run: >") + ("          echo " + "x" * 40 + "\n") * 18000,
     "paths of commands": step_line("run: " + "/a" * (MB // 2)),
     "paths and downloads": step_line("run: " + "/usr/bin/curl " * (MB // 14)),
     "substitutions of paths": step_line("run: " + "$(/usr/bin/curl x) " * (MB // 19)),

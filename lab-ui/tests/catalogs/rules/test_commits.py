@@ -79,10 +79,13 @@ class Identities(unittest.TestCase):
                               (TOOL + " Sonnet 5", "x@example.test"), ("x", "NOREPLY@" + "anthropic" + ".com"), ("Copilot", "175728472+Copilot@users.noreply.github.com"),
                               ("copilot-swe-agent[bot]", "x@example.test"), ("devin-ai-integration[bot]", "x@example.test"),
                               ("GitHub Copilot", "x@example.test"), ("Cursor Agent", "cursoragent@cursor.com"), ("Jane Doe (aider)", "j@example.test"),
-                              ("Jane (aider (model-x))", "j@example.test"), ("ChatGPT", "x@example.test"), ("OpenAI Codex", "x@example.test")):
+                              ("Jane (aider (model-x))", "j@example.test"), ("ChatGPT", "x@example.test"), ("OpenAI Codex", "x@example.test"),
+                              ("x", "209825114+" + TOOL.lower() + "[bot]@users.noreply.github.com")):
             with self.subTest(name=name, address=address):
                 self.assertTrue(commits.is_tool(name, address))
-        for name, address in (("Claude", "claude@acme.example"), ("", ""), ("Gemini", "g@example.test"), ("Aider", "a@example.test")):
+        for name, address in (("Claude", "claude@acme.example"), ("", ""), ("Gemini", "g@example.test"), ("Aider", "a@example.test"),
+                              ("Jane Doe", "2+openaire-dev@users.noreply.github.com"), ("Jane Doe", "3+cursor@users.noreply.github.com"),
+                              ("Jane Doe", "583231+" + TOOL.lower() + "@users.noreply.github.com")):
             with self.subTest(name=name):
                 self.assertFalse(commits.is_tool(name, address))
 
