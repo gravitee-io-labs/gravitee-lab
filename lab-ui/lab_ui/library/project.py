@@ -1853,7 +1853,7 @@ def _console_layers(inputs, units, core_names):
     for unit in units:
         if unit.get("blocked"):
             continue
-        theirs = _tier(unit["file"], inputs.get("default")) in JUDGED
+        theirs = unit["catalog"] != paths.LOCAL
         read = _reader(inputs, unit["env_file"])
         for name, service in _services_of(inputs["raw"].get(unit["file"]) or {}).items():
             if name not in layers or not isinstance(service.get("labels"), dict):
@@ -1880,7 +1880,7 @@ def _run_as(inputs, units, core_names):
     for unit in units:
         if unit.get("blocked"):
             continue
-        theirs = _tier(unit["file"], inputs.get("default")) in JUDGED   # a catalog's: the person's own is not held to anything
+        theirs = unit["catalog"] != paths.LOCAL   # a catalog's: the person's own is not held to anything
         services = _services_of(configs.get(unit["file"]) or {})
         found.update({name: services[name] for name in unit["services"] if name in services})
         for name in core_names & set(services) & set(found):
