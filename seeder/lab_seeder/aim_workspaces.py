@@ -311,8 +311,10 @@ class AiWorkspaces:
         return applications
 
     def delete_application(self, application_id):
-        """Only when no subscription uses it any more."""
-        subscriptions = self.g.v1.get(f"/applications/{application_id}/subscriptions", params={"size": 1}).json()
+        """Only when no subscription uses it any more: deleting it archives it, which ends a paused or pending one too,
+        and the route lists accepted ones alone unless asked."""
+        subscriptions = self.g.v1.get(f"/applications/{application_id}/subscriptions",
+                                      params={"size": 1, "status": "ACCEPTED,PENDING,PAUSED"}).json()
         if not subscriptions.get("data"):
             self.g.v1.delete(f"/applications/{application_id}")
 
