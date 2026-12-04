@@ -133,7 +133,8 @@ def desktop_cli():
 
 def _desktop(title):
     """The Docker row in WSL when Docker does not answer in it: Docker Desktop for Windows not installed, not running,
-    starting, or running without this distribution, which it lost (a link of its own is left) or was never told to serve"""
+    starting, connecting (its link serves the distribution and its daemon has not answered yet), or running without this
+    distribution, which it lost (its link is left without its target) or was never told to serve"""
     cli = desktop_cli()
     if not cli:
         return _check("docker", "error", title, "Docker is not installed", _install_docker())
@@ -146,7 +147,7 @@ def _desktop(title):
             return _check("docker", "working", title, "Docker Desktop is starting")
         return _check("docker", "error", title, "Docker Desktop is not running",
                       [_action("start-desktop", "Start Docker Desktop", True)])
-    if _waiting("docker", 60):
+    if _waiting("docker", 60) or os.path.islink(DESKTOP_LINK) and os.path.exists(DESKTOP_LINK):
         return _check("docker", "working", title, f"Docker Desktop is connecting to {distro}")
     if os.path.islink(DESKTOP_LINK):   # a restart serves it again, and stops what runs: said first
         rc, out, _ = compose.run([cli, "ps", "-q"], timeout=15)
