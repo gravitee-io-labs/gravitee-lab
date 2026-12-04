@@ -25,7 +25,8 @@ from ..paths import ENV_FILE, ROOT
 
 CREATED_FILE = f"{platforms.STATE}/{places.RECORD}"   # where the seed records what it created (docs/playgrounds.md)
 APPS, WITH_PLATFORM = "Apps and services", "Platform, apps and services"   # the phase of a start that runs them
-GATEWAY, SEED = "Gateway", "Seed"   # the phases of a deploy to a place besides: the gateway connects, the seed runs
+GATEWAY = "Gateway"   # the phase of a deploy to a place in which its gateway connects
+SEED, DELETE = "Seed", "Delete what it created"   # the phases in which a seed runs, and runs to delete what it created
 GATEWAY_WAIT, GATEWAY_POLL = 120, 3   # seconds a deploy waits for its gateway to connect to the platform; between asks
 NOT_CONNECTED = "Hybrid gateway did not connect to Gravitee Cloud"
 NOT_WEB = "The address to check must be an http or https URL"
@@ -646,8 +647,8 @@ def _follow_seed(project, playground):
     container = project["services"][playground["seed"]]["container"]
 
     def follow(job):
-        if job.phase != "Seed":
-            job.step("Seed")
+        if job.phase != SEED:
+            job.step(SEED)
         start = len(job.lines)
         rc, out, _ = compose.run(["docker", "inspect", "-f", "{{.State.StartedAt}}", container])
         since = ["--since", out.strip()] if rc == 0 and out.strip() else []
@@ -758,7 +759,7 @@ def _started(project, plan, delete, undo=None):
     # Once all of it ended well: the versions it started on are the ones that worked here
     kept = [lambda job: tested.record(project, pid)]
     steps = [lambda job: job.step("Plugins"), *installs, apps, *seed, *kept]
-    phases = (["Plugins"] if installs else []) + [phase] + (["Seed"] if seed else [])
+    phases = (["Plugins"] if installs else []) + [phase] + ([SEED] if seed else [])
     # The apps' phase waits for what it removes and what it starts, the seed ready once it ended well. Following the
     # seed has nothing to count
     waits = ([loads] if installs else []) + [awaited(project["services"], start=named, stop=remove)] \
@@ -791,7 +792,7 @@ def reseed(project, pid, place=None, accept=None):
     # Its image built and its container made again, which Compose measures; the container is ready once the seed
     # ended well, which following its output has nothing more to count for
     waits = [awaited(project["services"], start=[playground["seed"]]), None]
-    return _job(f"Re-seed {playground['name']}", steps, pid, "reseed", ["Start the seed", "Seed"], waits)
+    return _job(f"Re-seed {playground['name']}", steps, pid, "reseed", ["Start the seed", SEED], waits)
 
 
 def _gone(place):
@@ -826,7 +827,7 @@ def _delete_created(project, playground, elsewhere):
     it created. The image that seeded is the one it runs from (--pull=missing): a delete never builds, whatever the item's
     pull policy says of a start. A stop and a start that stops a playground share it."""
     def delete(job):
-        job.step("Delete what it created")
+        job.step(DELETE)
         pid = playground["id"]
         local, recorded = created(pid), [(where, name) for where, name in elsewhere if created(pid, where)]
         if not (local or recorded):
@@ -869,7 +870,7 @@ def _before(plan, step, steps, phases, waits, undo=None):
     file changed since the plan (layers.unchanged, which calls `undo` then), before anything changes; then the step that
     deletes what a playground created, when there is one (`step`): it says nothing of how far it is."""
     first = [lambda job: layers.unchanged(plan, undo), *([step] if step else [])]
-    return [*first, *steps], (["Delete what it created"] + phases if step else phases), \
+    return [*first, *steps], ([DELETE] + phases if step else phases), \
         ([None] + waits if step else waits)
 
 
@@ -1011,7 +1012,7 @@ def delete_place(project, pid, place):
         raise ValueError(_gone(place)) from None
 
     def delete(job):
-        job.step("Delete what it created")
+        job.step(DELETE)
         _seed_apart(job, project, playground, place, remove=True)
     return _job(f"Delete what {playground['name']} created in {found['name']}", [delete], pid, "delete",
-                ["Delete what it created"], [None])
+                [DELETE], [None])
