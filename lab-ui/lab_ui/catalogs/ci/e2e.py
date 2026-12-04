@@ -126,8 +126,7 @@ def merge_base(change: str, sha: str, main_tip: Optional[str]) -> Optional[str]:
 
 
 def paths_text(found: Sequence[str]) -> str:
-    shown = ", ".join(report.printable(path) for path in list(found)[:SHOWN_PATHS])
-    return shown + (f" and {len(found) - SHOWN_PATHS} more" if len(found) > SHOWN_PATHS else "")
+    return report.spelled((report.printable(path) for path in found), SHOWN_PATHS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

@@ -183,7 +183,7 @@ def unreleased_text(previous: Optional[str], new: List[str], changed: List[Tuple
     if not keys:
         return ""
     wanted, tag_only = next_release(previous, version)
-    shown = ", ".join(keys[:10]) + (f" and {len(keys) - 10} more" if len(keys) > 10 else "")
+    shown = report.spelled(keys, 10)
     return (f"{len(keys)} {'item' if len(keys) == 1 else 'items'} changed since {previous} and the Lab does not offer "
             f"{'it' if len(keys) == 1 else 'them'} until the next release: {shown}. Release: make release VERSION={wanted}"
             + (" TAG=1" if tag_only else ""))

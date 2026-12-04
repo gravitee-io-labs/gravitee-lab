@@ -22,6 +22,8 @@ from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from .. import paths
+from .report import spelled
+from .resolve import as_dict
 
 LOCK_FILE = "contract.lock"   # what the engine promises units, with the level each item appeared at
 _TOKEN = re.compile(r'"[^"]*"|\S+')
@@ -125,10 +127,6 @@ def seed_names(folder) -> Set[Item]:
     return found
 
 
-def _mapping(value) -> dict:
-    return value if isinstance(value, dict) else {}
-
-
 def _names(value) -> List[str]:
     """The names of a list or of the keys of a mapping (depends_on, networks), as text."""
     return [str(name) for name in value] if isinstance(value, (dict, list)) else []
@@ -158,13 +156,13 @@ def items(config: dict, folder=None, kind: str = "", root: Optional[Path] = None
     was read without some of what it includes (a catalog it needs that is not here, an include left out), so a service or a
     network it names and does not define may well be one of those: they are not taken for the core's, and the unit says it
     needs that catalog instead."""
-    config = _mapping(config)
-    meta = _mapping(config.get("x-gravitee"))
+    config = as_dict(config)
+    meta = as_dict(config.get("x-gravitee"))
     found = {("unit.key", f"x-gravitee.{key}") for key in meta}
-    found |= {("unit.key", f"x-gravitee.requires.{key}") for key in _mapping(meta.get("requires"))}
+    found |= {("unit.key", f"x-gravitee.requires.{key}") for key in as_dict(meta.get("requires"))}
     if isinstance(meta.get("category"), str) and meta["category"]:
         found.add(("core.category", meta["category"]))
-    services = _mapping(config.get("services"))
+    services = as_dict(config.get("services"))
     declared = set(_names(config.get("networks")))
     project_root = os.path.realpath(str(root or paths.ROOT))
     lab = os.path.join(project_root, paths.LAB_DIR)
@@ -175,22 +173,22 @@ def items(config: dict, folder=None, kind: str = "", root: Optional[Path] = None
     named = [name for name in [*(one.get("console") if isinstance(one, dict) else one for one in listed), meta.get("terminal")]
              if isinstance(name, str)]
     for name, service in services.items():
-        service = _mapping(service)
+        service = as_dict(service)
         if not service.get("image") and not service.get("build") and not partial:   # it adds to a service it does not define
             found.add(("core.service", str(name)))
         named += _names(service.get("depends_on"))
         found |= {("core.network", net) for net in _names(service.get("networks")) if net not in declared and not partial}
-        labels = _mapping(service.get("labels"))
+        labels = as_dict(service.get("labels"))
         found |= {("label", label_of(str(key))) for key in labels if str(key).startswith("io.gravitee.")}
         found |= {("label.value", f"{label_of(str(key))}={value}") for key, value in labels.items()
                   if label_of(str(key)) in LABEL_VALUES and isinstance(value, str)}
         build = service.get("build")
-        context = build if isinstance(build, str) else _mapping(build).get("context")
-        sources = [context] + [_mapping(volume).get("source") for volume in (service.get("volumes") or [])
-                               if _mapping(volume).get("type", "bind") == "bind"]
+        context = build if isinstance(build, str) else as_dict(build).get("context")
+        sources = [context] + [as_dict(volume).get("source") for volume in (service.get("volumes") or [])
+                               if as_dict(volume).get("type", "bind") == "bind"]
         found |= {("anchor", place) for place in (_anchor(source, project_root, lab) for source in sources) if place}
         if labels.get("io.gravitee.role") == "seed":
-            found |= {("seed.setting", str(key)) for key in _mapping(service.get("environment"))}
+            found |= {("seed.setting", str(key)) for key in as_dict(service.get("environment"))}
     found |= {("core.service", name) for name in named if name not in services and not partial}
     if kind == "playground" and folder is not None:
         found |= seed_names(folder)
@@ -228,9 +226,7 @@ def name(item: Item) -> str:
 
 def named(found: Iterable[Item]) -> str:
     """The items of a line, the first SHOWN spelled out: "x-gravitee.badge, label io.gravitee.badge and 2 more"."""
-    said = sorted(name(one) for one in found)
-    shown = ", ".join(said[:SHOWN])
-    return shown + (f" and {len(said) - SHOWN} more" if len(said) > SHOWN else "")
+    return spelled(sorted(name(one) for one in found), SHOWN)
 
 
 def of_unit(config: dict, folder=None, kind: str = "", held: Optional[Lock] = None, root: Optional[Path] = None,

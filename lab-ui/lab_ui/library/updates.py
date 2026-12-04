@@ -27,6 +27,7 @@ import time
 
 from .. import paths
 from ..catalogs.registry import CatalogError
+from ..catalogs.report import spelled
 from ..docker import jobs
 
 TAG = re.compile(r"v(\d{1,4})\.(\d{1,4})\.(\d{1,4})")
@@ -174,7 +175,7 @@ def _held(here, target):
     if here["branch"] not in ("main", None):
         return f"This Lab is on the branch {here['branch']}. Switch to main to update"
     if here["dirty"]:
-        shown = ", ".join(here["dirty"][:3]) + (f" and {len(here['dirty']) - 3} more" if len(here["dirty"]) > 3 else "")
+        shown = spelled(here["dirty"])
         return f"Files of the Lab were changed on this machine: {shown}. Undo or commit them to update"
     code, _ = _git("merge-base", "--is-ancestor", "HEAD", target)
     if code == 1:
@@ -185,7 +186,7 @@ def _held(here, target):
     if code_new == 0 and code_own == 0:
         clash = sorted(set(added.splitlines()) & set(untracked.splitlines()))
         if clash:
-            shown = ", ".join(clash[:3]) + (f" and {len(clash) - 3} more" if len(clash) > 3 else "")
+            shown = spelled(clash)
             return f"Files of this Lab that Git does not track are where the new version adds its own: {shown}. Move them to update"
     return None
 

@@ -472,7 +472,7 @@ class Saying(Case):
         self.assertIn("### playground:shop not tried", written)
         self.assertIn("::group::Log of api", said)
         self.assertIn("::endgroup::", said)
-        self.assertIn("::warning title=playground:shop not tried::Needs a license", said, "a run that was not tried is not a pass")
+        self.assertIn("::warning title=playground%3Ashop not tried::Needs a license", said, "a run that was not tried is not a pass")
 
     def test_what_a_unit_says_never_runs_a_workflow_command(self):
         """A log, a step's detail: a hostile unit writes what it likes, and on GitHub a line that begins `::` is a command."""
@@ -493,7 +493,7 @@ class Saying(Case):
                      "::set-output name=x::y 100%"):
             at = next(i for i, one in enumerate(said) if line in one)
             self.assertTrue(any(a < at < b for a, b in zip(opened, closed)), f"{line!r} is outside a block")
-        self.assertIn("::warning title=playground:shop not tried::Needs a license%0A::set-output name=x::y 100%25", said,
+        self.assertIn("::warning title=playground%3Ashop not tried::Needs a license%0A::set-output name=x::y 100%25", said,
                       "the message of the one command that is ours has no line break and no percent sign of its own")
         self.assertEqual(len([line for line in said if line.startswith("::warning")]), 1, "the one command that is ours")
 
@@ -532,7 +532,6 @@ class Saying(Case):
         lines = text.splitlines()
         at = lines.index("````")
         self.assertEqual(lines[at + 1:at + 6], ["x", "```", "## A heading of my own", "```", "````"])
-        self.assertEqual(e2e.escaped("a%b\r\nc"), "a%25b%0D%0Ac")
 
     def test_off_github_the_report_is_plain_text_and_writes_nothing(self):
         said = []

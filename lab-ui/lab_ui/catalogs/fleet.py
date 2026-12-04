@@ -30,7 +30,8 @@ from .report import escape_data
 from .rules import say
 from .standard import NO_RELEASE, RULES, latest_release, pin_problem, release_state
 from .tree import FolderTree
-from .settings import Refused, Unusable, Usage, as_dict, clean, is_int, plan_limit, refusal
+from .resolve import as_dict
+from .settings import Refused, Unusable, Usage, clean, is_int, plan_limit, refusal
 
 COMMIT = re.compile(r"[0-9a-f]{40}")
 KIND_FOLDERS = ("addons/", "setups/", "playgrounds/")   # the content of a catalog: an upgrade never touches it

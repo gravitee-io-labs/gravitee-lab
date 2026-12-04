@@ -230,6 +230,15 @@ class Versions(Case):
         lab = updates.check()
         self.assertEqual(lab["latest"], "1.2.0")
         self.assertEqual(lab["blocked"], "Files of this Lab that Git does not track are where the new version adds its own: new.txt. Move them to update")
+        for name in ("a.txt", "b.txt", "c.txt"):   # past three, the rest are counted
+            (self.source / name).write_text("theirs\n", encoding="utf-8")
+            (self.lab / name).write_text("mine\n", encoding="utf-8")
+        git(self.source, "add", ".")
+        git(self.source, "commit", "-q", "-m", "Adds three more (#21)")
+        git(self.source, "tag", "-a", "v1.3.0", "-m", "1.3.0")
+        git(self.source, "push", "-q", str(self.remote), "HEAD:refs/heads/main", "--tags")
+        self.assertEqual(updates.check()["blocked"], "Files of this Lab that Git does not track are where the new version adds its own: "
+                                                     "a.txt, b.txt, c.txt and 1 more. Move them to update")
 
     def test_a_tag_of_another_form_hides_no_version_and_a_moved_tag_fails_no_check(self):
         self.at("v1.1.0")

@@ -33,6 +33,8 @@ from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import quote
 
 from . import gitx
+from .report import spelled
+from .resolve import as_dict, as_list
 from .standard import LEVEL
 
 ACTIONS_APP_ID = 15368            # the integration id of GitHub Actions: only a workflow can pass the required check
@@ -303,14 +305,6 @@ class Reads:
 
 
 # ---------------------------------------------------------------- small helpers
-
-def as_dict(value) -> dict:
-    return value if isinstance(value, dict) else {}
-
-
-def as_list(value) -> list:
-    return value if isinstance(value, list) else []
-
 
 def is_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
@@ -1284,8 +1278,7 @@ class _Audit:
             return self.unreadable("people.write", reply)
         logins = sorted({item["login"] for item in map(as_dict, items) if isinstance(item.get("login"), str)
                          and as_dict(item.get("permissions")).get("push", True) is not False})
-        shown = ", ".join(clean(login, 40) for login in logins[:20]) + \
-            (f" and {len(logins) - 20} more" if len(logins) > 20 else "")
+        shown = spelled((clean(login, 40) for login in logins), 20)
         # A second writer is a second publisher unless something stops a branch from publishing: rulesets, and for the
         # internal catalog the rule of the protected paths in particular
         closed = self.protected_paths_ok if self.profile == "internal" else not self.no_rulesets
