@@ -380,11 +380,13 @@ def _host_check(spec):
         return False, NOT_WEB
     if address.scheme not in ("http", "https"):
         return False, NOT_WEB
-    opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if trust.local_address(spec["check"]) else []))
+    local = trust.local_address(spec["check"])
+    opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if local else []))
     try:
         with opener.open(spec["check"], timeout=3) as response:
             body = response.read(200_000).decode(errors="replace")
-    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as error:   # ValueError: a character a request line cannot hold
+    # ValueError: a character that a request line cannot hold, such as a non-ASCII one
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as error:
         return False, f"Not reachable ({getattr(error, 'reason', error)})"
     if spec.get("expect") and spec["expect"] not in body:
         return False, f"Reachable, but {spec['expect']} is missing"

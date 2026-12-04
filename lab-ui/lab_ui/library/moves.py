@@ -349,7 +349,8 @@ def relocate(src, dst) -> str:
     and the readable part was copied while the original stays, and "stayed" for a folder on another filesystem or one that
     is busy, and for a file that can neither be renamed nor read. A link moves as a link, never followed. Refused (raises)
     when a path is empty, when `src` is the project folder or one above it, when git tracks `src`, when `dst` is `src` or
-    inside it; any other error of the disk is raised, never swallowed. The caller's locks keep another writer away between the check and the rename."""
+    inside it; any other error of the disk is raised, never swallowed. The caller's locks keep another writer away
+    between the check and the rename."""
     if not os.fspath(src).strip() or not os.fspath(dst).strip():   # `_abs` would make of it the project folder
         raise Refused("A path to move is empty")
     source, target = _abs(src).rstrip(os.sep) or os.sep, _abs(dst).rstrip(os.sep) or os.sep
