@@ -577,7 +577,7 @@ def _judged(project, kind, uid, slug, ns, row, copy, stage, folder, aliases=None
     others = [compose.raw(target, timeout=LOAD_WAIT) for target in direct if (paths.ROOT / target).is_file()]
     theirs = {name for other in others for name in (other.get("services") or {})}
     own = [name for name in (raw.get("services") or {}) if name not in names and name not in theirs]
-    units = {"addon": project["addons"], "setup": project["setups"], "playground": project["playgrounds"]}
+    units = resolve.units(project)
     closure = list(dict.fromkeys(node for target in direct if paths.unit_of(target)
                                  for node in resolve.closure(units, *paths.unit_of(target))))
     same = [paths.ROOT / paths.unit_folder(*node) for node in closure
@@ -998,7 +998,7 @@ def _bundle(project, kind, uid, to):
     """What a share of `uid` to `to` takes along: (members [(kind, id, slug, source)], the items it includes that are only on this
     machine and that the target does not have, which go with it in the same branch or copy; reused [(kind, id, slug)], those the
     target has already (a share of before): the target's is included instead, and what they include is the target's business)."""
-    units = {"addon": project["addons"], "setup": project["setups"], "playground": project["playgrounds"]}
+    units = resolve.units(project)
     have = registry.units_of(to)
     members, reused, seen, todo = [], [], {(kind, uid)}, [(kind, uid)]
     while todo:
@@ -1450,8 +1450,7 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
     members, reused = _bundle(project, kind, uid, to)
     moved = [(_here(k, one), _target(k, s, to)) for k, one, s, _ in members] + [(_here(k, one), _target(k, s, to)) for k, one, s in reused]
     allowed = {one for _, one, _, _ in members} | {one for _, one, _ in reused}
-    units = {"addon": project["addons"], "setup": project["setups"], "playground": project["playgrounds"]}
-    named = lambda k, one: (units[k].get(one) or {}).get("name") or one.rsplit("/", 1)[-1]   # noqa: E731
+    units = resolve.units(project)
     # Private content goes only to a repository asked now, as a stranger, and found private: once, out of the lock, before anything
     # is taken off a label (a Public fork has the history of the private catalog it was forked from)
     # A Public catalog is not asked: what it would refuse it refuses below, naming the item and its origin
@@ -1465,13 +1464,14 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         along = [(k, one, s, collect(k, s, to, source, moved=moved)) for k, one, s, source in members]
         # What is private content says so in the catalog it goes to, which takes away only its own origin (without); a Public one
         # takes none, so it takes no private content
-        found = {(k, s): _origins_or_said(other, one, named(k, one)) for k, one, s, other in [(kind, uid, slug, copy), *along]}
+        found = {(k, s): _origins_or_said(other, one, resolve.name_of(units, (k, one)))
+                 for k, one, s, other in [(kind, uid, slug, copy), *along]}
         found = {key: [("", UNKNOWN)] if said is None and row["audience"] != "public" else said or [] for key, said in found.items()}
         # What was asked out of the lock holds for what is shared now, to the catalog it was asked of; else nothing goes
         if address is not None and any(found.values()) and row["audience"] != "public":
             if audience is None:   # private content where there was none when it was asked: the item changed meanwhile
                 changed = next((k, one) for k, one, s, _ in [(kind, uid, slug, copy), *along] if found[(k, s)])
-                raise _refusal("share_item_changed", name=named(*changed))
+                raise _refusal("share_item_changed", name=resolve.name_of(units, changed))
             if (registry.entry(to), _history(to)) != probed:   # removed, added again, linked: another catalog than the one asked
                 raise _refusal("share_changed", catalog=row["name"])
         confirmed = audience == "private"
@@ -1479,10 +1479,10 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
             if found[(k, s)]:   # None, a file Compose cannot read, is a problem said with the others
                 known = [called for one_id, called in found[(k, s)] if called != UNKNOWN or one_id]
                 if not known:   # an older copy whose original cannot be told: a new copy says its origins
-                    raise _refusal("share_unknown_copy", name=named(k, one))
-                raise _refusal("share_private_copy", name=named(k, one), private=known[0])
+                    raise _refusal("share_unknown_copy", name=resolve.name_of(units, (k, one)))
+                raise _refusal("share_private_copy", name=resolve.name_of(units, (k, one)), private=known[0])
         copy = _unmarked_or_said(copy, kind, slug, without(found[(kind, slug)], to, confirmed), name)
-        along = [(k, one, s, _unmarked_or_said(other, k, s, without(found[(k, s)], to, confirmed), named(k, one)))
+        along = [(k, one, s, _unmarked_or_said(other, k, s, without(found[(k, s)], to, confirmed), resolve.name_of(units, (k, one))))
                  for k, one, s, other in along]
         renames = _renames([(kind, slug, copy), *[(k, s, c) for k, _, s, c in along]], to)
         copy = _renamed(copy, kind, slug, renames)
@@ -1493,7 +1493,8 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
     answer = {"audience": row["audience"], "problems": problems,
               "changes": [_shown(paths.in_catalog(kind, slug), kind, slug)] if copy.text != copy.kept else [],
               "identity": who["email"] if who and row["audience"] == "public" else None,
-              "carries": [named(k, one) for k, one, _, _ in members], "reuses": [named(k, one) for k, one, _ in reused],
+              "carries": [resolve.name_of(units, (k, one)) for k, one, _, _ in members],
+              "reuses": [resolve.name_of(units, (k, one)) for k, one, _ in reused],
               "renames": [{"from": old, "to": new} for old, new in sorted(renames.items())]}
     if check_only:
         return answer
@@ -1511,7 +1512,7 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         return done
     with registry.flock():
         for k, one, s, other in along:
-            _copy_into(to, row["name"], named(k, one), k, s, other)
+            _copy_into(to, row["name"], resolve.name_of(units, (k, one)), k, s, other)
         _copy_into(to, row["name"], name, kind, slug, copy)
         warning = _raise_lab(to, files_lab(files, needed))   # the label is in the files copied, not in the person's: older Labs count it
     _remember_renames(to, shared, renames)

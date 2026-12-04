@@ -63,20 +63,11 @@ def _fail(code, message, status=409):
     return CatalogError(code, message, status)
 
 
-def _units(found):
-    return {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
-
-
 def _graph(found):
     """(units, nodes [(kind, id)], direct {node: what it includes itself}) of what the Lab found."""
-    units = _units(found)
+    units = resolve.units(found)
     nodes = [(k, one) for k, found_units in units.items() for one in found_units]
     return units, nodes, {node: set(resolve._direct(units, node)) for node in nodes}
-
-
-def _name(units, node):
-    unit = (units.get(node[0]) or {}).get(node[1]) or {}
-    return unit.get("name") or node[1].rsplit("/", 1)[-1]
 
 
 def _slug(uid):
@@ -142,20 +133,20 @@ def _judged(units, moving):
         codes = set(verdict.get("codes") or ())
         until = waiting(unit)
         if until:
-            refused = refused or f"{_name(units, node)} cannot run: {until[0]}. Fix: {until[1]}."
+            refused = refused or f"{resolve.name_of(units, node)} cannot run: {until[0]}. Fix: {until[1]}."
         elif not unit.get("verdict"):
-            refused = refused or f"{_name(units, node)} cannot run: the Lab has not judged it yet. Fix: try again in a moment."
+            refused = refused or f"{resolve.name_of(units, node)} cannot run: the Lab has not judged it yet. Fix: try again in a moment."
         if verdict.get("state") == "blocked" and not codes <= HOST_CODES | {NEEDS_BLOCKED}:
-            refused = refused or f"{_name(units, node)} cannot run: {(verdict.get('reasons') or [''])[0]}"
+            refused = refused or f"{resolve.name_of(units, node)} cannot run: {(verdict.get('reasons') or [''])[0]}"
         if codes & HOST_CODES:
-            uses.append(_name(units, node))
+            uses.append(resolve.name_of(units, node))
     return uses, refused
 
 
 def _held(found, moving):
     """Why the move waits: a job that runs (`move` refuses it), an item that is on (Turn off X first), the item of Personal it
     replaces that is on, or one that cannot run for more than what it takes of this machine."""
-    reason = service._waiting() or _judged(_units(found), moving)[1]
+    reason = service._waiting() or _judged(resolve.units(found), moving)[1]
     if reason:
         return reason
     for kind, uid in moving:
@@ -165,7 +156,7 @@ def _held(found, moving):
             return str(error)
     claim = next(((kind, uid) for kind, uid in moving if _claims(kind, uid)), None)
     if claim:
-        return f"{_name(_units(found), claim)} {CLAIMED}"
+        return f"{resolve.name_of(resolve.units(found), claim)} {CLAIMED}"
     return next(filter(None, (replaced_on(found, kind, _slug(uid)) for kind, uid in moving)), "")
 
 
@@ -209,13 +200,14 @@ def replaced_on(found, kind, slug):
     try:
         personals._not_held(found, kind, uid)
     except RuntimeError as error:
-        return f"{_name(_units(found), (kind, uid))} in Personal is on and would be replaced. Fix: {str(error)[:1].lower()}{str(error)[1:]}."
+        return (f"{resolve.name_of(resolve.units(found), (kind, uid))} in Personal is on and would be replaced. "
+                f"Fix: {str(error)[:1].lower()}{str(error)[1:]}.")
     return ""
 
 
 def _replaces(units, moving):
     home = paths.ROOT / paths.CATALOGS_DIR / paths.LOCAL
-    return [_name(units, node) for node in moving if (home / _rel(node[0], _slug(node[1]))).exists()]
+    return [resolve.name_of(units, node) for node in moving if (home / _rel(node[0], _slug(node[1]))).exists()]
 
 
 def _check(kind, uid):
@@ -223,7 +215,8 @@ def _check(kind, uid):
     if kind not in paths.KINDS or uid not in (found.get(f"{kind}s") or {}):
         raise paths.NotFound(f"No {kind} {uid}")
     if not registry.imported(paths.origin(uid)):
-        raise _fail("not_imported", f"{_name(_units(found), (kind, uid))} is not an imported item: only those move to Personal.")
+        raise _fail("not_imported",
+                    f"{resolve.name_of(resolve.units(found), (kind, uid))} is not an imported item: only those move to Personal.")
     return found
 
 
@@ -232,19 +225,19 @@ def plan(kind, uid):
     [names], held}. `together` is None when it would move no more than `alone`, which then says what stays and why. `used_by` is the item that includes this
     one and does not move with it: then nothing moves."""
     found = _check(kind, uid)
-    units = _units(found)
+    units = resolve.units(found)
     users = _users_of_root(found, kind, uid)
     answers = {}
     for together in (False, True):
         moving, stays = _choice(found, kind, uid, together)
         answers["together" if together else "alone"] = {
-            "moves": [_name(units, node) for node in moving],
-            "stays": [{"name": _name(units, node), "why": f"Used by {_name(units, user)}"} for node, user in stays],
+            "moves": [resolve.name_of(units, node) for node in moving],
+            "stays": [{"name": resolve.name_of(units, node), "why": f"Used by {resolve.name_of(units, user)}"} for node, user in stays],
             "replaces": _replaces(units, moving), "held": _held(found, moving),
             "uses_machine": _judged(units, moving)[0]}
     if answers["together"]["moves"] == answers["alone"]["moves"]:   # one choice: alone, saying why nothing comes along
         answers["alone"]["stays"], answers["together"] = answers["together"]["stays"], None
-    return {**answers, "used_by": _name(units, users[0]) if users else ""}
+    return {**answers, "used_by": resolve.name_of(units, users[0]) if users else ""}
 
 
 def move(kind, uid, together, allow=False):
@@ -257,10 +250,10 @@ def move(kind, uid, together, allow=False):
     with service._changing():
         service._no_job()
         found = _check(kind, uid)
-        units = _units(found)
+        units = resolve.units(found)
         users = _users_of_root(found, kind, uid)
         if users:
-            raise _fail("used", f"Used by {_name(units, users[0])}: move that one to Personal instead.")
+            raise _fail("used", f"Used by {resolve.name_of(units, users[0])}: move that one to Personal instead.")
         moving, _ = _choice(found, kind, uid, together)
         reason = _held(found, moving)
         if reason:
@@ -555,14 +548,14 @@ def _copies(found, kind, uid, users):
 
 def _copy_check(found, copies, switches):
     """Why the copy cannot be made now, or ""."""
-    units, home, placed = _units(found), paths.ROOT / paths.CATALOGS_DIR / paths.LOCAL, {}
+    units, home, placed = resolve.units(found), paths.ROOT / paths.CATALOGS_DIR / paths.LOCAL, {}
     for k, one in copies:
         rel = _rel(k, _slug(one))
         if (home / rel).exists():
-            return f"{_name(units, (k, one))} is in Personal already: delete or rename that one first"
+            return f"{resolve.name_of(units, (k, one))} is in Personal already: delete or rename that one first"
         if rel in placed:   # items of two catalogs with one name: both copies would be one item of Personal
-            return (f"{_name(units, placed[rel])} and {_name(units, (k, one))} would both be {_slug(one)} in Personal: "
-                    f"copy {_name(units, copies[0])} alone")
+            return (f"{resolve.name_of(units, placed[rel])} and {resolve.name_of(units, (k, one))} would both be {_slug(one)} "
+                    f"in Personal: copy {resolve.name_of(units, copies[0])} alone")
         placed[rel] = (k, one)
     reason = _judged(units, copies)[1]
     if reason:
@@ -581,14 +574,14 @@ def copy_plan(kind, uid):
     found = project.load()
     if kind not in paths.KINDS or uid not in (found.get(f"{kind}s") or {}):
         raise paths.NotFound(f"No {kind} {uid}")
-    units = _units(found)
+    units = resolve.units(found)
     if paths.personal(uid):
-        raise _fail("personal", f"{_name(units, (kind, uid))} is yours already.")
+        raise _fail("personal", f"{resolve.name_of(units, (kind, uid))} is yours already.")
     answers = {}
     for users in (False, True):
         copies, switches = _copies(found, kind, uid, users)
         answers["with_users" if users else "alone"] = {
-            "copies": [_name(units, node) for node in copies], "switches": [_name(units, node) for node in switches],
+            "copies": [resolve.name_of(units, node) for node in copies], "switches": [resolve.name_of(units, node) for node in switches],
             "uses_machine": _judged(units, copies)[0], "held": _copy_check(found, copies, switches)}
     if answers["with_users"]["copies"] == answers["alone"]["copies"] and not answers["with_users"]["switches"]:
         answers["with_users"] = None
@@ -612,13 +605,13 @@ def copy(kind, uid, users=False, allow=False):
         copies, switches = _copies(found, kind, uid, bool(users and plan["with_users"]))
         places = {node: (paths.unit_file(*node) if node[0] == "setup" else paths.unit_folder(*node)) for node in copies}
         table = [(places[node], f"{paths.CATALOGS_DIR}/{paths.LOCAL}/{_rel(node[0], _slug(node[1]))}") for node in copies]
-        units, texts = _units(found), {}
+        units, texts = resolve.units(found), {}
         for node in copies:   # written for its place first: what cannot be stops the copy before anything is written
             k, one = node
             file = paths.unit_file(*node)
             compose_file, here = paths.ROOT / file, posixpath.dirname(file)
             there = posixpath.dirname(paths.unit_file(k, f"{paths.LOCAL}/{_slug(one)}"))
-            shown = _name(units, node)
+            shown = resolve.name_of(units, node)
             text = compose_file.read_text(encoding="utf-8")   # what it holds says its private catalog, resolved now, and whose copy it is
             held = origins(text, one, compose_file.parent, shown)   # what it holds is content of
             # Changed as it is and checked as Compose reads it where it is, then written for its new place

@@ -593,23 +593,11 @@ def why_not(unit):
     return str(reasons[0]) if reasons else need_line(needs[0]) if needs else None
 
 
-def _units(project):
-    """The units of the project as the resolver takes them: {kind: {id: unit}}."""
-    return {"addon": project["addons"], "setup": project["setups"], "playground": project["playgrounds"]}
-
-
-def _reach(project, kind, uid):
-    """An item and everything it includes, directly or not, the item first: [(kind, id)] of those the project has, in the
-    order the on file turns them on in."""
-    units = _units(project)
-    return [node for node in resolve.closure(units, kind, uid) if node[1] in units.get(node[0], {})]
-
-
 def _unusable(project, kind, uid):
     """Why an item cannot start for what the catalogs say of it or of anything it includes: blocked by the policy, or a
     catalog it lacks. The item's own reason comes first; a unit it brings that is blocked blocks it too (T25), and a
     hand-made unit may say it of the units it brings alone."""
-    for node in _reach(project, kind, uid):
+    for node in resolve.reach(project, kind, uid):
         why = why_not(project[node[0] + "s"][node[1]])
         if why:
             return why
@@ -652,7 +640,7 @@ def _twins_on(project, state, up, kind, unit, going=frozenset()):
     whatever the plan does with it; that of a unit it brings is not when this very plan turns it off (`going`: [(kind,
     id)], a playground that is replaced takes what it brought), nor when the item brings both halves itself, which is its
     own doing."""
-    nodes = _reach(project, kind, unit["id"])
+    nodes = resolve.reach(project, kind, unit["id"])
     why, aside = _twin_on(project, state, up, kind, unit), {*nodes, *going}
     for node in nodes:
         member = project[node[0] + "s"][node[1]]
@@ -679,7 +667,7 @@ def _port_clash(project, state, up, kind, unit, going=frozenset()):
     by port; None otherwise. Every item is asked, this machine's own too. What the item brings itself, its twin and what
     this very plan turns off (`going`: [(kind, id)]) do not count: they do not run with it. What another program holds
     is asked at the click (check(): taken())."""
-    nodes = _reach(project, kind, unit["id"])
+    nodes = resolve.reach(project, kind, unit["id"])
     members = [project[node[0] + "s"][node[1]] for node in nodes]
     mine = set(nodes) | going | {(node[0], member["twin"]["id"]) for node, member in zip(nodes, members)
                                  if isinstance(member.get("twin"), dict)}
@@ -955,7 +943,7 @@ def _brought_back(given, project, state, up, kind, uid):
     services its plain file configures here and its copy configured there. `given`: the project as its files say it,
     `project` as the plan sees it, where such an item restarts its platform's gateway (_on_their_platforms)."""
     away, names = state.get("targets") or {}, set()
-    for node in _reach(given, kind, uid):
+    for node in resolve.reach(given, kind, uid):
         if key(*node) in away:
             unit, there = given[node[0] + "s"][node[1]], project[node[0] + "s"][node[1]]
             names |= {*unit.get("services", ()), *unit.get("restarts", ()), *there.get("restarts", ())}
@@ -1060,7 +1048,7 @@ def _where_it_runs(project, kind, uid, do, place):
     runs = place.get("kind") if place else None
     if do != "start" or (place and not runs):
         return {}
-    return {project[node[0] + "s"][node[1]]["file"]: runs for node in _reach(project, kind, uid)
+    return {project[node[0] + "s"][node[1]]["file"]: runs for node in resolve.reach(project, kind, uid)
             if project[node[0] + "s"][node[1]].get("file") and not (place and node == ("addon", place["gateway"]))}
 
 
@@ -1241,7 +1229,7 @@ def _on_the_file(project, plan):
     asked += [("addon", aid) for aid in plan.get("explicit") or ()]
     found = []
     for start in asked:
-        found += [node for node in _reach(project, *start) if node not in found]
+        found += [node for node in resolve.reach(project, *start) if node not in found]
     return found
 
 
