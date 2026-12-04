@@ -11,9 +11,8 @@ import { runJob, busy, showOutput, cancelJob, jobTitle } from "../activity/jobs.
 import { openFile, openSettings } from "../dialogs/editor.js";
 import { share, home } from "../dialogs/create.js";
 import { addCatalog, tryAgain } from "../dialogs/catalog.js";
-import { openCreateGateway, openCloudToken } from "../dialogs/platform.js";
 import { MACHINE, THIS_MACHINE, registered, goes, whyNot, entry, keepPlace, chosenPlace, chosenId, holding, barred, placesOf,
-  recordName, deployTo, startPlayground } from "../platform/places.js";
+  recordName, deployTo, startPlayground, fixPlace } from "../platform/places.js";
 import { License } from "../dialogs/license.js";
 import { markdownHtml } from "../components/markdown.js";
 import { Combo } from "../components/combo.js";
@@ -893,16 +892,6 @@ async function deletePlace(item, id) {
   runJob(() => api(`/api/playgrounds/${item.id}/delete`, { place: id }), { key: keyOf(item), verb: "delete" });
 }
 
-// The form that answers a line of a remote place's checks, in the environment of the place; the checks and the places
-// are read again once it is done
-function answer(item, fix) {
-  const place = chosenPlace(item);
-  if (!place?.environment) return;   // a platform that cannot be used has none to answer for
-  const form = { platform: place.platform, environmentId: place.environment.id, done: loadChecks,
-    environments: store.places.filter((p) => p.platform.id === place.platform.id).map((p) => p.environment) };
-  return fix === "gateway" ? openCreateGateway(form) : openCloudToken({ ...form, replacing: place.token?.state !== "unset" });
-}
-
 // The buttons of the page
 const ACTIONS = {
   start: (item) => startPlayground(item, said),
@@ -969,7 +958,8 @@ export const playgroundPage = {
       const where = on("[data-place]");
       if (where) return choosePlace(item, where);
       const fix = on("[data-fix]");
-      if (fix) return answer(item, fix.dataset.fix);
+      // The form that answers a line of a remote place's checks; the checks and the places are read again once it is done
+      if (fix) return fixPlace(chosenPlace(item), fix.dataset.fix, loadChecks);
       const drop = on("[data-delete-place]");
       if (drop && !drop.disabled) return deletePlace(item, drop.dataset.deletePlace);
       // Its own settings, or those of an add-on that a line of the checks names

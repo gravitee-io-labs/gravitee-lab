@@ -12,12 +12,12 @@ import { CategoryFilter } from "../components/combo.js";
 import { runJob, runAction, busy, showOutput } from "../activity/jobs.js";
 import { selectLogs, hasLogs } from "./logs.js";
 import { stopPlayground, pluginNames, shareEntry, deleteEntry, exportable, exportEntry, standaloneEntry, movable, moveEntry, copyable, copyEntry, reasonsOf, maybeComing } from "./playground.js";
-import { MACHINE, THIS_MACHINE, registered, chosenPlace, barred, startPlayground, deployTo, keepItemPlace, goes, whyNot, placesOf } from "../platform/places.js";
+import { MACHINE, THIS_MACHINE, registered, chosenPlace, barred, startPlayground, deployTo, keepItemPlace, goes, whyNot, placesOf, fixPlace } from "../platform/places.js";
 import { openFile, openSettings } from "../dialogs/editor.js";
 import { openCreate } from "../dialogs/create.js";
 import { openImport } from "../dialogs/catalog.js";
 import { License } from "../dialogs/license.js";
-import { KINDS, openCreateGateway, openCloudToken } from "../dialogs/platform.js";
+import { KINDS } from "../dialogs/platform.js";
 
 // The categories and the catalogs have their own filter
 const NO_FILTER = { q: "", running: false, starred: false };
@@ -93,13 +93,7 @@ export function startWarning(x) {
 }
 
 // The form that takes what the place lacks, in its environment
-export function fix(x, what) {
-  const place = unready(x);
-  if (!place) return;
-  const form = { platform: place.platform, environmentId: place.environment.id, done: () => store.refreshPlaces() };
-  if (what === "gateway") openCreateGateway(form);
-  else openCloudToken({ ...form, replacing: place.token.state !== "unset" });
-}
+export const fix = (x, what) => fixPlace(unready(x), what, () => store.refreshPlaces());
 
 // The state of an item, in the one component of every state: its dot and its word, as the Containers page says a line's state. What
 // is on its way says how far it is under its word; what is off or stopped is a muted word; nothing while what runs is not known. The

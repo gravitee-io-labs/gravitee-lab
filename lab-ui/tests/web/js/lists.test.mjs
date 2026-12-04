@@ -321,9 +321,11 @@ test("the note of a place that lacks a gateway or a Cloud Token opens the form t
   ];
   for (const [missing, title] of cases) {
     draw(S1.calm, [ACCOUNT], [missing]);
+    server.calls = [];
     mendOf().click();
     await flush();
     assert.deepEqual(form(), { title, environment: "development" }, missing.missing);
+    assert.ok(!server.calls.some((call) => call.path.startsWith("/api/platforms/")), "the environments are the places': none is asked of the platform");
     closeForm();
   }
   // A note that leads to the row of its platform opens no form, nor the row of the playground under it
