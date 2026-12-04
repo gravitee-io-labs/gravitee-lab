@@ -10,11 +10,11 @@ import { $, esc, icon, setHTML, loading, api, store, router, copyButton } from "
 import { toast, effectsDialog, paintActions, paintBusy, actionButton, openMenu, tipHtml, keyed, noticeHtml, statusHtml, copyAddress, reveal } from "../components/ui.js";
 import { busy } from "../activity/jobs.js";
 import { selectLogs, hasLogs } from "./logs.js";
-import { seeded } from "./playground.js";
 import { environmentStatus, splitEnvironments, gatewayList, gatewayCount, addonOf, hybrid, runs, stopOf, unlicensed, TERMS, gatewayCell, deployCell } from "../platform/environments.js";
 import { holder, startGateway, connectAccount, perform as act } from "../platform/environment-actions.js";
 import { kindOf, openReplaceToken, openRename } from "../dialogs/platform.js";
 import { runsControl, environmentControl, chooseCore, pickEnvironment } from "../platform/core-choice.js";
+import { seeded } from "../platform/places.js";
 
 const POLL = 5000;    // how often the page looks again, in milliseconds
 const SHOWN = 2;      // the environments not set up that a card lists before it offers the others, when that hides at least two

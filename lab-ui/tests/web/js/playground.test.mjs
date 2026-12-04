@@ -45,7 +45,8 @@ globalThis.DOMPurify = { addHook() {}, sanitize: (html) => html };
 page.doc.head.append = (script) => { queueMicrotask(() => script.onload()); };
 globalThis.scrollBy = () => {};   // the guide of a playground that does not run comes into view under the page's head
 const { router, store } = await import("../../../web/js/core.js");
-const { playgroundPage, confirmStart, seeded } = await import("../../../web/js/pages/playground.js");
+const { playgroundPage } = await import("../../../web/js/pages/playground.js");
+const { seeded, startPlayground } = await import("../../../web/js/platform/places.js");
 
 const HEALTHY = { key: "healthy", label: "Healthy", running: true };
 const STOPPED = { key: "stopped", label: "Stopped", running: false };
@@ -878,13 +879,23 @@ test("with a record on This machine alone, Stop is today's: no place named", asy
 
 // --- Start, which stops another playground ------------------------------------------------------------------------------------------
 
+// The Start of This machine (no platform registered) of Acme Bakery, with `dialog` the plan the checks read and `offer` the start that
+// switches its images, if any. What it posts once the dialogs are answered (`startsSent`): the bodies of its POST /start, none when
+// canceled
+const BAKERY = { kind: "playground", id: "bank", name: "Acme Bakery" };
+async function startBakery(dialog, offer) {
+  server.calls = [];
+  startPlayground({ ...BAKERY, action: { do: "start", label: "Start", enabled: true, reason: null, dialog: null, offer } }, dialog);
+  await flush();
+}
+const startsSent = () => posts("/api/playgrounds/bank/start").map((c) => c.body);
+const NO_PLATFORM = { platforms: [], places: [] };
+
 test("a start that stops a playground asks what to do with what it created, as its Stop does, and says nothing when there is nothing to choose", async () => {
-  await visit({});   // Acme Hostels is on, and created 12 APIs
-  const other = { kind: "playground", id: "bank", name: "Acme Bakery" };
+  await visit({}, NO_PLATFORM);   // Acme Hostels is on, and created 12 APIs
   const goes = { kind: "playground", id: "hotels", name: "Acme Hostels apps" };
   const keeps = [{ kind: "data", id: "hotels", name: "What Acme Hostels created in Gravitee" }];
-  const asked = confirmStart(other, "Start", dialogOf({ stops: [goes], starts: [{ kind: "playground", id: "bank", name: "Acme Bakery apps" }], keeps }));
-  await flush();
+  await startBakery(dialogOf({ stops: [goes], starts: [{ kind: "playground", id: "bank", name: "Acme Bakery apps" }], keeps }));
   assert.equal(effects().title, "Start Acme Bakery");
   assert.deepEqual(effects().steps.map(([label]) => label), ["Stops", "Starts", "Deploys to"], "the steps are the start's own");
   assert.deepEqual(choices(), [["Keep what it created", "", []], ["Delete what it created", "", [["Deletes", ["12 APIs"]]]]]);
@@ -892,62 +903,65 @@ test("a start that stops a playground asks what to do with what it created, as i
   picks.onchange();
   assert.equal(text(page.ids["choice-ok"]), "Start and delete");
   await answer(true);
-  assert.deepEqual(await asked, { accept: ["playground:hotels"], remove: true });
+  assert.deepEqual(startsSent(), [{ accept: ["playground:hotels"], remove: true }]);
   second = false;
-  // Kept is the first choice, and the answer says so
-  const again = confirmStart(other, "Start", dialogOf({ stops: [goes], keeps }));
-  await flush();
+  // Kept is the first choice, and the answer says so: nothing is deleted
+  await startBakery(dialogOf({ stops: [goes], keeps }));
   await answer(true);
-  assert.deepEqual(await again, { accept: ["playground:hotels"], remove: false });
-  const canceled = confirmStart(other, "Start", dialogOf({ stops: [goes], keeps }));
-  await flush();
+  assert.deepEqual(startsSent(), [{ accept: ["playground:hotels"] }]);
+  await startBakery(dialogOf({ stops: [goes], keeps }));
   await answer(false);
-  assert.equal(await canceled, null);
-  // Nothing created by what goes, or no playground that goes: the dialog of the plan is enough
-  assert.equal(await confirmStart(other, "Start", dialogOf({ stops: [] })), undefined);
-  assert.equal(await confirmStart(other, "Start", dialogOf({ keeps: [{ kind: "data", id: "unknown", name: "x" }] })), undefined);
+  assert.deepEqual(startsSent(), [], "canceled, it starts nothing");
+  // Nothing created by what goes, or no playground that goes: the dialog of the plan is enough, with no choice
+  for (const dialog of [dialogOf({ stops: [] }), dialogOf({ keeps: [{ kind: "data", id: "unknown", name: "x" }] })]) {
+    await startBakery(dialog);
+    assert.equal(picks.classList.contains("single"), true, "one option: the plan's");
+    assert.deepEqual(effects().steps.map(([label]) => label), ["Deploys to"]);
+    await answer(true);
+    assert.deepEqual(startsSent(), [{ accept: [] }]);
+  }
   await leave();
 });
 
 test("a start on images it was not tested with is the start that switches them, as when it must, with a second button that keeps them", async () => {
-  await visit({});
-  const other = { kind: "playground", id: "bank", name: "Acme Bakery" };
+  await visit({}, NO_PLATFORM);
   const row = { kind: "version", id: "APIM", name: "API Management amp-demo-latest → 4.13.0-alpha.3" };
   const offer = dialogOf({ starts: [{ kind: "playground", id: "bank", name: "Acme Bakery apps" }], versions: [row],
     restarts: [{ kind: "service", id: "apim-gateway", name: "Gateway (API Management)" }] });
-  const asked = confirmStart(other, "Start", dialogOf({}), { offer });
-  await flush();
+  await startBakery(dialogOf({}), offer);
   assert.equal(effects().title, "Start Acme Bakery");
   assert.deepEqual(effects().steps.map(([label]) => label), ["Starts", "Changes versions", "Restarts", "Deploys to"], "the steps of the start that switches");
   assert.deepEqual([text(page.ids["choice-ok"]), text(page.ids["choice-alt"]), page.ids["choice-alt"].hidden], ["Switch and start", "Start without switching", false]);
   assert.equal(page.ids["choice-ok"].className.includes("danger"), false, "nothing goes back");
   await answer(true);
-  assert.deepEqual(await asked, { accept: ["version:APIM"], remove: false, switch: true });
-  // Without switching: the start's own dialog, and nothing of the versions sent back
-  const kept = confirmStart(other, "Start", dialogOf({ stops: [{ kind: "addon", id: "kazoo", name: "Kazoo" }] }), { offer });
-  await flush();
+  assert.deepEqual(startsSent(), [{ accept: ["version:APIM"], switch: true }]);
+  // Without switching: the start's own dialog, and nothing of the versions sent back, with no second dialog
+  await startBakery(dialogOf({ stops: [{ kind: "addon", id: "kazoo", name: "Kazoo" }] }), offer);
   await answer("alt");
-  assert.deepEqual(await kept, { accept: ["addon:kazoo"], remove: false });
+  assert.deepEqual(startsSent(), [{ accept: ["addon:kazoo"] }]);
   // A switch that goes back says it in the danger tone, and its button is the dangerous one
   const back = { ...offer, versions: [], goes_back: [{ ...row, name: "API Management master-latest → 4.13.0-alpha.3" }] };
-  const warned = confirmStart(other, "Start", dialogOf({}), { offer: back });
-  await flush();
+  await startBakery(dialogOf({}), back);
   assert.deepEqual(effects().steps.map(([label]) => label), ["Starts", "Goes back", "Restarts", "Deploys to"]);
   assert.equal(page.ids["choice-ok"].className.includes("danger"), true);
   await answer(false);
-  assert.equal(await warned, null, "canceled, it starts nothing");
+  assert.deepEqual(startsSent(), [], "canceled, it starts nothing");
   // Nothing offered: the dialog of the plan is enough, a switch it makes as one of its steps included
-  assert.equal(await confirmStart(other, "Start", dialogOf({}), {}), undefined);
-  assert.equal(await confirmStart(other, "Start", dialogOf({ versions: [row] })), undefined);
+  for (const [dialog, steps, accept] of [[dialogOf({}), ["Deploys to"], []], [dialogOf({ versions: [row] }), ["Changes versions", "Deploys to"], ["version:APIM"]]]) {
+    await startBakery(dialog);
+    assert.equal(page.ids["choice-alt"].hidden, true, "no second button");
+    assert.deepEqual(effects().steps.map(([label]) => label), steps);
+    await answer(true);
+    assert.deepEqual(startsSent(), [{ accept }]);
+  }
   await leave();
 });
 
 test("a choice with many items to delete folds them under one line that counts them, and lists them one by one when it opens", async () => {
   await visit({ created: [{ what: "domains", count: 1 }, { what: "scopes", count: 10 }, { what: "APIs", count: 3 }, { what: "Customer entities", count: 8 },
-    { what: "access rules", count: 12 }, { what: "users", count: 3 }] });
+    { what: "access rules", count: 12 }, { what: "users", count: 3 }] }, NO_PLATFORM);
   const keeps = [{ kind: "data", id: "hotels", name: "What Acme Hostels created in Gravitee" }];
-  const asked = confirmStart({ kind: "playground", id: "bank", name: "Acme Bakery" }, "Start", dialogOf({ stops: [{ kind: "playground", id: "hotels", name: "Acme Hostels apps" }], keeps }));
-  await flush();
+  await startBakery(dialogOf({ stops: [{ kind: "playground", id: "hotels", name: "Acme Hostels apps" }], keeps }));
   const details = picks.querySelectorAll("details.choice-more");
   assert.equal(details.length, 1, "one fold, in the option that deletes");
   assert.equal(text(details[0].querySelector(".choice-summary")), "37 items");
@@ -955,7 +969,7 @@ test("a choice with many items to delete folds them under one line that counts t
     [["1", "domain"], ["10", "scopes"], ["3", "APIs"], ["8", "Customer entities"], ["12", "access rules"], ["3", "users"]]);
   assert.equal(details[0].hasAttribute("open"), false, "folded until it is opened");
   await answer(false);
-  assert.equal(await asked, null);
+  assert.deepEqual(startsSent(), []);
   await leave();
 });
 
