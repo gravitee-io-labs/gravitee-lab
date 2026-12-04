@@ -314,6 +314,7 @@ def _not_now(reason):
 def update(version):
     """Starts the job that moves this Lab to `version` ("1.4.0"), the newest; then the Lab UI starts again on its new code.
     `update_blocked` (409) with the reason when it cannot be made here."""
+    forget()   # the update is refused or made on what the repository says at the click, not on the state's last FRESH seconds
     found = _read()
     wanted = version_of(f"v{version}") if isinstance(version, str) else None
     match = next((one for one in found["versions"] if one[0] == wanted), None)
@@ -322,7 +323,6 @@ def update(version):
     base = found["local"].get("base")
     if base is not None and match[0] <= base:
         raise _not_now(f"This Lab is {said(base)} already")
-    # Read now: the update is refused or made on what the repository says at the click
     reason = _held(found["local"], match[1]) or _busy()
     if reason:
         raise _not_now(reason)
