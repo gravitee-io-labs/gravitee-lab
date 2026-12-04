@@ -158,9 +158,9 @@ def _linked(ns, folder, host):
         registry.check_namespace(ns, taken=[ns], listed=[one["id"] for one in defaults.read()])   # name_taken
     same = os.path.islink(link) and os.readlink(link) == folder
     if not same:
-        busy = sorted(install.on_units(ns)) if entry else []
+        busy = install.on_units(ns) if entry else []
         if busy:
-            raise CatalogError("held", f"Turn off {busy[0].partition(':')[2]} first.", 409, units=busy)
+            raise install._turn_off(busy)
         _point(link, folder)
     row = {"id": ns, "kind": "folder", "path": folder, "added": (entry or {}).get("added") or _utc()}
     if host and not defaults.listed({"id": ns, "kind": "folder"}):
@@ -485,9 +485,9 @@ def reset(args):
     with registry.flock():
         entries = registry.entries()
         for one in entries:
-            busy = sorted(install.on_units(one["id"]))
+            busy = install.on_units(one["id"])
             if busy:
-                raise CatalogError("held", f"Turn off {busy[0].partition(':')[2]} first.", 409, units=busy)
+                raise install._turn_off(busy)
             if one["kind"] == "folder" and one.get("shadows"):
                 raise CatalogError("linked", f"{one['id']} is linked to a folder on this machine. Unlink it first, with "
                                    f"catalog.py unlink {one['id']}.", 409)
