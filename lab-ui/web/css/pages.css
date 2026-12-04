@@ -411,22 +411,22 @@
 .pg-split.dragging-term { cursor: row-resize; user-select: none; }
 
 /* The divider: a line between the panels with a grip, which shows when the pointer or the keyboard is on it. Its grab
-   zone reaches into the UIs' panel, wider than the line; at an end of its travel the cursor shows the way it can go. */
-.pg-divider { position: relative; z-index: 1; cursor: col-resize; touch-action: none; border-inline: 1px solid var(--border); }
+   zone reaches into the UIs' panel, wider than the line; at an end of its travel the cursor shows the way it can go. The
+   terminal's divider is the same, turned across. */
+:is(.pg-divider, .pg-term-divider) { position: relative; z-index: 1; touch-action: none; }
+.pg-divider { cursor: col-resize; border-inline: 1px solid var(--border); }
 .pg-divider::before { content: ""; position: absolute; inset: 0 -4px 0 0; }
 .pg-divider[data-edge="min"] { cursor: e-resize; }
 .pg-divider[data-edge="max"] { cursor: w-resize; }
-.pg-divider::after {
-  content: ""; position: absolute; inset: 50% 1px auto; height: 40px; transform: translateY(-50%); border-radius: 2px;
-  background: var(--border-strong);
-}
-.pg-divider:hover, .pg-split.dragging .pg-divider { background: var(--surface-2); }
-.pg-divider:hover::after { background: var(--muted); }
-.pg-split.dragging .pg-divider::after { background: var(--text-2); }
-.pg-divider:focus-visible { outline: 0; background: var(--surface-3); border-inline-color: var(--text-2); }
-.pg-divider:focus-visible::after { background: var(--text-2); }
+:is(.pg-divider, .pg-term-divider)::after { content: ""; position: absolute; border-radius: 2px; background: var(--border-strong); }
+.pg-divider::after { inset: 50% 1px auto; height: 40px; transform: translateY(-50%); }
+:is(.pg-divider, .pg-term-divider):hover, .pg-split.dragging .pg-divider, .pg-split.dragging-term .pg-term-divider { background: var(--surface-2); }
+:is(.pg-divider, .pg-term-divider):hover::after { background: var(--muted); }
+.pg-split.dragging .pg-divider::after, .pg-split.dragging-term .pg-term-divider::after { background: var(--text-2); }
+:is(.pg-divider, .pg-term-divider):focus-visible { outline: 0; background: var(--surface-3); border-color: var(--text-2); }
+:is(.pg-divider, .pg-term-divider):focus-visible::after { background: var(--text-2); }
 @media (prefers-reduced-motion: no-preference) {
-  .pg-divider, .pg-divider::after { transition: background var(--dur-1) var(--ease); }
+  :is(.pg-divider, .pg-term-divider), :is(.pg-divider, .pg-term-divider)::after { transition: background var(--dur-1) var(--ease); }
 }
 
 /* The UIs: the tabs and what applies to the one on screen, then its panel, which fills the rest */
@@ -452,16 +452,11 @@ body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
    takes the height it was given (--term-h). Folded, only the divider and the bar are left. */
 .pg-term { flex: none; display: flex; flex-direction: column; background: var(--surface); height: calc(var(--term-h, 240px) + 8px + var(--h-control)); }
 .pg-term.folded { height: auto; }
-.pg-term-divider { position: relative; z-index: 1; flex: none; height: 8px; cursor: row-resize; touch-action: none; border-block: 1px solid var(--border); }
+.pg-term-divider { flex: none; height: 8px; cursor: row-resize; border-block: 1px solid var(--border); }
 .pg-term-divider::before { content: ""; position: absolute; inset: -4px 0 0; }
 .pg-term-divider[data-edge="min"] { cursor: n-resize; }
 .pg-term-divider[data-edge="max"] { cursor: s-resize; }
-.pg-term-divider::after { content: ""; position: absolute; inset: 1px auto 1px 50%; width: 40px; transform: translateX(-50%); border-radius: 2px; background: var(--border-strong); }
-.pg-term-divider:hover, .pg-split.dragging-term .pg-term-divider { background: var(--surface-2); }
-.pg-term-divider:hover::after { background: var(--muted); }
-.pg-split.dragging-term .pg-term-divider::after { background: var(--text-2); }
-.pg-term-divider:focus-visible { outline: 0; background: var(--surface-3); border-block-color: var(--text-2); }
-.pg-term-divider:focus-visible::after { background: var(--text-2); }
+.pg-term-divider::after { inset: 1px auto 1px 50%; width: 40px; transform: translateX(-50%); }
 .pg-term.folded .pg-term-divider { cursor: default; pointer-events: none; }
 .pg-term.folded .pg-term-divider::after { display: none; }
 .pg-term-bar { display: flex; flex: none; align-items: center; justify-content: space-between; height: var(--h-control); padding: 0 6px 0 12px; }
@@ -472,9 +467,6 @@ body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
 .pg-term.folded .pg-term-body { display: none; }
 .pg-term-screen { position: absolute; inset: 0 0 0 12px; }
 .pg-term-notice { background: var(--surface); }
-@media (prefers-reduced-motion: no-preference) {
-  .pg-term-divider, .pg-term-divider::after { transition: background var(--dur-1) var(--ease); }
-}
 .pg-wait { position: absolute; inset: 0; display: grid; place-items: center; }
 .pg-notice {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
