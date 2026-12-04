@@ -234,7 +234,7 @@ def record_main(argv, out, err, **seams) -> int:
             unit = built["playgrounds"].get(uid)
             if kind != "playground" or unit is None or unit.get("catalog") != ns:
                 continue
-            local = uid.split("/", 1)[1] if uid.startswith("@") else uid
+            local = _local(uid)
             path = (folder / "playgrounds" / local / "compose.yml").resolve()
             if folder not in path.parents:
                 continue
