@@ -364,6 +364,15 @@ class Consoles(Case):
                 with self.assertRaisesRegex(e2e.Failed, rf"Shop \(http://localhost:8130\) does not answer: {said}"):
                     run.consoles()
 
+    def test_an_https_console_is_asked_over_tls_on_its_own_default_port(self):
+        for url, kind in (("https://localhost/x", "HTTPSConnection"), ("http://localhost/x", "HTTPConnection")):
+            with self.subTest(url=url):
+                connection = self.patch(e2e.http.client, kind)
+                connection.return_value.getresponse.return_value.status = 302
+                self.assertEqual(e2e.Run(FakeLab(), "playground", "shop")._get(url), 302)
+                self.assertEqual(connection.call_args.args, ("localhost", None), "no port: the scheme's own")
+                connection.return_value.request.assert_called_once_with("GET", "/x")
+
 
 class OnFile(Case):
 

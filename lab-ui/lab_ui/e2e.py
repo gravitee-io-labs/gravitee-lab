@@ -24,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import ssl
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -210,9 +211,15 @@ class Run:
         return next(unit for unit in (state or self.state())[f"{self.kind}s"] if unit["id"] == self.uid)
 
     def _get(self, url):
-        """The status a console answers, 0 when it does not answer: a redirect is an answer, a server error is not."""
+        """The status a console answers, 0 when it does not answer: a redirect is an answer, a server error is not. An https
+        console is asked over TLS without checking its certificate: a local demo certificate is self-signed."""
         parts = urlsplit(url)
-        connection = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=5)
+        if parts.scheme.lower() == "https":
+            context = ssl.create_default_context()
+            context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+            connection = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=5, context=context)
+        else:
+            connection = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
         try:
             connection.request("GET", parts.path or "/")
             return connection.getresponse().status
