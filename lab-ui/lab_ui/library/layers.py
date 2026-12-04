@@ -1278,12 +1278,6 @@ def check(project, plan, accept):
 # Applying a plan
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _called(file):
-    """What a unit is called in a line about its file: the last part of its id, or the file itself when it is no unit's."""
-    found = paths.unit_of(file)
-    return found[1].rsplit("/", 1)[-1] if found else file
-
-
 CHANGED = "What is on changed meanwhile: try again"   # the on file was written since the plan of a job was made
 
 
@@ -1309,7 +1303,7 @@ def write(playground, explicit, targets=None, names=None, blocked=None, since=No
         there = set(compose.includes(paths.ON_FILE))
         for file in files:
             if file in blocked and file not in there:
-                raise RuntimeError(f"{_called(file)} is blocked: {blocked[file]}")
+                raise RuntimeError(f"{_named({}, file)} is blocked: {blocked[file]}")   # no project here: its id says it
     target = paths.ROOT / paths.ON_FILE
     target.parent.mkdir(exist_ok=True)
     kept = compose.targets(paths.ON_FILE)
