@@ -629,6 +629,16 @@ def _stop_seed(job, playground):
         compose.run(["docker", "stop", *out.split()], timeout=60)
 
 
+def _run_seed(job, playground, command, **how):
+    """Runs the seed apart (`compose run`), with job.exec's `how`: failed, with its reason as a start says it ("[seed] ✗
+    <why>", _seed_reason); canceled, it is stopped (_stop_seed)."""
+    try:
+        job.exec(command, **how)
+    except JobFailed as failed:
+        _stop_seed(job, playground)
+        raise JobFailed(_seed_reason(str(failed), failed.code)) from None
+
+
 def _follow_seed(project, playground):
     """A step that streams the seed's output until it ends, and fails the job when the seed failed, with the reason
     it printed last (`_seed_reason`). Only the output of its last start: a seed that failed runs again in the same
@@ -824,14 +834,11 @@ def _delete_created(project, playground, elsewhere):
             return
         if local:
             seed = ["run", "--rm", "--no-deps", "--pull=missing", playground["seed"], "--remove"]
-            try:   # its own file loaded, so that it deletes whatever else is on: a playground that is off has no seed service in
-                # the files that are. What else is on is not loaded, so Compose is told not to look for orphans, which it
-                # would warn of. Its line is the command typed in the folder, where the on file names it while it is on
-                job.exec([*COMPOSE, *compose.all_files([playground["file"]]), *seed], env={"COMPOSE_IGNORE_ORPHANS": "true"},
-                         shown=[*COMPOSE, *seed])
-            except JobFailed as failed:   # "[seed] ✗ <why>": its reason, as a start says it
-                _stop_seed(job, playground)
-                raise JobFailed(_seed_reason(str(failed), failed.code)) from None
+            # Its own file loaded, so that it deletes whatever else is on: a playground that is off has no seed service in
+            # the files that are. What else is on is not loaded, so Compose is told not to look for orphans, which it
+            # would warn of. Its line is the command typed in the folder, where the on file names it while it is on
+            _run_seed(job, playground, [*COMPOSE, *compose.all_files([playground["file"]]), *seed],
+                      env={"COMPOSE_IGNORE_ORPHANS": "true"}, shown=[*COMPOSE, *seed])
         for where, name in recorded:
             job.lines.append(f"Deletes from {name}")
             _seed_apart(job, project, playground, where, remove=True)
@@ -907,13 +914,8 @@ def _seed_apart(job, project, playground, place, remove=False):
         raise JobFailed(str(error)) from None
     named = [word for name in sorted(values) for word in ("-e", name)]
     named += [word for name in places.CLEARED if name not in values for word in ("-e", f"{name}=")]
-    try:
-        job.exec([*COMPOSE, "run", "--rm", "--no-deps", *(["--pull=missing"] if remove else []), *named, playground["seed"],
-                  *(["--remove"] if remove else [])],
-                 env=values)
-    except JobFailed as failed:   # "[seed] ✗ <why>": its reason, as a start says it
-        _stop_seed(job, playground)
-        raise JobFailed(_seed_reason(str(failed), failed.code)) from None
+    _run_seed(job, playground, [*COMPOSE, "run", "--rm", "--no-deps", *(["--pull=missing"] if remove else []), *named,
+                                playground["seed"], *(["--remove"] if remove else [])], env=values)
 
 
 def _connected(uid, gateway):
