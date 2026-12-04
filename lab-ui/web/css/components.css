@@ -337,11 +337,11 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
   .sidebar, .progress > span, .pbtn-fill, .tip-text, .tip-card, .s-toggle svg, .link svg, .more-options > summary svg, .connect-toggle svg, .choice-summary svg { transition: none; }
 }
 
-/* Windows high contrast: the system's colors only. A state keeps its dot (a disc, a ring for what is stopped or off), what is on keeps a
-   frame, a pill and a state its outline, the current page its outline. */
+/* Windows high contrast: the system's colors only. A state keeps its dot (a disc for what runs, warns or is done, a ring for everything
+   else: stopped, off, not created, not known), what is on keeps a frame, a pill and a state its outline, the current page its outline. */
 @media (forced-colors: active) {
   .dot-status, .nav-dot { forced-color-adjust: none; background: CanvasText; box-shadow: none; }
-  .dot-status:is(.stopped, .off) { background: Canvas; box-shadow: inset 0 0 0 2px CanvasText; }
+  .dot-status:not(.healthy, .running, .partly, .starting, .stopping, .issue, .warn, .done) { background: Canvas; box-shadow: inset 0 0 0 2px CanvasText; }
   .segmented button:is([aria-checked="true"], [aria-selected="true"]), .toggle-chip:has(input:checked) {
     forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none;
   }

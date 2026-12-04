@@ -1034,6 +1034,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
    is small, without a ring, and still: a license that expires soon is a warning, nothing on its way. */
 .env-license { grid-column-end: -1; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-2); color: var(--muted); }
 .env-license .dot-status { width: 6px; height: 6px; box-shadow: none; animation: none; }
+@media (forced-colors: active) { .env-license .dot-status:not(.healthy, .starting, .issue) { box-shadow: inset 0 0 0 1.5px CanvasText; } }   /* no license: a ring, as what does not run */
 .env-row.changed :is(.env-what, .env-key) { color: var(--warn); }
 
 @media (max-width: 900px) {
