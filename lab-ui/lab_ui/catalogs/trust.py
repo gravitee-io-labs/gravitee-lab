@@ -1029,6 +1029,7 @@ def empty_surface():
 
 
 def verdict(reasons=(), notes=(), surface=None, codes=(), name=""):
+    """A verdict, blocked when it has a reason. With no reason, the verdict of a unit nothing is against or that is not judged."""
     return {"state": "blocked" if reasons else "ok", "reasons": list(dict.fromkeys(reasons)),
             "notes": list(dict.fromkeys(notes)), "surface": surface if surface is not None else empty_surface(),
             "codes": list(dict.fromkeys(codes)), "name": _clean(name, NAME_CUT + 20)}
