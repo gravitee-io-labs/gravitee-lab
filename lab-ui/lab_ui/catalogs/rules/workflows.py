@@ -1014,13 +1014,9 @@ def _blank_strings(expression: str) -> str:
 
 
 def _expressions_in(name: str, text: str) -> List[str]:
-    """The expressions a text holds: the bodies of its `${{ }}`, all of it for an `if:` (whose value is an expression)."""
+    """The expressions a text holds: the bodies of its `${{ }}`, all of it for an `if:` (whose value is an expression). `name` is
+    the key that holds it, in lower case."""
     return _expressions(text) if "${{" in text else ([text] if name == "if" else [])
-
-
-def _expressions_of(name: str, node: _Node) -> List[str]:
-    """The expressions a value holds. `name` is the key that holds it, in lower case."""
-    return _expressions_in(name, node.text)
 
 
 _ENV_FILE = re.compile(r"GITHUB_ENV|GITHUB_PATH|::set-env|::add-path", re.I)
@@ -1071,7 +1067,7 @@ def _wf20(doc):
             found.setdefault(entry.line, "%s on download-artifact reads an artifact of another run, which someone may have "
                                          "written" % entry.name)
     for name, node in doc.leaves:
-        for expression in map(_blank_strings, filter(_WORD_SECRETS.search, _expressions_of(name, node))):
+        for expression in map(_blank_strings, filter(_WORD_SECRETS.search, _expressions_in(name, node.text))):
             if _BRACKET.search(expression):
                 found.setdefault(node.line, "secrets[ reads a secret by a name that is computed")
             elif _WHOLE.search(expression):
