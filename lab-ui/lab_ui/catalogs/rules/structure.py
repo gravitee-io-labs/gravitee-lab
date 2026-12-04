@@ -290,9 +290,6 @@ def _contents(tree, entries, ctx: Context) -> List[Problem]:
             continue
         if not small:
             continue
-        # A NUL byte is no reason to leave a file unread (GitHub shows no diff for it, a build or a guide still reads it): the
-        # text is read without its NULs. Only a file that is mostly not UTF-8 (an image, a font) is spared ST11, for random
-        # bytes spell invisible characters by chance, and ST12, a rule about line endings, has nothing to say of it
         text = text_of(data)
         binary = is_binary(data)
         if not text.isascii() and not (binary and garbled(text)):
