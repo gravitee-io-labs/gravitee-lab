@@ -609,17 +609,17 @@ def copy(kind, uid, users=False, allow=False):
         copies, switches = _copies(found, kind, uid, bool(users and plan["with_users"]))
         places = {node: (paths.unit_file(*node) if node[0] == "setup" else paths.unit_folder(*node)) for node in copies}
         table = [(places[node], f"{paths.CATALOGS_DIR}/{paths.LOCAL}/{_rel(node[0], _slug(node[1]))}") for node in copies]
-        texts = {}
+        units, texts = _units(found), {}
         for node in copies:   # written for its place first: what cannot be stops the copy before anything is written
             k, one = node
-            compose_file = paths.ROOT / places[node] if k == "setup" else paths.ROOT / places[node] / "compose.yml"
-            here = posixpath.dirname(places[node] if k == "setup" else f"{places[node]}/compose.yml")
-            there = posixpath.dirname(f"{paths.CATALOGS_DIR}/{paths.LOCAL}/{_rel(k, _slug(one))}" + ("" if k == "setup" else "/compose.yml"))
+            file = paths.unit_file(*node)
+            compose_file, here = paths.ROOT / file, posixpath.dirname(file)
+            there = posixpath.dirname(paths.unit_file(k, f"{paths.LOCAL}/{_slug(one)}"))
+            shown = _name(units, node)
             text = compose_file.read_text(encoding="utf-8")   # what it holds says its private catalog, resolved now, and whose copy it is
-            held = origins(text, one, compose_file.parent, _name(_units(found), node))   # what it holds is content of
+            held = origins(text, one, compose_file.parent, shown)   # what it holds is content of
             # Changed as it is and checked as Compose reads it where it is, then written for its new place
             edited = _mark(labelled(unmark(text), held, keep_empty=True), one) or text
-            shown = _name(_units(found), node)
             rewritten(text, edited, {"copy_of": one, **_fields(held, keep_empty=True)},
                       _slug(one) if shown == one else shown,
                       "that it is your copy" + (" and its private label" if held else ""), compose_file.parent,
