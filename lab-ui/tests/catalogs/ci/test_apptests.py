@@ -340,6 +340,8 @@ class Stage(Disk):
         self.assertRegex(text, r"\| `web` \| playground:bank \| failed \|  \| 3 failed \| \d+ s \|")
         self.assertRegex(text, r"\| `api` \| playground:bank \|  \|  \| no tests \|  \|")
         self.assertIn("FAILED (failures=2, errors=1, skipped=1)", text)
+        self.assertIn("✗ web  3 failed", self.out.getvalue())
+        self.assertIn("- api  no tests", self.out.getvalue())
 
     RATE = "Error response from daemon: toomanyrequests: You have reached your unauthenticated pull rate limit.\n"
 
