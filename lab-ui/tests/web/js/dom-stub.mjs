@@ -355,7 +355,8 @@ export function installDom({ stored = {}, fetch = async () => { throw new Error(
       const state = { matches: false, listeners: [] };
       const list = new Target();
       Object.defineProperty(list, 'matches', { get: () => state.matches });          // a getter: setMedia changes it for everything that holds the list
-      Object.assign(list, { media: query, addEventListener: (type, fn) => state.listeners.push(fn), removeEventListener() {} });
+      Object.assign(list, { media: query, addEventListener: (type, fn) => state.listeners.push(fn),
+        removeEventListener: (type, fn) => { if (state.listeners.includes(fn)) state.listeners.splice(state.listeners.indexOf(fn), 1); } });
       queries.set(query, { state, list });
     }
     return queries.get(query).list;

@@ -8,6 +8,9 @@ import { dockerDown, statusHtml, noteCard, contentLead } from "../components/ui.
 
 export const hybrid = (gateway) => gateway.type === "HYBRID";
 
+// Of several environments, Development first, as Connect proposes it, else the first. `nameOf`: where an item keeps its environment's name.
+export const preferred = (list, nameOf = (env) => env.name) => list.find((item) => /^dev/i.test(nameOf(item) || "")) || list[0];
+
 // The add-on that runs the hybrid gateways of a platform here. The server chooses it (`state.platform.gateways`, an add-on id by kind of
 // platform, null when none can: one that is blocked, needs a catalog or is not compatible is not a candidate), so that the page never
 // scans.
@@ -69,7 +72,7 @@ const lines = (gateway, ...more) => [gateway.name, ...more].filter(Boolean);
 
 // Whether the add-on cannot start for want of a license: its own warn or error note leads to the form that takes one. No gateway of the
 // platform can start then, whichever it is.
-const unlicensed = (addon) => !!addon?.note && ["warn", "err"].includes(addon.note_tone) && !!addon.note_file;
+export const unlicensed = (addon) => !!addon?.note && ["warn", "err"].includes(addon.note_tone) && !!addon.note_file;
 
 // The address a person calls on this machine: the first domain of a gateway that is not the name of its container, which only the
 // other containers of the lab know
@@ -200,13 +203,14 @@ function actionOf(used, main, gateway, deploy, addon, gap) {
 //   used      the Lab has something here: a gateway of the environment, any (even one it cannot use, so that it can be removed), a
 //             gateway it lost in Cloud, a Cloud Token, or a deploy
 //   gateway   {key, dot, word, tip, version, address, name, id, here, kept, count}: key is none, running, connecting, late,
-//             starting, stopping, stopped, off, elsewhere, issue, license, orphan, unknown, or, with no add-on to run it, noaddon, downloading or
-//             nocontent (`extra` the button that mends it); `address` the one to call while it runs here; `count` how many hybrid
-//             gateways the environment has; `license` is set when the word of an issue is a license that is missing, which the action then adds
+//             starting, stopping, stopped, off, elsewhere, issue, license, settings, orphan, unknown, or, with no add-on to run it, noaddon,
+//             downloading or nocontent (`extra` the button that mends it); `address` the one to call while it runs here; `count` how many
+//             hybrid gateways the environment has; key license or settings when the add-on's own note says it lacks one, which the action
+//             then adds or opens
 //   deploy    {key, dot, word, note, tip, soon}: key is ready, gateway, unset, expired or refused; `note` the line under the word
 //   deployed  [{id, name, created}] what playgrounds deployed there, and `summary` the line that says it
-//   action    {do, label, disabled, reason} the one action to offer, do being set-up, add-license, create-gateway, start-gateway,
-//             add-token, replace-token, stop-gateway or add-catalog (the Catalogs page); null when there is none
+//   action    {do, label, disabled, reason} the one action to offer, do being set-up, add-license, settings, create-gateway,
+//             start-gateway, add-token, replace-token, stop-gateway or add-catalog (the Catalogs page); null when there is none
 export function environmentStatus(platform, check, env, { late = false } = {}) {
   const addon = addonOf(platform), gap = addon ? null : gatewayGap(platform.kind), found = gatewaysIn(check, env);
   const main = found.find((gateway) => gateway.here || gateway.kept || gateway.connection === "CONNECTED") || null;

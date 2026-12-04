@@ -168,7 +168,7 @@ function reload(panel) {
 
 // What the notice in the place of a UI says. A UI that does not run says what its service is, as the details do: its
 // dot, its name and its state. One that runs and does not answer says so. One that refuses says by what.
-function noticeHtml({ tab, status, reason, url }) {
+function panelNotice({ tab, status, reason, url }) {
   if (status === "refused") {
     return `<p>${esc(tab.label)} cannot be shown here</p>
       <p class="sub">${esc(reason)}</p>
@@ -205,7 +205,7 @@ function makeFrame(panel) {
 // The notice, as the state says it now
 function paintNotice(panel) {
   panel.notice.hidden = panel.status === "framed";
-  setHTML(panel.notice, panel.status === "framed" ? "" : noticeHtml(panel));
+  setHTML(panel.notice, panel.status === "framed" ? "" : panelNotice(panel));
 }
 
 // What the panel shows once it is known whether the UI answers and may be framed. A frame that was there stays, hidden

@@ -263,7 +263,8 @@ function menu(row) {
   if (!row.imported) items.push({ label: "Copy address", onSelect: () => copyAddress(row.url || row.address) });
   if (git) items.push({ label: "Go back to previous version", ...hold(!row.has_previous ? "No previous version" : held.undo === "No previous version" ? "" : held.undo), onSelect: () => openGoBack(row) });
   if (row.state?.key === "damaged") items.push({ label: "Repair", ...hold(""), onSelect: () => repair(row) });
-  items.push({ separator: true }, { label: "Remove", danger: true, ...hold(held.remove), onSelect: () => openRemove(row) });
+  if (items.length) items.push({ separator: true });   // Remove apart from what comes before it, when anything does
+  items.push({ label: "Remove", danger: true, ...hold(held.remove), onSelect: () => openRemove(row) });
   return items;
 }
 
@@ -356,7 +357,7 @@ function init(el) {
     const button = on("button"), li = on(".list-item"), id = li?.dataset.key;
     // A row that opens does so from a click anywhere on it but its controls, and from its toggle
     if ((!button || "toggle" in button.dataset) && on(".list-row") && !on("a") && $(".s-toggle", li)) return toggle(id);
-    if (!button || button.disabled || button.ariaDisabled === "true" || button.getAttribute("aria-disabled") === "true") return;
+    if (!button || button.getAttribute("aria-disabled") === "true") return;
     const data = button.dataset, row = grouped((store.state?.catalogs || []).filter(shown)).find((x) => keyOf(x) === id);
     const member = row?.members?.find((m) => m.id === button.closest("[data-member]")?.dataset.member);
     if ("new" in data) openNew();

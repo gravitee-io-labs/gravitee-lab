@@ -34,33 +34,27 @@ export const entry = (places, id) => places.find((p) => p.id === id || (p.state 
 // every playground set to it. What the browser keeps; where it keeps nothing (a private window, storage blocked), what was chosen
 // since the page loaded.
 const KEY = "deploy";
-let held = null;
-const kept = () => recall(KEY) ?? held;
-// The place proposed first: the one kept, else where API Management runs
-const proposed = () => kept() ?? store.state?.core?.place ?? null;
-
 // An add-on or a setup is on the place chosen for it, which is its own: it runs on one platform or the other whatever the others
-// do. Kept as the place of a playground is, under a key of its own; without one, where API Management runs.
-const own = (item) => `deploy:${item.kind}:${item.id}`;
-const ownHeld = new Map();
-const proposedFor = (item) => (item.kind === "playground" ? proposed() : recall(own(item)) ?? ownHeld.get(own(item)) ?? store.state?.core?.place ?? null);
-
-export function keepPlace(id) {
-  remember(KEY, id);
-  held = recall(KEY) === id ? null : id;
+// do. Kept as the place of a playground is, under a key of its own.
+const keyOf = (item) => (item.kind === "playground" ? KEY : `deploy:${item.kind}:${item.id}`);
+const held = new Map();   // by key, what was chosen that the browser did not keep
+function keep(key, id) {
+  remember(key, id);
+  if (recall(key) === id) held.delete(key);
+  else held.set(key, id);
 }
+// The place proposed first: the one kept, else where API Management runs
+const proposedFor = (item) => recall(keyOf(item)) ?? held.get(keyOf(item)) ?? store.state?.core?.place ?? null;
+
+export const keepPlace = (id) => keep(KEY, id);
 
 // An add-on or a setup chosen a place: This machine too, which is a choice of its own (the key holds "machine")
-export function keepItemPlace(item, id) {
-  remember(own(item), id);
-  if (recall(own(item)) === id) ownHeld.delete(own(item));
-  else ownHeld.set(own(item), id);
-}
+export const keepItemPlace = (item, id) => keep(keyOf(item), id);
 
 // Where API Management runs, chosen again, is the default of every playground from then on: the place kept is forgotten
 export function forgetPlace() {
   remember(KEY, null);
-  held = null;
+  held.delete(KEY);
 }
 
 // The place a playground is on: the one proposed (kept, else where API Management runs), as the places say it, while the playground can go there;

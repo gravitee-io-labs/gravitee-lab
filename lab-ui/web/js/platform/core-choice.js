@@ -17,7 +17,7 @@ import { runJob, busy } from "../activity/jobs.js";
 import { Combo } from "../components/combo.js";
 import { MACHINE, forgetPlace } from "./places.js";
 import { connectAccount, perform } from "./environment-actions.js";
-import { gatewayGap } from "./environments.js";
+import { gatewayGap, preferred } from "./environments.js";
 
 export const coreOf = () => store.state?.core || { place: MACHINE, chosen: false, group: null };
 export const onCloud = () => coreOf().place !== MACHINE;
@@ -46,8 +46,7 @@ const question = () => `Where ${movable()?.name || ""} runs`;
 // An environment the Lab is linked to: it keeps its Cloud Token, or a hybrid gateway of it
 const linked = (place) => !!place.environment && (place.token?.state !== "unset" || !!place.gateway);
 export const linkedPlaces = () => store.places.filter(linked);
-// Of several environments, Development first, as Connect proposes it
-const preferred = (list) => list.find((place) => /^dev/i.test(place.environment?.name || "")) || list[0];
+const placeName = (place) => place.environment?.name;
 
 // --- Drawn -------------------------------------------------------------------------------
 
@@ -102,7 +101,7 @@ async function adopt(platform) {
   await store.refresh();
   await store.refreshPlaces();
   const mine = linkedPlaces().filter((place) => place.platform.id === platform.id);
-  if (mine.length) await save(preferred(mine).id);
+  if (mine.length) await save(preferred(mine, placeName).id);
 }
 
 // An account with no environment linked: the Set up of its first one (Development first), whose end makes it the choice
@@ -116,7 +115,7 @@ async function setUpFirst(platform, connected) {
   store.cloud.checks.set(platform.id, check);
   const environments = check.state === "ok" ? check.environments || [] : [];
   if (!environments.length) return toast(check.message || `No environment in ${platform.name}`, true);
-  const env = environments.find((found) => /^dev/i.test(found.name)) || environments[0];
+  const env = preferred(environments);
   const reread = async () => {
     check = await api(`/api/platforms/${platform.id}/check`, {});
     store.cloud.checks.set(platform.id, check);
@@ -145,7 +144,7 @@ export async function chooseCore(choice, { anchor = null, connected = null } = {
   const found = linkedPlaces();
   if (found.length === 1) return save(found[0].id);
   if (found.length > 1 && anchor) return pickEnvironment(anchor);
-  if (found.length > 1) return save(preferred(found).id);
+  if (found.length > 1) return save(preferred(found, placeName).id);
   return setUpFirst(store.platforms[0], connected);
 }
 
