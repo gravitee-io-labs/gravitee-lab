@@ -88,6 +88,18 @@ test("a locked step and a Continue that waits do nothing when they are clicked",
   assert.equal(heading(), "Your machine");
 });
 
+test("a fix whose line says the same once it ran stays live, so that it can be asked again", async () => {
+  calls.length = 0;
+  const fix = body.querySelector('[data-act="open-docker"]');
+  fix.click();
+  await settle();
+  assert.equal(body.querySelector('[data-act="open-docker"]'), fix, "the same line, not drawn again");
+  assert.equal(fix.hasAttribute("aria-disabled"), false);
+  fix.click();
+  await settle();
+  assert.equal(calls.filter((call) => call.path === "/api/machine/act").length, 2);
+});
+
 test("a fix that runs here is asked of the server, and once the line is fixed the steps say so by themselves", async () => {
   calls.length = 0;
   server.machine = { ...DOWN, checks: [row("docker", "working", "Docker Desktop is starting"), row("git", "ok", "Git 2.43.2")] };
