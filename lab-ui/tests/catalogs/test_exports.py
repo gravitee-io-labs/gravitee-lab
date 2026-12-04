@@ -695,6 +695,15 @@ class FromCatalogs(Case):
         required = manifest.read_catalog(str(folder / "catalog.yml"))["requires"]["catalogs"]["partner"]
         self.assertEqual((required["name"], required["min"]), (name, "0.1.0"))
 
+    def test_an_archive_whose_compose_file_is_not_utf8_is_refused_before_what_it_carries_is_reused(self):
+        made = base64.b64decode(exports.archive("local/sandbox", private=shown(exports.plan("local/sandbox")))["data"])
+        with zipfile.ZipFile(io.BytesIO(made)) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+        files["sandbox/playgrounds/sandbox/compose.yml"] += b"# caf\xe9\n"
+        error = self.refusal(lambda: exports.receive(zipped(files)))
+        self.assertEqual((error.code, error.message), ("import_invalid", exports.NOT_A_PLAYGROUND))
+        self.assertFalse(list((paths.ROOT / paths.IMPORTS_DIR).iterdir()), "nothing is left of the import")
+
     def test_a_lab_without_the_catalog_keeps_the_copy(self):
         data = exports.archive("local/sandbox", private=shown(exports.plan("local/sandbox")))["data"]
         entry = registry.entry
