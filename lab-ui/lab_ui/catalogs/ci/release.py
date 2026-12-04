@@ -45,7 +45,7 @@ DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 IMAGE = re.compile(r"[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+")
 WORD = re.compile(r"[^\s]+")
 SPECIAL = re.compile(r"([\\`*_{}\[\]<>()#+!|~])")
-LINKISH = re.compile(r"@|://|www\.|^#\d|^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#\d", re.I)
+LINKISH = re.compile(r"@|://|www\.|#\d|\bGH-\d", re.I)
 SHOWN = 160
 NAME_SHOWN = 40
 
