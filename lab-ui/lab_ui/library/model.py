@@ -337,15 +337,10 @@ def _late(c, names, owner=""):
     """Why these services, the ones of an owner, run behind what is saved or are not created yet (`why`), as one line
     (reasons.line): "4.12.20 is saved, 4.14.0-alpha.4 still runs." on the owner's own row, "Gateway, Management API:
     ..." when only some of them do, and prefixed with the `owner`'s name ("API Management: ...") for a line that names
-    it; empty when none does."""
+    it; empty when none does. Returned with the same as data (reasons.causes)."""
     late = {name: c["why"][name] for name in names if name in c["why"]}
-    return reasons.line(late, {name: c["services"][name]["label"] for name in late}, owner, whole=len(late) == len(names))
-
-
-def _late_causes(c, names):
-    """The same as data (reasons.causes): the causes of these services that run behind, the ones of one owner."""
-    late = {name: c["why"][name] for name in names if name in c["why"]}
-    return reasons.causes(late, {name: c["services"][name]["label"] for name in late}, whole=len(late) == len(names))
+    labels, whole = {name: c["services"][name]["label"] for name in late}, len(late) == len(names)
+    return reasons.line(late, labels, owner, whole=whole), reasons.causes(late, labels, whole=whole)
 
 
 def _lower(part):
@@ -503,9 +498,9 @@ def _note(c, unit, state, on, is_up, plan, failure, services, offer=None):
                        if aid in c["state"]["effective"])
         if names:
             return _said("Partly on", title="On: " + ", ".join(names))
-    late = _late(c, services)
+    late, causes = _late(c, services)
     if late:   # Apply recreates it as saved, as does its own start
-        return _late_note(late, _late_causes(c, services))
+        return _late_note(late, causes)
     if key == "partly":
         return _said(_culprit(c, services))
     via = _via(c, unit, on)
@@ -813,9 +808,9 @@ def _group_note(c, group, state):
         return c["unlicensed"]
     if state["key"] == "issue":
         return _said(_culprit(c, group["services"]), "err")
-    late = _late(c, group["services"]) if state["key"] not in ("starting", "stopping") else ""
+    late, causes = _late(c, group["services"]) if state["key"] not in ("starting", "stopping") else ("", [])
     if late:
-        return _late_note(late, _late_causes(c, group["services"]))
+        return _late_note(late, causes)
     if state["key"] == "partly":
         return _said(_culprit(c, group["services"]))
     return _said()
@@ -914,7 +909,8 @@ def _behind_rows(c):
     rows = []
     for row in layers.owner_rows(project, set(c["why"])):
         names = owned[row["kind"]](row)
-        rows.append(dict(row, reason=_late(c, names, row["name"]), causes=_late_causes(c, names),
+        reason, causes = _late(c, names, row["name"])
+        rows.append(dict(row, reason=reason, causes=causes,
                          count=sum(name in c["why"] for name in names)))
     return rows
 
