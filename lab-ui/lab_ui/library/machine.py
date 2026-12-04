@@ -3,7 +3,7 @@ or later, the memory Docker has, the free disk where Docker keeps its images, th
 the catalogs. The page asks again every few seconds while it shows them, so that a line turns right by itself once it is
 fixed. A fix is a link to open, a command to copy, or, on a Mac and in WSL, Docker Desktop to start, which is run here.
 
-    report()        {checks: [{id, state, title, detail, actions}], ready, problems}
+    report()        {checks: [{id, state, title, detail, actions}], ready}
     act(id)         runs a fix that runs here; CatalogError `machine_action` (400) for any other
 
 A state is ok, warn (the lab starts, with a risk), error (it does not), working (a fix is on its way) or idle (known once
@@ -108,8 +108,9 @@ def docker_app():
     if system() != "mac":
         return None
     for name, said in (("Docker.app", "Docker Desktop"), ("OrbStack.app", "OrbStack")):
-        if bundle(name):
-            return bundle(name), said
+        found = bundle(name)
+        if found:
+            return found, said
     return None
 
 
@@ -399,9 +400,9 @@ DESKTOP_APP = "Docker Desktop.exe"
 def act(action):
     """Runs a fix that runs on this machine: open the app that runs Docker, start or reconnect Docker Desktop from WSL, or
     Apple's installer of Git"""
-    cli = desktop_cli()
-    if action == "open-docker" and docker_app():
-        rc, _, err = compose.run(["open", docker_app()[0]], timeout=20)
+    cli, app = desktop_cli(), docker_app()
+    if action == "open-docker" and app:
+        rc, _, err = compose.run(["open", app[0]], timeout=20)
         if rc != 0:
             raise CatalogError("machine_action", err.strip() or "The app did not open", 400)
         _asked["docker"] = time.monotonic()
