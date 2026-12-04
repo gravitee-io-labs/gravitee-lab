@@ -149,9 +149,9 @@ def _point(link, folder):
 
 
 def _linked(ns, folder, host):
-    """A folder linked as catalog `ns` that no git install stands in the place of: the link, then its entry in
-    catalogs.json. Idempotent: a folder that is linked already is linked again at no cost, and its allowance is set. The
-    folder of another link is the new one once nothing of the catalog is on."""
+    """A folder linked as catalog `ns`: the link, then its entry in catalogs.json (a working copy that stands in for a git
+    install keeps what it `shadows`). Idempotent: a folder that is linked already is linked again at no cost, and its allowance
+    is set. The folder of another link is the new one once nothing of the catalog is on."""
     entry = registry.entry(ns)
     link = Path(paths.ROOT) / paths.CATALOGS_DIR / ns
     if os.path.lexists(link) and not os.path.islink(link):   # a folder of its own: another catalog, or a leftover
