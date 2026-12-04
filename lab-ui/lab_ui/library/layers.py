@@ -1237,13 +1237,12 @@ def applies(project, on, states, behind):
 
 def _on_the_file(project, plan):
     """The units a plan puts in the on file, and everything they bring: [(kind, id)] the project has, the item first."""
-    units = _units(project)
     asked = [(plan["kind"], plan["id"])] if plan.get("kind") and plan.get("id") else []
     asked += [("playground", plan["playground"])] if plan.get("playground") else []
     asked += [("addon", aid) for aid in plan.get("explicit") or ()]
     found = []
     for start in asked:
-        found += [node for node in resolve.closure(units, *start) if node[1] in units.get(node[0], {}) and node not in found]
+        found += [node for node in _reach(project, *start) if node not in found]
     return found
 
 
