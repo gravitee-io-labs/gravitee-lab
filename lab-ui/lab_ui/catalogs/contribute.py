@@ -709,7 +709,7 @@ def _vouched(project, uid, copy) -> Copy:
         return copy._replace(problems=[*copy.problems, "It has not run yet. Fix: start it here and let its seed end without an error."])
     if (project["playgrounds"].get(uid) or {}).get("tested") or not tested.sets(uid):
         return copy
-    text = _declared(copy.text, tested.sets(uid)[-1]["versions"])
+    text = _declared(block.drop(copy.text, "tested"), tested.sets(uid)[-1]["versions"])   # an empty or unread one is replaced
     if text is None:
         return copy._replace(problems=[*copy.problems, "Its file has no x-gravitee block to say the versions it ran on. Fix: add "
                                                       "x-gravitee.tested with the versions it started on."])

@@ -175,6 +175,15 @@ class Vouched(Seam):
         self.write(".lab/tested.json", json.dumps({"local/bank": [{"versions": {"APIM_VERSION": "4.12.0"}, "images": {}, "at": "x"}]}))
         self.assertEqual(contribute._vouched({"playgrounds": {"local/bank": {"tested": [{"APIM_VERSION": "4.11.0"}]}}}, "local/bank", copy), copy)
 
+    def test_an_empty_set_the_file_declares_is_replaced_by_the_run(self):
+        self.write(".lab/tested.json", json.dumps({"local/bank": [{"versions": {"APIM_VERSION": "4.12.0"}, "images": {}, "at": "x"}]}))
+        for said in ("[]", "", '"4.12"'):
+            text = f"x-gravitee:\n  tested: {said}\n  category: Demo\n"
+            copy = contribute.Copy({"playgrounds/bank/compose.yml": ("100644", text.encode())}, text, text, [])
+            found = contribute._vouched({"playgrounds": {"local/bank": {"tested": []}}}, "local/bank", copy)
+            self.assertEqual(found.text, 'x-gravitee:\n  tested:\n    - APIM_VERSION: "4.12.0"\n  category: Demo\n')
+            self.assertEqual(found.problems, [])
+
     def test_a_file_with_no_x_gravitee_block_is_told_to_declare_it(self):
         text = "services: {}\n"
         copy = contribute.Copy({"playgrounds/bank/compose.yml": ("100644", text.encode())}, text, text, [])
