@@ -1269,6 +1269,33 @@ test("Escape and Cancel drop the secret that was typed", async () => {
   platformsPage.hide();
 });
 
+test("Cancel and Escape stay live while Connect is at work: closing drops the answer, and the account stays connected", async () => {
+  await open(ok([]));
+  let release;
+  server.hold = new Promise((resolve) => { release = resolve; });
+  page.ids.toasts.replaceChildren();
+  section.querySelector("[data-new]").click();
+  typed(form, "platform-token", "a-token");
+  typed(form, "platform-account", "4b2f6a1e-8c3d-4e57-9a10-7d5c2b8e3f46");
+  server.check = ok([]);
+  form.dispatchEvent(new Ev("submit"));
+  await flush();
+  const cancel = form.querySelector("[data-cancel]");
+  assert.equal(cancel.disabled, false);
+  assert.equal(wizard.querySelector("[data-close]").disabled, false);
+  const escape = new Ev("cancel");
+  wizard.dispatchEvent(escape);
+  assert.equal(escape.defaultPrevented, false);
+  cancel.click();
+  assert.ok(!isOpen(form));
+  server.hold = null;
+  release();
+  await settle();
+  assert.ok(!isOpen(form) && !isOpen(step2()), "the answer that came after opens nothing");
+  assert.deepEqual(toasts(), []);
+  platformsPage.hide();
+});
+
 test("Replace Account Token opens one field, checked against the Account ID the platform keeps", async () => {
   await open(ok([]));
   openConnection();

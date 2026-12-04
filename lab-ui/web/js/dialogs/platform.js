@@ -296,11 +296,12 @@ function sync() {
   }
 }
 
-async function useEnvironment() {
+async function useEnvironment(live) {
   if (using.list) using.environment = using.list.find((env) => env.id === $("#use-environment").value) || using.environment;
   const { platform, environment, finished } = using, left = wanted();
   const mark = (name) => {
     finished.add(name);
+    if (!live()) return;   // the dialog was closed meanwhile: its boxes may be another environment's now
     const [box] = STEPS.find((entry) => entry[2] === name);
     $(`#${box}`).checked = false;
     $(`#${box}`).disabled = true;

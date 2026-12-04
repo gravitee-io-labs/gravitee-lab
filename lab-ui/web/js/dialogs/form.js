@@ -1,11 +1,12 @@
 // The pieces of a form in a dialog, shared by the dialogs that ask something of a person: the dialog of one form or of the steps of a wizard
 // (dialogOf), the short form (formDialog), a field with its label and the information mark of its term (field) and the line under the
 // fields (note). A form stays open until the server answered, so that a refusal shows in it, and Cancel stays live while a request is at
-// work; what was typed as a secret goes as the dialog closes. The Gravitee Cloud dialogs (platform.js) and those of the catalogs
+// work: what the request did stays done, and its answer is dropped, a refusal said in a toast; what was typed as a secret goes as the
+// dialog closes. The Gravitee Cloud dialogs (platform.js) and those of the catalogs
 // are made of them.
 
 import { $, $$, esc, icon, store } from "../core.js";
-import { actionButton, paintActions, tipHtml, setOff } from "../components/ui.js";
+import { actionButton, paintActions, tipHtml, setOff, toast } from "../components/ui.js";
 import { busy } from "../activity/jobs.js";
 import { selectField } from "../components/combo.js";
 
@@ -15,7 +16,8 @@ const stepper = (names) => `<ol class="wizard-steps" aria-label="Steps">${names.
 
 // A dialog of forms, one shown at a time: a short form, or the steps of a wizard, which stay in one dialog that is never closed between
 // them. A panel is a form: its fields, the line of a refusal, Cancel and the button of its action, which says it at work (`action`:
-// `key`, `verb`, `label`). `submit()` sends it and throws the server's words on a refusal; once it is sent the dialog closes, unless the
+// `key`, `verb`, `label`). `submit(live)` sends it and throws the server's words on a refusal, `live()` saying whether the dialog is still
+// the one it was sent from; once it is sent the dialog closes, unless the
 // panel `stays` (a step that leads to the next), and `after(answer)` runs. `lacks()` says what it lacks beyond its required fields, in
 // the words of the button's title, or nothing. `closed()` runs however the dialog closed. A `large` dialog has the head of the large
 // ones (its title, the `steps` of a wizard, the cross) and one footer under a body that takes the height left.
@@ -37,8 +39,8 @@ export function dialogOf(id, panels, { large = false, steps = [], closed = () =>
   $$("select", dialog).forEach(selectField);   // chosen with the picker, as every list that opens
   const parts = $$("form", dialog).map((form, i) => ({ lacks: () => "", ...panels[i], form, problem: $(".create-problem", form),
     go: $("[data-act-for]", form) }));
-  const list = $(".wizard-steps", dialog), shut = () => $$("[data-cancel], [data-close]", dialog);
-  let sending = false;   // a second click or Enter is the same request
+  const list = $(".wizard-steps", dialog);
+  let sending = false, seq = 0;   // a second click or Enter is the same request; closing drops the answer on its way
 
   // The button waits for what the form lacks, and says it
   const ready = (part) => {
@@ -53,19 +55,23 @@ export function dialogOf(id, panels, { large = false, steps = [], closed = () =>
     part.form.addEventListener("submit", async (e) => {
       e.preventDefault();
       if (sending) return;
+      const mine = seq, live = () => mine === seq;
       sending = true;
-      for (const b of shut()) b.disabled = true;
       try {
-        const answer = await busy(part.action.key, part.action.verb, part.submit());
+        const answer = await busy(part.action.key, part.action.verb, part.submit(live));
+        store.refresh();   // a platform, a token or a gateway changed what the pages say, even when the person left
+        if (!live()) return;
         if (!part.stays) dialog.close();
-        store.refresh();   // a platform, a token or a gateway changed what the pages say
         part.after(answer);
       } catch (err) {
+        if (!live()) {
+          toast(err.message, true);
+          return;
+        }
         part.problem.hidden = false;
         part.problem.textContent = err.message;
       } finally {
-        sending = false;
-        for (const b of shut()) b.disabled = false;
+        if (live()) sending = false;
       }
     });
   }
@@ -80,9 +86,10 @@ export function dialogOf(id, panels, { large = false, steps = [], closed = () =>
       reveal.setAttribute("aria-label", reveal.dataset.tip);
     }
   });
-  dialog.addEventListener("cancel", (e) => { if (sending) e.preventDefault(); });
   // However it closes, what was typed as a secret goes
   dialog.addEventListener("close", () => {
+    seq += 1;
+    sending = false;
     $$("input[data-secret]", dialog).forEach((el) => { el.value = ""; el.setAttribute("type", "password"); });
     $$("[data-reveal-secret]", dialog).forEach((el) => { el.innerHTML = icon("eye"); el.dataset.tip = "Show"; el.setAttribute("aria-label", "Show"); });
     closed();
