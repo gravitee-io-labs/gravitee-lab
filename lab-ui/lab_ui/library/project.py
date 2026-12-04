@@ -2097,7 +2097,7 @@ def _staged_inputs(ns, meta, row, replacing, renamed=None):
     merged["unreadable"].update({swap(file): why for file, why in unreadable.items()})
     shared = {**(live.get("shared_settings") or {}), ns: list(meta.get("shared_settings") or [])}
     core, core_error = live.get("core_config"), live.get("core_error")
-    if core is None and core_error is None:   # no unit of a catalog was there to judge, so the core was not read: it is now
+    if core is None and core_error is None:   # no unit was there to judge against it, so it was not read: it is now
         core, core_error = _core_config()
     return {**live, **merged, "seed_folders": seed_folders,
             "catalogs": {**(live.get("catalogs") or {}), ns: row}, "shared_settings": shared,
