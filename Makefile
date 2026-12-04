@@ -120,11 +120,13 @@ update: python-ok ## Pull the Lab (fast-forward only), then run make catalogs
 	git pull --ff-only
 	@$(MAKE) --no-print-directory catalogs
 
+# A seed's container may have put a link where its record was: nothing is written through one, as the page's Reset does
 reset: docker-up $(on) ## DANGER: remove containers AND data (volumes, what seeds created); asks first
 	@printf "This deletes all the data: the core's and every add-on's. Type 'yes': "; read answer; [ "$$answer" = "yes" ]
 	$(by_name) down -v
 	@for record in .lab/catalogs/*/playgrounds/*/.state/created.json; do \
 		[ -f "$$record" ] || continue; \
+		if [ -L "$$record" ] || [ -L "$${record%/created.json}" ]; then echo "Not emptying $$record: it is a link"; continue; fi; \
 		echo '[]' > "$$record" 2>/dev/null || echo "Could not empty $$record: delete it (sudo may be needed)"; \
 	done
 
