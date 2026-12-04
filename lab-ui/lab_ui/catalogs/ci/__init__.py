@@ -225,8 +225,13 @@ def main(argv=None, stdout=None, stderr=None, **seams) -> int:
     if stage not in STAGES:
         print(f"catalog.py ci: {report.printable(stage[:40])} is not a stage.\n{usage()}", file=err)
         return 2
+    return stage_main(stage)(rest, out, err, **seams)
+
+
+def stage_main(stage: str) -> Callable:
+    """The `main` of a stage word: STAGES says its module and its function."""
     name, function = STAGES[stage]
-    return getattr(importlib.import_module(f"{__name__}.{name}"), function)(rest, out, err, **seams)
+    return getattr(importlib.import_module(f"{__name__}.{name}"), function)
 
 
 def usage() -> str:
