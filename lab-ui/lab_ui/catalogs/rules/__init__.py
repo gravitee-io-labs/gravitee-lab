@@ -9,6 +9,7 @@ This file holds what the families share:
 
 - `Rule`, `say`, `problem` and `clip`: the table row, how a message is made of it and how it shows a value of a file. Only a lower-case `{field}` that the rule names
   is replaced, so a message can hold `${NAME:-}` or `${PREFIX_NAME}` as they are.
+- `family(code)`: the family of a rule code, the letters before its digits.
 - `Context` and `context(tree)`: what a rule knows besides the tree (the catalog's `catalog.yml`, the commits of the change, the
   Lab's seeder), read once.
 - `outline(text)`: the block-style YAML of a Compose file as a tree of keys and values, with no YAML library and no
@@ -21,6 +22,7 @@ import bisect
 import re
 from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
+from ..registry import _uncomment
 from ..report import Problem
 from ..store import OTHER_FILE as OTHER_LIMIT, TEXT_FILE as TEXT_LIMIT, TEXT_SUFFIXES, _unit_of
 
@@ -31,6 +33,11 @@ COMPOSE_NAMES = ("compose.yml", "compose.yaml", "docker-compose.yml", "docker-co
 FAMILIES = ("SD", "ST", "SE", "CR", "WF", "DF", "GD", "CO", "IM")
 # The families of content hygiene: a finding that already existed at the base commit is a warning
 HYGIENE = ("ST", "GD", "DF", "IM")
+
+
+def family(code: str) -> str:
+    """The family of a code: the letters before its digits (`ST05` is `ST`, `E2E01` is `E2E`)."""
+    return code.rstrip("0123456789")
 
 
 class Rule(NamedTuple):
@@ -235,27 +242,6 @@ class Outline(NamedTuple):
     anchors: Dict[str, Node]
 
 
-def strip_comment(text: str) -> str:
-    """A line without its comment: a `#` that follows a blank outside quotes ends it."""
-    if "#" not in text:
-        return text.rstrip()
-    quote, at, previous = None, 0, " "
-    while at < len(text):
-        char = text[at]
-        if quote:
-            if char == "\\" and quote == '"':
-                at += 1
-            elif char == quote:
-                quote = None
-        elif char in "\"'" and previous in " \t[{,:":
-            quote = char
-        elif char == "#" and previous in " \t":
-            return text[:at].rstrip()
-        previous = char
-        at += 1
-    return text.rstrip()
-
-
 def scalar(value: str) -> str:
     """A scalar without its quotes (`"a"` and `'a'` are `a`)."""
     value = value.strip()
@@ -383,7 +369,7 @@ def outline(text: str) -> Outline:
         if stripped[:3] in ("---", "...") and stripped[3:4] in ("", " ", "\t"):
             del stack[1:]
             continue
-        content = strip_comment(stripped)
+        content = _uncomment(stripped).rstrip()
         dash = indent
         item = False
         while content == "-" or content.startswith("- "):
@@ -413,7 +399,7 @@ def outline(text: str) -> Outline:
             for _ in range(MAX_JOIN):
                 if at >= len(lines):
                     break
-                more = strip_comment(lines[at].strip())
+                more = _uncomment(lines[at].strip()).rstrip()
                 value += " " + more
                 at += 1
                 if flow:

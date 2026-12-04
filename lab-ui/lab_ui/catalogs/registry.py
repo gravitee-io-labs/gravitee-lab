@@ -894,6 +894,8 @@ def _unquoted(text):
 
 def _uncomment(line):
     """The line without its comment: a # that starts it or follows a blank, outside quotes."""
+    if "#" not in line:
+        return line
     for at, char in _unquoted(line):
         if char == "#" and (at == 0 or line[at - 1] in " \t"):
             return line[:at]

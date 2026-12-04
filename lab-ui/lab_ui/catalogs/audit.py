@@ -30,7 +30,7 @@ from typing import Iterable, List, NamedTuple, Optional, Tuple
 from .. import paths
 from . import gitx, standard, tree as trees
 from .report import ERROR, WARNING, Problem, plural, printable
-from .rules import FAMILIES, HYGIENE, Context, codeowners, commits, context, dockerfiles, guides, images, outline, secrets, structure, workflows
+from .rules import FAMILIES, HYGIENE, Context, codeowners, commits, context, dockerfiles, family, guides, images, outline, secrets, structure, workflows
 from .rules.images import repository
 
 # The check of each family. SD is the standard's own (`standard.drift`)
@@ -78,11 +78,6 @@ class Result(NamedTuple):
     base: str = ""
     commits: int = 0
     header: str = ""
-
-
-def family(code: str) -> str:
-    """The family of a code: the letters before its digits (`ST05` is `ST`, `E2E01` is `E2E`)."""
-    return code.rstrip("0123456789")
 
 
 def lab_seeder_images(lab: Optional[Path] = None) -> Tuple[str, ...]:
