@@ -426,9 +426,9 @@ class FirstRun(Playground):
 
     def test_a_subscription_of_the_platforms_own_environment_that_stays_pending_takes_no_key(self):
         self.seed_files({"apim/subscriptions/all.yaml": "subscriptions:\n  - {application: Web, api: Ace A2A, plan: Bank users, pending: true, apiKey: k}\n"})
-        with self.assertRaisesRegex(common.SeedError, "^Subscription Web → Ace A2A \\(Bank users\\): a subscription that stays pending takes no apiKey"):
+        with self.assertRaisesRegex(common.SeedError, "^seed/apim/subscriptions: Web → Ace A2A stays pending, so it takes no apiKey$"):
             self.run_seed()
-        self.assertEqual(self.apim.subscriptions, {})
+        self.assertEqual(self.platform.calls, [])
 
     def test_a_subscription_to_an_api_the_seed_did_not_make_stops_the_seed(self):
         self.apim.apis["user-api"] = {"id": "user-api", "name": "Other API", "type": "PROXY", "state": "STARTED", "lifecycleState": "PUBLISHED",
@@ -1203,6 +1203,17 @@ class Replacement(Converged):
         self.assertNotIn("import", self.steps(before))
         self.assertTrue(30 <= self.clock.elapsed <= 30 + apim.LOOK_AGAIN, self.clock.elapsed)
 
+    def test_the_wait_for_the_gateway_to_drop_the_old_api_counts_from_its_deletion(self):
+        self.gateway([401, NO_API, 401])
+        def late(call):   # the seed reaches the replacement after GATEWAY_READY_TIMEOUT
+            self.clock.elapsed += 31
+            return self.apim.delete_api(call)
+        self.platform.add({("DELETE", re.compile(V2 + "/apis/[^/]+")): late})
+        before = len(self.platform.calls)
+        apim.seed()
+        self.assertEqual(self.steps(before), ["delete", "gateway", "gateway", "import"])
+        self.assertEqual(self.apim.apis["llm-id"]["state"], "STARTED")
+
     def test_the_next_run_imports_the_api_that_the_seed_could_not_replace(self):
         self.gateway(401)
         with self.assertRaises(common.SeedError):
@@ -1875,6 +1886,20 @@ class RequiredEnvironments(Estates):
                                                 "the token of A → B is read as bool, not as text"),
             "a callback with no entrypoint": ("environments/newt/subscriptions/newt.yaml",
                                               "subscriptions:\n  - {application: A, api: B, plan: C, consumerConfiguration: {channel: x}}\n", "needs an entrypointId"),
+            "an application with no name": ("environments/newt/applications/nameless.yaml", "description: No name\n",
+                                            "newt/applications: an application needs a name"),
+            "two APIs of a name in seed/apim": ("apim/apis/again.json", definition("PROXY", "again-id", "Open API", "/again/"),
+                                                "^seed/apim/apis: two APIs are named Open API$"),
+            "two applications of a name in seed/apim": ("apim/applications/again.yaml", "name: Web\n",
+                                                        "^seed/apim/applications: two applications are named Web$"),
+            "an application with no name in seed/apim": ("apim/applications/nameless.yaml", "description: No name\n",
+                                                         "^seed/apim/applications: an application needs a name$"),
+            "a subscription with no plan in seed/apim": ("apim/subscriptions/web.yaml", "subscriptions:\n  - {application: Web, api: Open API}\n",
+                                                         "^seed/apim/subscriptions: a subscription needs an application, an api and a plan$"),
+            "a key YAML reads as a number in seed/apim": ("apim/subscriptions/web.yaml",
+                                                          "subscriptions:\n  - {application: Web, api: Open API, plan: Open, apiKey: 0123}\n",
+                                                          "^seed/apim/subscriptions: the apiKey of Web → Open API is read as int"),
+            "a variable not set in seed/apim's settings": ("apim/settings.yaml", "portal: {url: '${NOT_SET_ANYWHERE}'}\n", "NOT_SET_ANYWHERE"),
         }
         for what, (name, text, why) in cases.items():
             with self.subTest(what):
@@ -2277,6 +2302,23 @@ class SubscriptionsOfAnEnvironment(Estates):
                 self.assertEqual((sub["status"], sub["consumerMessage"]), ("ACCEPTED", "Reconcile"))
                 (accept,) = self.sent("POST", ENV_V2 + "/apis/[^/]+/subscriptions/[^/]+/_accept")
                 self.assertEqual(accept.json, accepted)
+
+    def test_a_subscription_whose_accept_was_lost_is_accepted_by_the_next_run(self):
+        self.seed_files({"environments/newt/subscriptions/newt.yaml": (
+            "subscriptions:\n  - {application: Newt ERP, api: Batch status, plan: Restricted, comment: Reconcile, apiKey: '${NEWT_KEY}'}\n")})
+        route = ("POST", re.compile(ENV_V2 + "/apis/[^/]+/subscriptions/[^/]+/_accept"))
+        self.platform.add({route: [(500, {"message": "busy"}), self.estate.accept]})
+        with self.assertRaisesRegex(common.SeedError, "HTTP 500"):
+            self.run_seed()
+        self.assertEqual(self.subscription_to("newt", "Restricted")["status"], "PENDING")
+        common.configure(common.WORKERS)   # a new run of the seed knows no earlier failure
+        before = len(self.platform.calls)
+        self.run_seed()
+        (accept,) = [c for c in self.platform.calls[before:] if c.path.endswith("/_accept")]
+        self.assertEqual(accept.json, {"customApiKey": "newt-key-0001"})
+        self.assertEqual(self.subscription_to("newt", "Restricted")["status"], "ACCEPTED")
+        self.assertIn("✓ Subscription updated: Newt ERP → Batch status (Restricted) [newt]", self.output())
+        self.assertEqual(self.run_seed(), [])
 
     def test_a_push_subscription_sends_its_callback_with_the_variables_replaced(self):
         self.run_seed()

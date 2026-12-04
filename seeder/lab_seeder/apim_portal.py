@@ -65,7 +65,8 @@ from pathlib import Path
 import yaml
 
 from . import common
-from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, claimed, contains, created, excerpt, files, items, load, log, making, owned,
+from .apim import every
+from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, claimed, contains, created, excerpt, files, load, log, making, owned,
                      parallel, record, recorded, seed_file, setting, text, unmade, wait_until)
 
 SECTION = "apim-portal"
@@ -77,7 +78,7 @@ OVERVIEW_TITLE = "Overview"   # what the platform calls the default page of an A
 DOCS = "api-docs"   # the folder of AsyncAPI or OpenAPI documents, one file for each API: <feed>.yaml, the end of the API's crossId
 DETAILS = "api-details.md"   # the optional text of the Details tab of the page of every API a listing shows
 ASYNCAPI_TITLE = "AsyncAPI"   # the name of the page of an API's document, under its item and in the pages of the API
-ASYNCAPI_ORDER = 1   # after the Overview page, which the platform makes first
+DOC_ORDER = 1   # of the AsyncAPI or OpenAPI page: after the Overview page, which the platform makes first
 OPENAPI_TITLE = "OpenAPI"   # the same for an API whose document is an OpenAPI one
 # What each kind of document becomes: the title of its page, the type of that page in the navigation, the type of the API's own page
 DOC_KINDS = {"asyncapi": (ASYNCAPI_TITLE, "ASYNCAPI", "ASYNCAPI"), "openapi": (OPENAPI_TITLE, "OPENAPI", "SWAGGER")}
@@ -221,7 +222,7 @@ def image(asset, theme):
 
 def theme_body(scope, path):
     spec = scope.spec(path, ("hrid", "name", "definition", "assets"))
-    hrid_of(spec, path, {})
+    hrid = hrid_of(spec, path, {})
     required(spec, path, "name")
     definition = copy.deepcopy(spec.get("definition") or {})
     color = definition.get("color")
@@ -229,7 +230,7 @@ def theme_body(scope, path):
         for old, new in (("pageBackground", "page"), ("cardBackground", "card")):
             if old in color:
                 color.setdefault("background", {})[new] = color.pop(old)
-    body = {"hrid": str(spec["hrid"]), "name": spec["name"], "definition": definition}
+    body = {"hrid": hrid, "name": spec["name"], "definition": definition}
     assets = spec.get("assets") or {}
     for key in assets:
         if key not in IMAGES:
@@ -240,7 +241,7 @@ def theme_body(scope, path):
 
 def portal_body(scope, path, theme):
     spec = scope.spec(path, ("hrid", "name", "activeThemeHrid", "structure"))
-    hrid_of(spec, path, {})
+    hrid = hrid_of(spec, path, {})
     required(spec, path, "name")
     active = spec.get("activeThemeHrid") or (theme and theme["hrid"])
     if active and not (theme and theme["hrid"] == active):
@@ -261,7 +262,7 @@ def portal_body(scope, path, theme):
             titles.setdefault(folder, words_of.strip())   # a folder the path goes through: the platform names it for its words
         titles[where] = entry.get("displayName") or words[-1].strip()
         entries.append({**{key: value for key, value in entry.items() if key != "path"}, "path": where, "displayName": titles[where]})
-    body = {"hrid": str(spec["hrid"]), "name": spec["name"], "structure": {"topNavbar": entries}}
+    body = {"hrid": hrid, "name": spec["name"], "structure": {"topNavbar": entries}}
     if active:
         body["activeThemeHrid"] = active
     return body, titles
@@ -269,7 +270,7 @@ def portal_body(scope, path, theme):
 
 def page_body(scope, path, known, seen):
     spec = scope.spec(path, ("hrid", "name", "type", "file", "location", "order", "area", "visibility"))
-    hrid_of(spec, path, seen)
+    hrid = hrid_of(spec, path, seen)
     required(spec, path, "name", "file")
     if spec.get("type", PAGE_TYPES[0]) not in PAGE_TYPES or spec.get("area", AREAS[0]) not in AREAS:
         raise SeedError(f"{shown(path)}: type is {', '.join(PAGE_TYPES)} and area {' or '.join(AREAS)}")
@@ -278,7 +279,7 @@ def page_body(scope, path, known, seen):
     if not file.is_file():
         raise SeedError(f"{shown(path)}: {spec['file']} is not a file")
     content = scope.text(file)
-    body = {"hrid": str(spec["hrid"]), "name": spec["name"], "type": spec.get("type", PAGE_TYPES[0]), "content": content,
+    body = {"hrid": hrid, "name": spec["name"], "type": spec.get("type", PAGE_TYPES[0]), "content": content,
             "area": spec.get("area", AREAS[0])}
     body.update({key: spec[key] for key in ("order", "visibility") if spec.get(key) is not None})
     if spec.get("location") is not None and body["area"] == "TOP_NAVBAR":
@@ -288,7 +289,7 @@ def page_body(scope, path, known, seen):
 
 def listing_body(scope, path, known, cross_ids, seen):
     spec = scope.spec(path, ("hrid", "apis"))
-    hrid_of(spec, path, seen)
+    hrid = hrid_of(spec, path, seen)
     if not isinstance(spec.get("apis"), list) or not spec["apis"]:
         raise SeedError(f"{shown(path)}: apis is missing or empty")
     apis, listed = [], {}
@@ -305,19 +306,25 @@ def listing_body(scope, path, known, cross_ids, seen):
         if entry.get("visibility"):
             wanted["visibility"] = entry["visibility"]
         apis.append(wanted)
-    return {"hrid": str(spec["hrid"]), "apis": apis}
+    return {"hrid": hrid, "apis": apis}
 
 
 def cross_ids(scope, parts):
-    """The crossId of each API export of the environment: what a listing may name. Read as written: only this value is rendered."""
+    """The crossId of each API export of the environment: what a listing may name. Read as written, only this value rendered,
+    unless the file is JSON only once its variables are replaced (a bare ${PORT}): that one is read as apim reads it."""
     found = set()
     for path in files(*parts, "apis", suffixes=(".json",)):
+        raw = path.read_text(encoding="utf-8")
         try:
-            cross = json.loads(path.read_text(encoding="utf-8")).get("api", {}).get("crossId")
+            try:
+                cross = json.loads(raw).get("api", {}).get("crossId")
+                cross = cross and common.render(cross, shown(path), provided=scope.provided)
+            except ValueError:
+                cross = common.render_json(raw, shown(path), scope.provided).get("api", {}).get("crossId")
         except (ValueError, AttributeError):
             raise SeedError(f"{shown(path)}: it is not an API export") from None
         if cross:
-            found.add(common.render(cross, shown(path), provided=scope.provided))
+            found.add(cross)
     return found
 
 
@@ -371,7 +378,7 @@ class Folder:
         docs = files(*self.parts, "portal", DOCS, suffixes=(".yaml", ".yml"))
         for path in sorted((folder / DOCS).iterdir()) if (folder / DOCS).is_dir() else []:
             if path.is_file() and not path.name.startswith(".") and path not in docs:
-                raise SeedError(f"{shown(path)}: {DOCS}/ holds the AsyncAPI document of an API, <feed>.yaml")
+                raise SeedError(f"{shown(path)}: {DOCS}/ holds the AsyncAPI or OpenAPI document of an API, <feed>.yaml")
         if not (theme or portal or overview or details or pages or listings or docs):
             return self
         if not portal:
@@ -418,9 +425,8 @@ def folders():
     found = []
     if common.SEED_DIR.joinpath("apim", "portal").is_dir():
         found.append((None, ("apim",)))
-    environments = common.SEED_DIR / "environments"
-    if environments.is_dir():
-        found += [(p.name, ("environments", p.name)) for p in sorted(environments.iterdir()) if (p / "portal").is_dir()]
+    found += [(env, ("environments", env)) for env in common.folders("environments")
+              if common.SEED_DIR.joinpath("environments", env, "portal").is_dir()]
     return found
 
 
@@ -533,7 +539,7 @@ class Portals:
         self.upsert(folder, "portal", folder.portal)
         for page in folder.pages:
             self.upsert(folder, "portal-page", page)
-        self.forget(folder)
+        self.prune(folder)
         if folder.listings:
             tree, apis = None, self.apis(folder.env)
             for listing in folder.listings:
@@ -557,15 +563,18 @@ class Portals:
             self.ask(what, self.console, "DELETE", f"{self.v2(env)}/portal-navigation-items/{taken['id']}", passed=(404,))
             log(SECTION, f"✓ Removed the empty folder {taken.get('title')} the platform made at {where}: {env}")
 
-    def forget(self, folder):
+    def prune(self, folder):
         """What the seed made in this environment from a file that is no more: deleted by its hrid and dropped from the record, so that
         a removed file leaves nothing behind and the Delete dialog counts only what exists."""
+        listed = {listing["hrid"] for listing in folder.listings}
         wanted = {"portal-theme": {folder.theme["hrid"]} if folder.theme else set(),
-                  "portal-page": {page["hrid"] for page in folder.pages}}
+                  "portal-page": {page["hrid"] for page in folder.pages}, "portal-listing": listed, "portal-api-page": listed}
         stale = [x for x in created() if x["product"] == SECTION and x.get("env") == folder.env and x["kind"] in wanted
                  and x.get("hrid") not in wanted[x["kind"]]]
+        kept = {e["page"] for x in created() if (x["product"], x["kind"]) == (SECTION, "portal-api-page") and x not in stale
+                for e in x.get("legacy", [])}   # a page of an API that another listing still shows stays its
         for x in stale:
-            self.delete(x)
+            self.delete({**x, "legacy": [e for e in x.get("legacy", []) if e["page"] not in kept]} if x["kind"] == "portal-api-page" else x)
             common.forget(x)
             log(SECTION, f"✓ Deleted {x['kind']} '{x['name']}': its file is gone")
 
@@ -579,10 +588,13 @@ class Portals:
         verb = "created"
         extra = {"portal": portal} if kind == "portal-page" else {}
         if found.status_code == 200:
-            if not recorded(SECTION, kind, found.json().get("id")) and not adopted(SECTION, kind, f"{env}: {hrid}", found.json().get("id"),
-                                                                                  env=env, hrid=hrid, **extra):
+            live = found.json()
+            if not recorded(SECTION, kind, live.get("id")) and not adopted(SECTION, kind, f"{env}: {hrid}", live.get("id"),
+                                                                          env=env, hrid=hrid, **extra):
                 raise SeedError(f"{what}: the hrid is taken by one the seed did not create")
-            if contains(found.json(), body):
+            # A portal with no activeThemeHrid shows no theme of its own: the theme it showed is deleted next, which the platform
+            # refuses while a portal shows it
+            if contains(live, body) and (kind != "portal" or live.get("activeThemeHrid") == body.get("activeThemeHrid")):
                 log(SECTION, f"{one.capitalize()} exists: {env}: {hrid}")
                 return
             verb = "updated"
@@ -598,13 +610,7 @@ class Portals:
 
     def apis(self, env):
         """The APIs of the environment by crossId."""
-        out, page = {}, 1
-        while True:
-            body = self.ask(f"APIs of {env}", self.console, "GET", f"{self.v2(env)}/apis", params={"page": page, "perPage": 100}).json()
-            out.update({api["crossId"]: api for api in items(body) if api.get("crossId")})
-            if page >= body.get("pagination", {}).get("pageCount", 1):
-                return out
-            page += 1
+        return {api["crossId"]: api for api in every(self.console, f"{self.v2(env)}/apis", what=f"APIs of {env}") if api.get("crossId")}
 
     def navigation(self, env):
         listed = self.ask(f"Navigation of {env}", self.console, "GET", f"{self.v2(env)}/portal-navigation-items",
@@ -759,12 +765,12 @@ class Portals:
         if not page:
             page = self.ask(what, self.console, "POST", base, json={
                 "type": "PAGE", "title": title, "area": "TOP_NAVBAR", "parentId": item_id, "visibility": want["visibility"],
-                "contentType": kind, "order": ASYNCAPI_ORDER}).json()
+                "contentType": kind, "order": DOC_ORDER}).json()
             tree.items[page["id"]] = page
         changed |= self.page_text(env, f"{title} page of {api['name']} in {env} ({folder.sources[api['crossId']]})", page, kind,
                                   doc, "the platform refuses it", viewer=OPENAPI_VIEWER if kind == "OPENAPI" else None)
-        if not (page.get("published") and page.get("visibility") == want["visibility"] and page.get("order") == ASYNCAPI_ORDER):
-            self.put(env, what, page, {"published": True, "visibility": want["visibility"], "order": ASYNCAPI_ORDER})
+        if not (page.get("published") and page.get("visibility") == want["visibility"] and page.get("order") == DOC_ORDER):
+            self.put(env, what, page, {"published": True, "visibility": want["visibility"], "order": DOC_ORDER})
             changed = True
         return page["id"], changed
 
@@ -797,8 +803,8 @@ class Portals:
             asked = ([("MARKDOWN", OVERVIEW_TITLE, folder.details, True, f"Details tab of {api['name']} in {env} (portal/{DETAILS})")]
                      if folder.details is not None else [])
             if api["crossId"] in folder.docs:
-                title, _, legacy = DOC_KINDS[folder.kinds[api["crossId"]]]
-                asked.append((legacy, title, folder.docs[api["crossId"]], False,
+                title, _, page_type = DOC_KINDS[folder.kinds[api["crossId"]]]
+                asked.append((page_type, title, folder.docs[api["crossId"]], False,
                               f"Documentation tab of {api['name']} in {env} ({folder.sources[api['crossId']]})"))
             if not asked:
                 continue
