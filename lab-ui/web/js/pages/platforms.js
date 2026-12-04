@@ -13,7 +13,7 @@ import { selectLogs, hasLogs } from "./logs.js";
 import { seeded } from "./playground.js";
 import { environmentStatus, splitEnvironments, gatewayList, gatewayCount, addonOf, hybrid, runs, stopOf, unlicensed, TERMS, gatewayCell, deployCell } from "../platform/environments.js";
 import { holder, startGateway, connectAccount, perform as act } from "../platform/environment-actions.js";
-import { KINDS, openReplaceToken, openRename } from "../dialogs/platform.js";
+import { kindOf, openReplaceToken, openRename } from "../dialogs/platform.js";
 import { runsControl, environmentControl, chooseCore, pickEnvironment } from "../platform/core-choice.js";
 
 const POLL = 5000;    // how often the page looks again, in milliseconds
@@ -33,9 +33,6 @@ let working = false;        // a gateway job ran at the last tick: one more read
 let ticks = 0;
 let timer = null;
 
-// What a platform is: the kind it is of
-const [FIRST] = Object.values(KINDS);   // there is one kind
-const kindOf = (p) => KINDS[p.kind] || FIRST;
 const gatewaysOf = (id) => (checks.get(id)?.gateways || []).filter(hybrid);
 const byId = (list, id) => list.find((x) => x.id === id);
 

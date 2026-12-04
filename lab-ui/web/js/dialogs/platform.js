@@ -10,13 +10,14 @@
 
 import { $, $$, esc, icon, api, store, setHTML } from "../core.js";
 import { toast, tipHtml } from "../components/ui.js";
-import { TERMS } from "../platform/environments.js";
+import { TERMS, preferred } from "../platform/environments.js";
 import { dialogOf, formDialog, field, note } from "./form.js";
 
 // The kinds of platform there are: what each is called, where it lives and what its credentials are called, which the
 // forms use
 export const KINDS = { cloud: { name: "Gravitee Cloud", url: "https://eu.cloud.gravitee.io", token: "Account Token", account: "Account ID" } };
 const [FIRST] = Object.values(KINDS);   // there is one kind: nothing to choose
+export const kindOf = (platform) => KINDS[platform.kind] || FIRST;   // a platform's kind, the one kind when it names none
 
 // A secret is hidden as it is typed and has its eye, which shows it while a person checks what they pasted
 const eye = () => `<button type="button" class="icon-btn" data-reveal-secret aria-label="Show" data-tip="Show">${icon("eye")}</button>`;
@@ -80,7 +81,7 @@ const openReplace = formDialog("account-token", field("account-token", FIRST.tok
 // The platform keeps its record, its Cloud Tokens and its gateways' tokens. `done()` runs once it is replaced.
 export function openReplaceToken({ platform, done }) {
   renewing = { platform, done };
-  openReplace(`Replace ${(KINDS[platform.kind] || FIRST).token}`, () => {
+  openReplace(`Replace ${kindOf(platform).token}`, () => {
     $("#account-token").value = "";
   });
 }
@@ -405,7 +406,7 @@ $("#use-environment").addEventListener("change", () => {
 // here can run a gateway (no add-on for it): its part is not offered. `replaces` is the name of the environment whose gateway runs here
 // now, when one does. `done({gatewayId})` runs once what was chosen is done, with the gateway made, if one was.
 function setUp({ platform, environment = null, list = null, runs = true, replaces = "", done }) {
-  const first = environment || list.find((env) => /^dev/i.test(env.name)) || list[0];
+  const first = environment || preferred(list);
   using = { platform, environment: first, list, done, finished: new Set(), reported: false };
   for (const [box] of STEPS) {
     $(`#${box}`).checked = true;
