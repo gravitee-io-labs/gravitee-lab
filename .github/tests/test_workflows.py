@@ -133,7 +133,8 @@ class E2ETest(unittest.TestCase):
             with self.subTest(job=name):
                 found = steps(self.jobs[name])
                 check = next(i for i, one in enumerate(found) if marker in one)
-                first = next(i for i, one in enumerate(found) if "lab/" in one and "actions/checkout@" not in one)
+                first = next(i for i, one in enumerate(found)
+                             if re.search(r"lab/|working-directory: lab\b", one) and "actions/checkout@" not in one)
                 self.assertLess(check, first, "the commit is checked before any of its code runs")
 
     def test_only_the_night_may_write(self):
