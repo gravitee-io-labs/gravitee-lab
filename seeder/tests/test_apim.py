@@ -2278,6 +2278,23 @@ class SubscriptionsOfAnEnvironment(Estates):
                 (accept,) = self.sent("POST", ENV_V2 + "/apis/[^/]+/subscriptions/[^/]+/_accept")
                 self.assertEqual(accept.json, accepted)
 
+    def test_a_subscription_whose_accept_was_lost_is_accepted_by_the_next_run(self):
+        self.seed_files({"environments/newt/subscriptions/newt.yaml": (
+            "subscriptions:\n  - {application: Newt ERP, api: Batch status, plan: Restricted, comment: Reconcile, apiKey: '${NEWT_KEY}'}\n")})
+        route = ("POST", re.compile(ENV_V2 + "/apis/[^/]+/subscriptions/[^/]+/_accept"))
+        self.platform.add({route: [(500, {"message": "busy"}), self.estate.accept]})
+        with self.assertRaisesRegex(common.SeedError, "HTTP 500"):
+            self.run_seed()
+        self.assertEqual(self.subscription_to("newt", "Restricted")["status"], "PENDING")
+        common.configure(common.WORKERS)   # a new run of the seed knows no earlier failure
+        before = len(self.platform.calls)
+        self.run_seed()
+        (accept,) = [c for c in self.platform.calls[before:] if c.path.endswith("/_accept")]
+        self.assertEqual(accept.json, {"customApiKey": "newt-key-0001"})
+        self.assertEqual(self.subscription_to("newt", "Restricted")["status"], "ACCEPTED")
+        self.assertIn("✓ Subscription updated: Newt ERP → Batch status (Restricted) [newt]", self.output())
+        self.assertEqual(self.run_seed(), [])
+
     def test_a_push_subscription_sends_its_callback_with_the_variables_replaced(self):
         self.run_seed()
         push = self.subscription_to("newt", "Webhook push")

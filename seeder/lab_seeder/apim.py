@@ -978,10 +978,12 @@ class ApiManagement:
         if existing:
             if not recorded(SECTION, "subscription", existing["id"]):
                 adopted(SECTION, "subscription", label, existing["id"], api=api["id"], **self.scope())
-            if self.callback(existing, api["id"], spec, label):
-                log(SECTION, f"✓ Subscription updated: {label}")
-            else:
-                log(SECTION, f"Subscription exists: {label}")
+            changed = self.callback(existing, api["id"], spec, label)
+            # The accept goes after the subscription is made and recorded: a run that stopped before it leaves one pending
+            if existing.get("status") == "PENDING" and not pending and recorded(SECTION, "subscription", existing["id"]):
+                accept(self.api, self.v2, api["id"], existing["id"], key)
+                existing, changed = {**existing, "status": "ACCEPTED"}, True
+            log(SECTION, f"✓ Subscription updated: {label}" if changed else f"Subscription exists: {label}")
             self.paused_as_mode_says(api["id"], existing, found, label)
             return
         by_itself = plan.get("validation") == "AUTO"   # a plan that accepts what is asked for as soon as it is asked
