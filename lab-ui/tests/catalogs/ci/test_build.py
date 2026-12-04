@@ -162,6 +162,7 @@ class Commands(Disk):
             self.assertRegex(tag, r"^lab-ci/[a-z0-9][a-z0-9._-]*:ci$")
             self.assertLessEqual(len(tag), 120)
         self.assertEqual(build.local_tag("addon:x", "Web_1"), "lab-ci/addon-x-web_1:ci")
+        self.assertEqual(build.local_tag("playground:Bank", "Web_1"), "lab-ci/playground-bank-web_1:ci")
         self.assertNotEqual(build.local_tag("addon:x", "a"), build.local_tag("addon:y", "a"))
 
     def test_a_service_with_no_image_that_builds_the_labs_seeder_is_the_labs_too(self):
@@ -357,6 +358,12 @@ class Classify(unittest.TestCase):
     def test_a_program_cannot_say_that_buildx_is_missing(self):
         text = "#5 0.1 docker: unknown command: docker buildx\n#5 ERROR: process \"x\" did not complete successfully: exit code: 2\n"
         self.assertEqual(build.classify(1, "", text).kind, "process")
+
+    def test_a_program_cannot_say_that_docker_is_down(self):
+        text = ("#5 [2/3] RUN ./test.sh\n#5 0.3 Cannot connect to the Docker daemon at unix:///var/run/docker.sock\n"
+                "#5 ERROR: process \"/bin/sh -c ./test.sh\" did not complete successfully: exit code: 1\n")
+        failure = build.classify(1, "", text)
+        self.assertEqual((failure.kind, failure.code), ("process", 1))
 
     def test_a_log_of_a_megabyte_is_read_in_a_second(self):
         import time

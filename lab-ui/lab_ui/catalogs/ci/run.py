@@ -28,7 +28,6 @@ run it.
 
 Python 3.9 and later, standard library only."""
 
-import importlib
 import io
 import json
 import os
@@ -36,7 +35,7 @@ import sys
 from typing import Callable, Dict, List, NamedTuple, Optional
 
 from .. import report, tree as trees
-from . import SKIPPABLE, STAGES, Usage, entry, host_platform, load, parsed, parser, refusals
+from . import SKIPPABLE, Usage, entry, host_platform, load, parsed, parser, refusals, stage_main
 from . import plan as planning
 from .build import app_of, specs_of
 
@@ -55,10 +54,7 @@ class Step(NamedTuple):
 
 def stage_function(name: str, stages: Optional[Dict[str, Callable]] = None) -> Callable:
     """The `main` of a stage (a step of this run, or the stage word it stands for)."""
-    if stages and name in stages:
-        return stages[name]
-    module_name, function = STAGES[STAGE_OF.get(name, name)]
-    return getattr(importlib.import_module(f"{__package__}.{module_name}"), function)
+    return stages[name] if stages and name in stages else stage_main(STAGE_OF.get(name, name))
 
 
 def units_with_app(units, root: str, name: str, lab=None) -> List[str]:
@@ -79,11 +75,12 @@ def main(argv, out, err, **seams) -> int:
 
     # plan: the CI's own function, on this machine's architecture
     tree = trees.FolderTree(root)
-    base, reason = (trees.default_base(root) or "") if trees.is_repository(root) else "", ""
+    repo = trees.is_repository(root)
+    base, reason = (trees.default_base(root) or "") if repo else "", ""
     changed = None
     if not args.all:
         if not base:
-            reason = "there is no origin/main to measure the change from" if trees.is_repository(root) else "this is not a git repository"
+            reason = "there is no origin/main to measure the change from" if repo else "this is not a git repository"
         else:
             changed = planning.changed_files(root, base, None)
             if changed is None:
@@ -110,26 +107,26 @@ def main(argv, out, err, **seams) -> int:
         wanted = [unit.key for unit in loading.units]
         if args.app:
             wanted = units_with_app(loading.units, root, args.app, seams.get("lab"))
-            if not wanted:
-                raise Usage(f"no app named {report.printable(args.app)[:60]} in the units that changed (use --all for every unit)")
-    else:
+    if args.app and not wanted:
+        raise Usage(f"no app named {report.printable(args.app)[:60]} in the units that changed (use --all for every unit)")
+    if not plan.units:
         print("Nothing changed in a unit: there is nothing to check, build or start; the commits are still scanned.", file=out)
     units_json = json.dumps(wanted)
     stages = seams.pop("stages", None)
+    app = ["--app", args.app] if args.app else []
     asked = {"manifests": [root, "--units", units_json],
-             "build": [root, "--units", units_json, "--platform", platform, *(["--app", args.app] if args.app else [])],
-             "test": [root, "--units", units_json, *(["--app", args.app] if args.app else [])],
+             "build": [root, "--units", units_json, "--platform", platform, *app],
+             "test": [root, "--units", units_json, *app],
              "smoke": [root, "--units", units_json],
-             "scan": [root, "--units", units_json, *(["--app", args.app] if args.app else [])],
+             "scan": [root, "--units", units_json, *app],
              "gitleaks": [root, "--base", base]}
     package = sys.modules[__package__]
     before = package.LOADER
 
     def given(folder, wanted_names):
-        """The one reading, given to every stage for the units it asks for."""
+        """The one reading, given to every stage for the units it asks for (none is refused: a refusal ended the run above)."""
         keep = set(wanted_names)
-        return package.Loading([each for each in loading.units if (each.kind, each.name) in keep],
-                               [each for each in loading.refused if (each.kind, each.name) in keep])
+        return package.Loading([each for each in loading.units if (each.kind, each.name) in keep], [])
     if loading is not None:
         package.LOADER = given
     try:

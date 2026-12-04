@@ -62,6 +62,10 @@ class Names(unittest.TestCase):
             with self.subTest(path=path):
                 self.assertEqual(plan.unit_of(path).key, unit)
 
+    def test_the_units_the_plan_writes_are_read_back_whatever_the_length_of_their_names(self):
+        key = plan.unit_of("addons/" + "a" * 150 + "/compose.yml").key
+        self.assertEqual(ci.parse_units(ci.json_line([key])), [("addon", "a" * 150)])
+
     def test_what_is_no_unit_has_none(self):
         for path in ("addons/README.md", "addons", "setups/pair.yaml", "setups/sub/pair.yml", "docs/addons/mock/x", "catalog.yml",
                      "addons/Mock/compose.yml", "addons/a b/compose.yml", "addons/a\nb/compose.yml", "addons/::error::/x",
@@ -261,6 +265,21 @@ class Limit(unittest.TestCase):
         found = plan_of(files, ["playgrounds/big/compose.yml"])
         self.assertIn("it changes 25 apps", found.problems[0].message)   # big (15) and big2 (10), which includes it and is built again
         self.assertEqual([each.code for each in found.problems], ["BD06"])
+
+    def test_a_pull_request_that_builds_nothing_is_never_split(self):
+        self.assertEqual(plan_of(self.big(22), ["playgrounds/big/README.md"]).problems, [])
+
+    def test_a_unit_whose_includes_are_unknown_is_built_and_not_counted(self):
+        files = catalog()
+        for n in range(21):
+            files[f"playgrounds/p{n}/compose.yml"] = "include:\n  - ../../../gravitee/addons/x/compose.yml\nservices: {}\n"
+            files[f"playgrounds/p{n}/apps/a/Dockerfile"] = "FROM busybox:1.36\n"
+        for changed in (["addons/plain/compose.yml"], ["playgrounds/p0/apps/a/x.py"]):
+            with self.subTest(changed=changed):
+                found = plan_of(files, changed)
+                self.assertEqual(found.problems, [])
+                self.assertTrue(found.compile)
+                self.assertEqual(sum(key.startswith("playground:p") for key in found.units), 21)   # (all of them are still built)
 
     def test_a_push_or_a_change_to_the_standard_is_never_split(self):
         self.assertEqual(plan_of(self.big(30), [], event="push").problems, [])
@@ -487,7 +506,7 @@ class Kit(Case):
                          [("addon", "a"), ("playground", "b-1"), ("setup", "c")])
         self.assertEqual(ci.parse_units("[]"), [])
         for text in ("", "null", "{}", '"addon:a"', '[1]', '["addon"]', '["addon:"]', '["Addon:a"]', '["addon:A"]', '["addon:a b"]',
-                     '["addon:a\\n"]', '["addon:a/b"]', '["addon:../x"]', '["unit:a"]', '[["addon:a"]]', "[" * 100000, '["addon:' + "a" * 101 + '"]'):
+                     '["addon:a\\n"]', '["addon:a/b"]', '["addon:../x"]', '["unit:a"]', '[["addon:a"]]', "[" * 100000):
             with self.subTest(text=text[:30]), self.assertRaises(ci.Usage):
                 ci.parse_units(text)
 

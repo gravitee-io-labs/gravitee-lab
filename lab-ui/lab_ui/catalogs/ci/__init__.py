@@ -53,8 +53,8 @@ from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequenc
 
 from ...library import check
 from ...docker import compose
-from ... import paths
-from .. import explain, report, standard, store, tree as trees, trust
+from ... import e2e as engine, paths
+from .. import audit, defaults, explain, registry, report, standard, store, tree as trees, trust
 from ..report import ERROR, Problem
 from ..rules import say
 
@@ -82,7 +82,7 @@ STAGES = {
     "versions-release": ("versions", "release_main"),
 }
 
-UNIT = re.compile(r"(addon|playground|setup):([a-z0-9-]{1,100})")
+UNIT = re.compile(rf"(addon|playground|setup):({paths.NAME})")
 MAX_UNITS = 1000   # the most --units may name; a catalog is limited to 500 (ST10)
 
 # What an image reference may be made of (a registry host, a path, a tag, a digest): anything else is not given to a registry or to
@@ -110,6 +110,8 @@ BD01_PLAIN = "{image}: the build failed (exit {code}). Fix: run make ci to see i
 NO_DOCKER = "Docker is not installed or not on the PATH"
 DOCKER_DOWN = "Docker is not running"
 SKIPPABLE = (NO_DOCKER, DOCKER_DOWN)
+DOCKER_DOWN_FIX = f"{DOCKER_DOWN}: start Docker Desktop (or the docker service), then run it again"
+COMPOSE_GONE = "Docker Compose 5 was not found: " + compose.NO_COMPOSE
 
 # The longest line of a stranger's program that a message or a summary holds (and the most a summary file is given)
 LINE_WIDTH = 500
@@ -203,10 +205,8 @@ def entry(function: Callable) -> Callable:
             return function(list(argv or []), out, err, **seams)
         except Help:
             return 0
-        except (Usage, Unavailable) as error:
-            print(f"catalog.py ci: {report.printable(error)}", file=err)
-            return 2
-        except trees.TreeError as error:   # (a catalog that lists more files than any is read: the stage cannot say anything of it)
+        # (TreeError: a catalog that lists more files than any is read: the stage cannot say anything of it)
+        except (Usage, Unavailable, trees.TreeError) as error:
             print(f"catalog.py ci: {report.printable(error)}", file=err)
             return 2
         except KeyboardInterrupt:
@@ -225,8 +225,13 @@ def main(argv=None, stdout=None, stderr=None, **seams) -> int:
     if stage not in STAGES:
         print(f"catalog.py ci: {report.printable(stage[:40])} is not a stage.\n{usage()}", file=err)
         return 2
+    return stage_main(stage)(rest, out, err, **seams)
+
+
+def stage_main(stage: str) -> Callable:
+    """The `main` of a stage word: STAGES says its module and its function."""
     name, function = STAGES[stage]
-    return getattr(importlib.import_module(f"{__name__}.{name}"), function)(rest, out, err, **seams)
+    return getattr(importlib.import_module(f"{__name__}.{name}"), function)
 
 
 def usage() -> str:
@@ -406,7 +411,7 @@ def docker_ready(runner: Optional[Callable] = None) -> None:
         raise Unavailable(f"{NO_DOCKER}: this stage runs containers")
     if code != 0:
         if compose.unreachable(said):
-            raise Unavailable(f"{DOCKER_DOWN}: start Docker Desktop (or the docker service), then run it again")
+            raise Unavailable(DOCKER_DOWN_FIX)
         raise Unavailable("Docker does not answer: " + (report.printable(tail(said, 1)[0]) if tail(said, 1) else f"exit {code}"))
 
 
@@ -440,7 +445,8 @@ class Loaded(NamedTuple):
     variables    the variables the images of the project are written with (the only ones a set of versions may set)
     resolve      `f(variables) -> config`: the same JSON with these variables set for Compose (a set of `x-gravitee.tested`),
                  read the same way
-    needs_credentials   its file says `requires.license` or `gateway`: it works only with a license or a platform's token
+    needs_credentials   its file says `requires.license` or `gateway`, or it has a required setting (`${NAME}` with no default,
+                        which no stage gives, whatever a .env holds): it works only with a license, a platform's token or a setting
     """
     kind: str
     name: str
@@ -467,6 +473,10 @@ class Refused(NamedTuple):
     reasons: Tuple[str, ...]
     code: str = "T27"
     fix: str = ""
+
+    @property
+    def key(self) -> str:
+        return f"{self.kind}:{self.name}"
 
 
 class Loading(NamedTuple):
@@ -598,6 +608,23 @@ def hidden_units(ns: str, units: Iterable[Tuple[str, str]]):
         paths.names = before
 
 
+def catalog_of(folder: str, verb: str) -> Tuple[str, List[str]]:
+    """The id of the catalog in `folder` and the catalogs it includes from, sorted, once this machine can use them: an id it can use
+    and that no listed catalog of another source holds (`registry.check_namespace`), and every catalog it needs installed or linked
+    here (`check.needs_here`). Otherwise Unavailable, whose message says its units were not `verb`."""
+    summary = check.folder_summary(folder)
+    ns = summary.get("id")
+    if not isinstance(ns, str) or not re.fullmatch(paths.NS, ns):
+        raise Unavailable(f"catalog.yml gives no id this machine can use, so its units were not {verb}: make check says why")
+    try:
+        registry.check_namespace(ns, listed=[one["id"] for one in defaults.read()])
+        needs = sorted(summary.get("requires_catalogs") or {})
+        check.needs_here(ns, needs, registry.inputs())
+    except (registry.CatalogError, check.Unavailable) as error:
+        raise Unavailable(str(getattr(error, "message", None) or error)) from None
+    return ns, needs
+
+
 def _resolver(folder: str, ns: str, needs: Sequence[str], source: str, scrubbed: dict) -> Callable:
     """`resolve` of a unit: its JSON again, with the variables of a set of versions on top of the scrubbed environment, read in a
     temporary project of its own (the one the unit was read in is gone), every profile on."""
@@ -616,18 +643,7 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
     resolved again with `docker compose config` and the scrubbed environment of 5.5, so that no value of the runner is in what is
     built. The catalogs it includes from have to be the Lab's own (installed or linked). `hidden`: units of the catalog that the
     project is not to read at all (`hidden_units`)."""
-    from ... import e2e
-    from .. import defaults, registry
-    summary = check.folder_summary(folder)
-    ns = summary.get("id")
-    if not isinstance(ns, str) or not re.fullmatch(paths.NS, ns):
-        raise Unavailable("catalog.yml gives no id this machine can use, so its units were not read: make check says why")
-    try:
-        registry.check_namespace(ns, listed=[one["id"] for one in defaults.read()])
-        needs = sorted(summary.get("requires_catalogs") or {})
-        check.needs_here(ns, needs, registry.inputs())
-    except (registry.CatalogError, check.Unavailable) as error:
-        raise Unavailable(str(getattr(error, "message", None) or error)) from None
+    ns, needs = catalog_of(folder, "read")
     scrubbed = compose.scrubbed_environment()
     found: List[Loaded] = []
     refused: List[Refused] = []
@@ -649,7 +665,7 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
                     config = compose.config_json(compose.all_files([unit["file"]]), timeout=90, environ={**scrubbed, **ALL_PROFILES})
                 except (compose.ComposeError, ValueError) as error:
                     if compose.missing(str(error)):
-                        raise Unavailable("Docker Compose 5 was not found: " + compose.NO_COMPOSE) from None
+                        raise Unavailable(COMPOSE_GONE) from None
                     refused.append(Refused(kind, name, file, (f"Cannot be read: {report.printable(str(error))[:200]}",)))
                     continue
                 profiled = gated(config)
@@ -661,11 +677,12 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
                 # (the gateway as the file says it: the project clears one that N04 does not offer, and the unit still wants its token)
                 found.append(Loaded(kind, name, file, folder_here, _realized(config, linked),
                                     tuple(sorted(unit.get("services") or ())), tuple(unit.get("tested") or ()),
-                                    frozenset(e2e.image_variables(built)), _resolver(folder, ns, needs, unit["file"], scrubbed),
+                                    frozenset(engine.image_variables(built)), _resolver(folder, ns, needs, unit["file"], scrubbed),
                                     bool((unit.get("requires") or {}).get("license")
-                                         or check._meta(inputs["raw"][unit["file"]]).get("gateway"))))
+                                         or check._meta(inputs["raw"][unit["file"]]).get("gateway")
+                                         or any(setting["required"] for setting in unit.get("settings") or ()))))
     except check.ComposeGone:
-        raise Unavailable("Docker Compose 5 was not found: " + compose.NO_COMPOSE) from None
+        raise Unavailable(COMPOSE_GONE) from None
     return Loading(found, refused)
 
 
@@ -681,14 +698,13 @@ def refusals(refused: Iterable[Refused], what: str) -> List[Problem]:
     for each in refused:
         reason = report.printable(each.reasons[0] if each.reasons else "the trust policy blocks it")
         found.append(Problem(each.code, ERROR, each.file, 0,
-                             f"{each.kind}:{each.name} was not {what}: {reason}. Fix: {each.fix or 'make check says how.'}"))
+                             f"{each.key} was not {what}: {reason}. Fix: {each.fix or 'make check says how.'}"))
     return found
 
 
 def seeder_anchor(lab=None) -> Tuple[Tuple[str, ...], str]:
     """(the repositories of the Lab's seeder image, the real path of the Lab's seeder folder): what tells a service built from
     the Lab's own code, which the stages leave to the Lab's CI."""
-    from .. import audit
     root = Path(lab) if lab else Path(paths.ROOT)
     return audit.lab_seeder_images(root), os.path.realpath(str(root / SEEDER_DIR))
 

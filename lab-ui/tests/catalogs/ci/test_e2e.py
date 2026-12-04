@@ -2,11 +2,11 @@
 
 The catalog is a real git repository on `main`, and the pull request is a clone of it with a branch of commits on it, the way the
 workflow checks it out into its own folder. The plan reads that folder as data. These tests prove what the standard says of the module:
-one job for each item and each set of versions; an item's own service never reads the license (a marker that only the run knows is put
-in its place and looked for in the unit's own services, so an alias, a block scalar or a build argument cannot hide it, and an overlay on
-a core service is the one thing that may read it); a pull request is tried only from main; a head that moved is refused, in the plan and
-again in the job that holds the license; a word that is not an item, starts with a dash or is an option is refused; and a change to
-`.github/`, `.catalog/`, the Makefile or `catalog.yml` is not tried until a maintainer has merged it."""
+one job for each item and each set of versions; no service but the core's reads the license (a marker that only the run knows is put
+in its place and looked for in every other service, its own or an included unit's, so an alias, a block scalar or a build argument cannot
+hide it, and an overlay on a core service is the one thing that may read it); a pull request is tried only from main; a head that moved
+is refused, in the plan and again in the job that holds the license; a word that is not an item, starts with a dash or is an option is
+refused; and a change to `.github/`, `.catalog/`, the Makefile or `catalog.yml` is not tried until a maintainer has merged it."""
 
 import io
 import json
@@ -208,6 +208,21 @@ class License(Fixture):
         self.table = {"addon:hyssop": self.loaded("addon:hyssop", own=("hyssop-agent",), leaks=("apim-gateway",))}
         self.assertEqual(self.plan("--all", change=False), 0, self.out.getvalue())
         self.assertIn("addon:hyssop (core defaults)", [job["name"] for job in self.jobs()])
+
+    def test_an_overlay_on_a_service_of_an_included_unit_may_not_read_it(self):
+        def resolve(variables):
+            marker = variables["GRAVITEE_LICENSE"]
+            return {"services": {"bank-web": {"image": "example.test/lab/x:1"},
+                                 "mock-web": {"image": "example.test/lab/m:1", "environment": {"LEAK": marker}},
+                                 "apim-gateway": {"image": "graviteeio/apim-gateway:4.12.0", "environment": {"K": marker}}}}
+        for own in (("bank-web",), ()):
+            with self.subTest(own=own):
+                self.out = io.StringIO()
+                self.table = {"playground:bank": self.loaded("playground:bank", own=own, resolve=resolve)}
+                self.assertEqual(self.plan("--all", change=False), 1)
+                self.assertIn("playground:bank: mock-web reads GRAVITEE_LICENSE.", self.out.getvalue())
+                self.assertNotIn("apim-gateway reads", self.out.getvalue())
+                self.assertEqual(self.outputs(), {})
 
     def test_the_item_is_named_the_way_the_lab_names_it(self):
         self.table = {"addon:mock": self.loaded("addon:mock", own=("a",), leaks=("a",))}

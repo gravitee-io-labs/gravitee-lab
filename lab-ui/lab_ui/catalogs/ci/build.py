@@ -43,7 +43,7 @@ from ...docker import compose
 from .. import report, trust
 from ..report import ERROR, Problem
 from ..rules.images import repository
-from . import (BD01_PLAIN, DOCKER_DOWN, IMAGE_NAME, Loaded, Unavailable, cell, conclude, docker_ready, entry, fence, load, megabytes,
+from . import (BD01_PLAIN, DOCKER_DOWN_FIX, IMAGE_NAME, Loaded, Unavailable, cell, conclude, docker_ready, entry, fence, load, megabytes,
                parse_units, parsed, parser, platform_of, problem, refusals, run_docker, seeder_anchor, seconds, tail)
 from .apptests import INFRA, PULL_RETRIES as RETRIES
 
@@ -58,6 +58,7 @@ TAIL = 15   # lines of a failed build that the summary shows
 STEP_ERROR = re.compile(r"^#(\d+) ERROR: (.*)$")
 FINAL_ERROR = re.compile(r"^ERROR: (.*)$")
 STEP_HEADER = re.compile(r"^#(\d+) \[(?:[^\]]*?\s)?(\d+)/(\d+)\] (.*)$")
+PROGRAM_LINE = re.compile(r"^#\d+ \d+\.\d+ ")
 PROCESS = re.compile(r"did not complete successfully: exit code: (\d+)")
 NO_BUILDX = re.compile(r"^(?:docker: unknown command: docker buildx|docker: 'buildx' is not a docker command)", re.M)
 
@@ -118,7 +119,7 @@ LOCAL_TAG = re.compile(r"[^a-z0-9._-]+")
 def local_tag(unit: str, service: str) -> str:
     """The name a service that builds and has no image is built under: `lab-ci/` and the unit and the service, lowercase, with
     anything Docker does not allow in a name written as a dash (`playground:Bank` and `Web_1` give
-    `lab-ci/playground-bakery-web_1:ci`)."""
+    `lab-ci/playground-bank-web_1:ci`)."""
     return "lab-ci/" + LOCAL_TAG.sub("-", f"{unit}-{service}".lower()).strip("-.")[:100] + ":ci"
 
 
@@ -243,7 +244,7 @@ def classify(code: int, out: str, err: str) -> Failure:
         return Failure("missing" if code == 127 else "stopped", code, None, tuple(last))
     if NO_BUILDX.search(text):
         return Failure("missing", code, None, tuple(last))
-    if compose.unreachable(text):
+    if compose.unreachable("\n".join(line for line in text.splitlines() if not PROGRAM_LINE.match(line))):
         return Failure("unreachable", code, None, tuple(last))
     own: List[str] = []
     step_number = None
@@ -316,7 +317,7 @@ def build_all(specs: Sequence[Spec], runner: Optional[Callable] = None, sleep: C
             failure = classify(code, out, err)
             if failure.kind in ("missing", "unreachable", "stopped"):
                 raise Unavailable({"missing": "Docker with buildx is not installed or not on the PATH",
-                                   "unreachable": f"{DOCKER_DOWN}: start Docker Desktop (or the docker service), then run it again",
+                                   "unreachable": DOCKER_DOWN_FIX,
                                    "stopped": "the build was stopped"}[failure.kind])
             if failure.kind != "infra" or attempt == len(RETRIES):
                 break
