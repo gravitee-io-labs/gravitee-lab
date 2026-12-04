@@ -386,8 +386,8 @@ function noMatch(state) {
 function catalogBody(state) {
   const total = state.playgrounds.length + state.setups.length + state.addons.length;
   $(".list-tools", page).hidden = !total;
-  const said = contentStatus(state, { kind: "", items: total });
-  const status = said ? [{ key: "content", cls: "", html: said }] : [];
+  const contentLine = contentStatus(state, { kind: "", items: total });
+  const status = contentLine ? [{ key: "content", cls: "", html: contentLine }] : [];
   if (!total) {
     pager.slice([]);   // the pages of what was there are gone with it: the pager must not keep their buttons
     return status;
@@ -503,18 +503,18 @@ function diskParts(kept) {
 // so the page is drawn before it: it says it is loading. Without Docker the figure is a dash.
 function storageBody() {
   const kept = down() ? null : data?.data;
-  let shown = figure("—");
+  let figureHtml = figure("—");
   const left = kept?.total?.reclaimable;
-  const words = left > 0 ? `${size(left)} unused` : "Nothing unused";
+  const unusedWords = left > 0 ? `${size(left)} unused` : "Nothing unused";
   const parts = kept ? diskParts(kept) : [];
   // Its popover: what unused is, then how much of each type, and the one thing to know before removing any
-  const card = { title: words, text: "What no container uses",
+  const card = { title: unusedWords, text: "What no container uses",
     rows: [{ lines: parts.map((part) => [{ who: part.name }, usage(part.bytes, part.unused)]) }],
     foot: parts.some((part) => part.key === "volumes" && part.unused) ? "Unused volumes can hold data: removing one loses it." : "" };
-  const unused = known(left) ? `<span class="dash-unused muted">${tipHtml(`${words}<span class="dash-mark" aria-hidden="true">${icon("info")}</span>`, card)}</span>` : "";
-  if (kept) shown = figure(size(kept.total?.size), "in Docker");
-  else if (!down() && !failed && (!data || data.pending)) shown = `<span class="dash-figure">${loading("Loading")}</span>`;
-  return `<span class="dash-label">Storage</span>${shown}<span class="dash-tail">${unused}${refreshButton(data?.data)}</span>`;
+  const unused = known(left) ? `<span class="dash-unused muted">${tipHtml(`${unusedWords}<span class="dash-mark" aria-hidden="true">${icon("info")}</span>`, card)}</span>` : "";
+  if (kept) figureHtml = figure(size(kept.total?.size), "in Docker");
+  else if (!down() && !failed && (!data || data.pending)) figureHtml = `<span class="dash-figure">${loading("Loading")}</span>`;
+  return `<span class="dash-label">Storage</span>${figureHtml}<span class="dash-tail">${unused}${refreshButton(data?.data)}</span>`;
 }
 
 // The versions of Docker, a section of the strip like the others, in the same markup: its label over its figure, the engine's version,
@@ -643,10 +643,10 @@ const labelOf = (name) => Object.values(store.state?.services || {}).find((servi
 function weighing(id, last) {
   const total = data?.docker?.memory;
   const each = (last?.top || []).filter((one) => (id === "cpu" ? one.cpu > 0 : one.memory > 0));
-  const shown = [...each].sort((a, b) => (id === "cpu" ? b.cpu - a.cpu : b.memory - a.memory)).slice(0, HEAVY);
-  const rows = shown.length ? [{ lines: shown.map((one) => [{ who: labelOf(one.name) }, id === "cpu" ? percent(one.cpu) : size(one.memory, true)]) }] : [];
+  const heaviest = [...each].sort((a, b) => (id === "cpu" ? b.cpu - a.cpu : b.memory - a.memory)).slice(0, HEAVY);
+  const rows = heaviest.length ? [{ lines: heaviest.map((one) => [{ who: labelOf(one.name) }, id === "cpu" ? percent(one.cpu) : size(one.memory, true)]) }] : [];
   const left = id === "memory" && last && known(total) && total > last.memory ? `${size(total - last.memory, true)} left in Docker` : "";
-  return { title: shown.length ? "Heaviest containers" : last ? "Nothing runs" : "No load", rows, foot: left };
+  return { title: heaviest.length ? "Heaviest containers" : last ? "Nothing runs" : "No load", rows, foot: left };
 }
 
 // How full Docker's memory is, as the figure says it: warm above WARN, and hot above FULL, as nothing is left for the next container

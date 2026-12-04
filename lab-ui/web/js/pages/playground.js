@@ -151,7 +151,7 @@ const landed = (x, word) => async (made) => {
 
 // An item imported from a file and kept as a catalog of its own becomes the person's own: alone, or with what it brings from the file that
 // nothing else uses. What it moves, what stays and why, and what it replaces in Personal are said first, as the server plans them.
-const movable = (x) => x?.origin?.id === "imported";
+const imported = (x) => x?.origin?.id === "imported";
 const moveEntry = (x) => ({ label: "Move to Personal", ...held(""), onSelect: () => moveToPersonal(x) });
 
 const moveToPersonal = (x) => planned(x, "move", `/api/${x.kind}s/${x.id}/move`, async (plan) => {
@@ -171,7 +171,7 @@ const moveToPersonal = (x) => planned(x, "move", `/api/${x.kind}s/${x.id}/move`,
 
 // The person's own version of an item of a catalog, to change as they like: alone, or with what uses it in the catalogs, which is then
 // copied too and uses the copy. What it copies, what of Personal then uses the copy, and what takes more of this machine are said first.
-const copyable = (x) => !!x && !x.personal && !movable(x) && !x.twin;
+const copyable = (x) => !!x && !x.personal && !imported(x) && !x.twin;
 const copyEntry = (x) => ({ label: "Copy to Personal", ...held(""), onSelect: () => copyToPersonal(x) });
 
 const copyToPersonal = (x) => planned(x, "copy", `/api/${x.kind}s/${x.id}/copy`, async (plan) => {
@@ -187,7 +187,7 @@ const copyToPersonal = (x) => planned(x, "copy", `/api/${x.kind}s/${x.id}/copy`,
 
 // What an item offers to share or take as its own, on its page and on its row: Export when it can be, Export for Docker Compose for a
 // playground, Move to Personal for an imported one, Copy to Personal for one of a catalog, Share for one of this machine
-export const itemEntries = (x) => [exportable(x) && exportEntry(x), x.kind === "playground" && standaloneEntry(x), movable(x) && moveEntry(x),
+export const itemEntries = (x) => [exportable(x) && exportEntry(x), x.kind === "playground" && standaloneEntry(x), imported(x) && moveEntry(x),
   copyable(x) && copyEntry(x), x.personal && shareEntry(x)];
 
 // The menu of a playground's head: those, then Delete for one of this machine
@@ -276,9 +276,9 @@ const startStop = (apart, verb) => (apart ? verb : ["stop", "start"]);
 // containers, is the page's primary with its icon; Turn on, for a playground that already runs (started outside the Lab UI), only
 // keeps it with the platform: a plain button, no icon.
 const startButton = (item, apart, cls = "primary") => {
-  const why = barred(item), turn = item.action.label !== "Start";
-  return actionButton({ key: keyOf(item), verb: startStop(apart, "start"), label: item.action.label, icon: turn ? "" : "play",
-    cls: turn ? cls.replace("primary", "").trim() : cls,
+  const why = barred(item), notStart = item.action.label !== "Start";
+  return actionButton({ key: keyOf(item), verb: startStop(apart, "start"), label: item.action.label, icon: notStart ? "" : "play",
+    cls: notStart ? cls.replace("primary", "").trim() : cls,
     attrs: `data-act="start" data-busy ${lock(why ? { enabled: false, reason: why } : item.action, TURNS[item.action.label])}` });
 };
 
@@ -352,7 +352,7 @@ function readPlaces() {
 // The checks, and what its Start says first, for the place the picker is on. While they are read again, and when they cannot
 // be read, its Start says what the state says. The places are read with them.
 async function loadChecks() {
-  const turn = ++asked, item = store.item("playground", shown), place = item && chosenPlace(item);
+  const ask = ++asked, item = store.item("playground", shown), place = item && chosenPlace(item);
   let lines, dialog;
   said = undefined;
   read = place?.id || MACHINE;
@@ -363,7 +363,7 @@ async function loadChecks() {
   } catch (err) {
     lines = [{ name: "Requirements", state: "warn", detail: err.message }];
   }
-  if (turn !== asked) return;   // read again since: after a job, or for another playground
+  if (ask !== asked) return;   // read again since: after a job, or for another playground
   checks = lines;
   said = dialog;
   if (!root.hidden) render(store.state);
@@ -747,8 +747,8 @@ function session(item, job, state) {
   Workspace.attach(root, item, { attention: attention.length ? ATTENTION : "" });
   renderGuide(item, $("#pg-guide", root));
   setHTML($("#pg-progress", root), job ? progress(item, job) : "");
-  const said = $(".pg-phase-detail", root);
-  if (said && job.done) said.textContent = job.error || "";   // while it runs, its latest line is the job's measure (paintProgress)
+  const detailEl = $(".pg-phase-detail", root);
+  if (detailEl && job.done) detailEl.textContent = job.error || "";   // while it runs, its latest line is the job's measure (paintProgress)
   tick();
 
   // Everything it runs: its apps and its seed, then what its add-ons bring. What to open is the server's list: its
@@ -832,14 +832,14 @@ function render(state) {
 // that cannot be reached. What else it starts, stops, turns off, keeps or restarts is said first. The list of playgrounds
 // stops one the same way.
 // The choice of what a playground created in Gravitee when it stops (its own Stop, or the start of another that stops it): kept,
-// or deleted from This machine and from every place that holds a record. `shown` is the dialog of the action, whose steps it
+// or deleted from This machine and from every place that holds a record. `dialog` is the dialog of the action, whose steps it
 // shares between the two. Null when there is nothing to choose: nothing was created, or the seed cannot delete it.
-function keepOrDelete(item, shown) {
+function keepOrDelete(item, dialog) {
   const found = records(item), remove = item.stop.delete, remote = found.some((r) => r.id !== MACHINE);
   if (!found.length || !remove) return null;
   const why = found.map((r) => (r.id === MACHINE ? !remove.enabled && remove.reason : unreachable(item, r))).find(Boolean) || "";
   const rows = (word, tone) => (remote ? found.map((r) => ({ label: word, items: [at(r)], tone })) : [{ label: word, items: found[0].what, tone }]);
-  return { steps: planRows({ ...shown, keeps: (shown.keeps || []).filter((row) => row.kind !== "data") }),
+  return { steps: planRows({ ...dialog, keeps: (dialog.keeps || []).filter((row) => row.kind !== "data") }),
     options: [{ value: false, label: "Keep what it created", rows: remote ? rows("Stays") : [] },
       { value: true, label: "Delete what it created", disabled: !!why, reason: why, rows: rows("Deletes", "danger") }] };
 }
@@ -863,21 +863,21 @@ export async function stopPlayground(item) {
 // one's Stop asks. Resolves with {accept, remove, switch?} once confirmed, null when canceled, and undefined when there is nothing to
 // ask beyond the plan's own dialog.
 export async function confirmStart(item, label, dialog, { offer } = {}) {
-  let shown = dialog, more = {};
+  let plan = dialog, more = {};
   if (offer) {
     const switching = await effectsDialog({ title: `${label} ${item.name}`, options: [{ value: true, rows: planRows(offer) }],
       action: () => `Switch and ${label.toLowerCase()}`, danger: () => !!offer.goes_back?.length,
       other: { label: `${label} without switching`, value: false } });
     if (switching === null) return null;
-    if (switching) [shown, more] = [offer, { switch: true }];
+    if (switching) [plan, more] = [offer, { switch: true }];
   }
-  const leaving = (shown?.keeps || []).find((row) => row.kind === "data");
+  const leaving = (plan?.keeps || []).find((row) => row.kind === "data");
   const gone = leaving && store.item("playground", leaving.id);
-  const choice = gone && keepOrDelete(gone, shown);
-  if (!choice) return offer ? { accept: accepted(shown || {}), remove: false, ...more } : undefined;
+  const choice = gone && keepOrDelete(gone, plan);
+  if (!choice) return offer ? { accept: accepted(plan || {}), remove: false, ...more } : undefined;
   const deletes = await effectsDialog({ title: `${label} ${item.name}`, steps: choice.steps, options: choice.options,
     action: (chosen) => (chosen ? `${label} and delete` : label), danger: (chosen) => chosen });
-  return deletes === null ? null : { accept: accepted(shown), remove: deletes, ...more };
+  return deletes === null ? null : { accept: accepted(plan), remove: deletes, ...more };
 }
 
 // Re-seed, or Deploy: the same job on a remote place, which holds nothing yet for a Deploy
