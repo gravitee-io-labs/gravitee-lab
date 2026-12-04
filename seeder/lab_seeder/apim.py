@@ -960,8 +960,6 @@ class ApiManagement:
         plain = f"{spec['application']} → {spec['api']} ({spec['plan']})"
         label = self.scoped(plain)
         key, comment, pending = spec.get("apiKey"), spec.get("comment"), spec.get("pending")
-        if pending and key:
-            raise SeedError(f"Subscription {label}: a subscription that stays pending takes no apiKey, the one who accepts it chooses")
         found = controls.of("subscription", plain) if self.own else []   # the controls name a subscription of seed/apim/
         if pending and found:
             raise SeedError(f"Subscription {label}: control {controls.named(found)} pauses it, and a subscription that stays pending is never paused")
@@ -1185,26 +1183,40 @@ def check_people(where, wanted):
 
 def check_environment(where, wanted):
     hrids = check_people(where, wanted)
-    names = set()
+    check_names(where, wanted["apis"], wanted["applications"])
     for definition, file_name in wanted["apis"]:
         export_owner(definition, f"{where}/apis/{file_name}")
-        api = definition.get("api") or {}
-        name = api.get("name", file_name)
+        unknown = set((definition.get("api") or {}).get("groups") or []) - hrids
+        if unknown:
+            raise SeedError(f"{where}/apis/{file_name}: {', '.join(sorted(unknown))} is no group of the environment")
+    for spec in wanted["applications"]:
+        unknown = set(spec.get("groups") or []) - hrids
+        if unknown:
+            raise SeedError(f"{where}/applications: {spec['name']} names {', '.join(sorted(unknown))}, which is no group of the environment")
+    check_subscriptions(where, wanted["subscriptions"])
+
+
+def check_names(where, apis, applications):
+    """The names of the APIs and of the applications of an environment: the seed records each under its name, so a second of
+    one name would leave the first unrecorded, and a later run would stop at it as at one the seed did not create."""
+    names = set()
+    for definition, file_name in apis:
+        name = (definition.get("api") or {}).get("name", file_name)
         if name in names:
             raise SeedError(f"{where}/apis: two APIs are named {name}")
         names.add(name)
-        unknown = set(api.get("groups") or []) - hrids
-        if unknown:
-            raise SeedError(f"{where}/apis/{file_name}: {', '.join(sorted(unknown))} is no group of the environment")
-    applications = set()
-    for spec in wanted["applications"]:
-        if spec.get("name") in applications:
-            raise SeedError(f"{where}/applications: two applications are named {spec['name']}")
-        applications.add(spec.get("name"))
-        unknown = set(spec.get("groups") or []) - hrids
-        if unknown:
-            raise SeedError(f"{where}/applications: {spec.get('name')} names {', '.join(sorted(unknown))}, which is no group of the environment")
-    for spec in wanted["subscriptions"]:
+    names = set()
+    for spec in applications:
+        name = spec.get("name")
+        if not isinstance(name, str) or not name.strip():
+            raise SeedError(f"{where}/applications: an application needs a name")
+        if name in names:
+            raise SeedError(f"{where}/applications: two applications are named {name}")
+        names.add(name)
+
+
+def check_subscriptions(where, specs):
+    for spec in specs:
         if not (spec.get("application") and spec.get("api") and spec.get("plan")):
             raise SeedError(f"{where}/subscriptions: a subscription needs an application, an api and a plan")
         if spec.get("pending") and spec.get("apiKey"):
@@ -1217,14 +1229,6 @@ def check_environment(where, wanted):
                                 "not as text: quote the variable in the file, '${NAME}'")
         if spec.get("consumerConfiguration") and not spec["consumerConfiguration"].get("entrypointId"):
             raise SeedError(f"{where}/subscriptions: the consumerConfiguration of {spec['application']} → {spec['api']} needs an entrypointId")
-
-
-def own_people():
-    """The users and the groups of seed/apim/, read and checked."""
-    users = seed_file("apim", "users.yaml")
-    wanted = {"users": (load(users).get("users") or []) if users else [], "groups": [load(f) for f in files("apim", "groups")]}
-    check_people("seed/apim", wanted)
-    return wanted
 
 
 def category_problem(spec):
@@ -1256,52 +1260,53 @@ def own_categories():
     return specs
 
 
-def seed_own(apim, settings, people, policy_groups, loaded, applications, subscriptions, categories):
-    """The platform's own environment, from seed/apim/ (`loaded`: its API files, read; `people`: its users and groups, and
-    `applications`: its applications, read), in this order: users, settings, groups, categories and shared policy groups,
-    then the APIs and the applications, which do not depend on one another, so they are made at the same time
-    (SEED_WORKERS), then the subscriptions, which name both."""
-    apim.users(people["users"])
-    if settings:
-        apim.settings(load(settings))
-    parallel(apim.group, people["groups"])
-    apim.categories(categories)
-    apim.shared_policy_groups(policy_groups)
-    together([lambda each=each: apim.import_api(*each) for each in loaded]
-             + [lambda spec=spec: apim.application(spec) for spec in applications])
-    parallel(apim.subscription, [spec for path in subscriptions for spec in load(path).get("subscriptions", [])])
+def read_own():
+    """What seed/apim/ says, read and checked as read_environment reads the files of an environment, before the platform is
+    asked for anything, with the categories that only the platform's own environment has."""
+    where, settings, users = "seed/apim", seed_file("apim", "settings.yaml"), seed_file("apim", "users.yaml")
+    wanted = {"settings": load(settings) if settings else None, "users": (load(users).get("users") or []) if users else [],
+              "groups": [load(f) for f in files("apim", "groups")],
+              "apis": [(load(f), f.name) for f in files("apim", "apis", suffixes=(".json",))],
+              "applications": [load(f) for f in files("apim", "applications")],
+              "subscriptions": [spec for f in files("apim", "subscriptions") for spec in load(f).get("subscriptions") or []]}
+    wanted[POLICY_GROUPS] = read_policy_groups(where, files("apim", "shared-policy-groups", suffixes=(".json",)), wanted["apis"])
+    wanted["categories"] = own_categories()
+    check_people(where, wanted)
+    check_names(where, wanted["apis"], wanted["applications"])
+    for definition, file_name in wanted["apis"]:
+        export_owner(definition, f"{where}/apis/{file_name}")
+    # The groups an application of seed/apim/ would name are refused, not left out: only an environment of its own reads them
+    named = [spec["name"] for spec in wanted["applications"] if spec.get("groups")]
+    if named:
+        raise SeedError(f"{where}/applications: {', '.join(named)} names groups, which an application of the platform's own environment does not take")
+    check_subscriptions(where, wanted["subscriptions"])
+    return wanted
 
 
 def seed_environment(apim, wanted):
-    """One extra environment, from seed/environments/<id>/, which exists: the seed's login must act in it, then its users,
-    settings, groups, shared policy groups, APIs and applications, then the subscriptions."""
-    log(SECTION, f"Environment {wanted['name']} ({apim.env})")
-    with apim.organization:   # the seed's login is one for the whole organization
-        apim.membership()
+    """One environment as its files say: the platform's own, or an extra one, which exists and where the seed's login must act
+    first. Then, in this order: users, settings, groups, categories (the platform's own environment has them) and shared
+    policy groups, then the APIs and the applications, which do not depend on one another, so they are made at the same
+    time (SEED_WORKERS), then the subscriptions, which name both."""
+    if not apim.own:
+        log(SECTION, f"Environment {wanted['name']} ({apim.env})")
+        with apim.organization:   # the seed's login is one for the whole organization
+            apim.membership()
     apim.users(wanted["users"])
     if wanted["settings"]:
         apim.settings(wanted["settings"])
     parallel(apim.group, wanted["groups"])
+    apim.categories(wanted.get("categories"))
     apim.shared_policy_groups(wanted[POLICY_GROUPS])
-    imports = [lambda each=each: apim.import_api(*each) for each in wanted["apis"]]
-    together(imports + [lambda spec=spec: apim.application(spec) for spec in wanted["applications"]])
+    together([lambda each=each: apim.import_api(*each) for each in wanted["apis"]]
+             + [lambda spec=spec: apim.application(spec) for spec in wanted["applications"]])
     parallel(apim.subscription, wanted["subscriptions"])
 
 
 def seed():
-    settings = seed_file("apim", "settings.yaml")
-    apis = files("apim", "apis", suffixes=(".json",))
-    applications, subscriptions = [load(path) for path in files("apim", "applications")], files("apim", "subscriptions")
-    people = own_people()
-    loaded = [(load(path), path.name) for path in apis]
-    policy_groups = read_policy_groups("seed/apim", files("apim", "shared-policy-groups", suffixes=(".json",)), loaded)
-    categories = own_categories()
-    # The groups an application of seed/apim/ would name are refused, not left out: only an environment of its own reads them
-    named = [str(spec.get("name")) for spec in applications if spec.get("groups")]
-    if named:
-        raise SeedError(f"seed/apim/applications: {', '.join(named)} names groups, which an application of the platform's own environment does not take")
+    own = read_own()
     environments = [read_environment(folder) for folder in folders(ENVIRONMENTS)]   # nothing is changed before they are all read
-    if not (settings or apis or applications or subscriptions or people["users"] or people["groups"] or policy_groups or categories or environments):
+    if not (any(own.values()) or environments):
         return
     apim = ApiManagement()
     apim.connect()
@@ -1309,16 +1314,15 @@ def seed():
     scopes = [apim.at(wanted["id"]) for wanted in environments]
     for scope in scopes:
         scope.require_environment()   # all of them, before anything is changed in any
-    owners = [apim.find_owners(loaded, people)] + [scope.find_owners(wanted["apis"], wanted) for scope, wanted in zip(scopes, environments)]
+    owners = [scope.find_owners(wanted["apis"], wanted) for scope, wanted in zip([apim, *scopes], [own, *environments])]
     if any(owners):
         require_organization_admin(apim.api, f"{apim.org_v1}/user", "API Management: an API export")
     # What the gateway is waited for, in this order: the platform's own APIs, then those of each environment, whose names say it
-    definitions = [definition for definition, _ in loaded] + [
+    definitions = [definition for definition, _ in own["apis"]] + [
         {**definition, "api": {**definition.get("api", {}), "name": scope.scoped(definition.get("api", {}).get("name", file_name))}}
         for scope, wanted in zip(scopes, environments) for definition, file_name in wanted["apis"]]
-    # The environments do not depend on one another either: each is one step, and the platform's own is another
-    together([lambda: seed_own(apim, settings, people, policy_groups, loaded, applications, subscriptions, categories)]
-             + [lambda each=each: seed_environment(*each) for each in zip(scopes, environments)])
+    # The environments do not depend on one another either: each is one step, the platform's own too
+    together([lambda each=each: seed_environment(*each) for each in zip([apim, *scopes], [own, *environments])])
     if common.waits_for_gateway():
         wait_for_gateway(apim, definitions)
 
@@ -1380,9 +1384,8 @@ def remove(records):
 
 
 def check():
-    """The files of seed/apim/apis and of each environment, before any module changes anything: a primary owner the seed
-    cannot read stops it there."""
-    for path in files("apim", "apis", suffixes=(".json",)):
-        export_owner(load(path), f"seed/apim/apis/{path.name}")
+    """The files of seed/apim/ and of each environment, read and checked before any module changes anything: a primary owner
+    the seed cannot read, two applications of one name, a subscription its file cannot make stop it there."""
+    read_own()
     for folder in folders(ENVIRONMENTS):
         read_environment(folder)

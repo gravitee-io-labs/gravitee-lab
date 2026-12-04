@@ -45,8 +45,8 @@ The seed runs when a Start sets the playground up, on Re-seed, and again with an
 ## Environments
 
 `apim.py` seeds the platform's own environment (`seed/apim/`, `APIM_ENV`) and each folder of `seed/environments/`, in that
-order. `seed/apim/` has `users.yaml` and `groups/` as an environment of its own has, read and checked before the first
-change with the same code, and recorded with plain names; its APIs name groups by name, as an import reads them, and its
+order. `seed/apim/` has the files an environment of its own has, read and checked before the first change with the same
+code, and recorded with plain names; its APIs name groups by name, as an import reads them, and its
 applications name none (the seed refuses one that does). An environment of its own is looked up and never created or
 deleted, because no API does either: the playground's one-shot service writes it. [The folder's layout](../docs/playgrounds.md#environments-of-its-own) and
 [what the platform does](../docs/playgrounds.md#environments-and-developer-portals) are in the playground reference.
@@ -66,9 +66,10 @@ deleted, because no API does either: the playground's one-shot service writes it
 - **What the files show is refused before a module's first change**: an environment folder that is no id, is the platform's
   own or whose `environment.yaml` names another id, an API or application that names a group its folder lacks, an API export
   whose `api.primaryOwner` is neither `{user: NAME}` (with an optional `source`) nor the platform's own `{id, ...}`, a studio
-  file whose `primaryOwner` is no `{user: NAME}`, two applications of one name, two categories of one name, a category file
-  that says more than a name and a text description, a shared policy group file without `crossId`, `name`, `apiType` or
-  `phase`, two of one `crossId`, an API step that names a group of its folder in another phase,
+  file whose `primaryOwner` is no `{user: NAME}`, an application without a name, two APIs or two applications of one name,
+  two categories of one name, a category file that says more than a name and a text description, a shared policy group
+  file without `crossId`, `name`, `apiType` or `phase`, two of one `crossId`, an API step that names a group of its folder
+  in another phase,
   a key or a token that YAML reads as a number or a boolean, a listing that names an API or a location its folder lacks,
   a second portal, an AsyncAPI document that no listed API owns or that the viewer cannot read, an asset that is missing or
   too large. A group member that `users.yaml` lacks is not refused here (the platform may know the user, and

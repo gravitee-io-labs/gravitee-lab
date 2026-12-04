@@ -426,9 +426,9 @@ class FirstRun(Playground):
 
     def test_a_subscription_of_the_platforms_own_environment_that_stays_pending_takes_no_key(self):
         self.seed_files({"apim/subscriptions/all.yaml": "subscriptions:\n  - {application: Web, api: Ace A2A, plan: Bank users, pending: true, apiKey: k}\n"})
-        with self.assertRaisesRegex(common.SeedError, "^Subscription Web → Ace A2A \\(Bank users\\): a subscription that stays pending takes no apiKey"):
+        with self.assertRaisesRegex(common.SeedError, "^seed/apim/subscriptions: Web → Ace A2A stays pending, so it takes no apiKey$"):
             self.run_seed()
-        self.assertEqual(self.apim.subscriptions, {})
+        self.assertEqual(self.platform.calls, [])
 
     def test_a_subscription_to_an_api_the_seed_did_not_make_stops_the_seed(self):
         self.apim.apis["user-api"] = {"id": "user-api", "name": "Other API", "type": "PROXY", "state": "STARTED", "lifecycleState": "PUBLISHED",
@@ -1875,6 +1875,20 @@ class RequiredEnvironments(Estates):
                                                 "the token of A → B is read as bool, not as text"),
             "a callback with no entrypoint": ("environments/newt/subscriptions/newt.yaml",
                                               "subscriptions:\n  - {application: A, api: B, plan: C, consumerConfiguration: {channel: x}}\n", "needs an entrypointId"),
+            "an application with no name": ("environments/newt/applications/nameless.yaml", "description: No name\n",
+                                            "newt/applications: an application needs a name"),
+            "two APIs of a name in seed/apim": ("apim/apis/again.json", definition("PROXY", "again-id", "Open API", "/again/"),
+                                                "^seed/apim/apis: two APIs are named Open API$"),
+            "two applications of a name in seed/apim": ("apim/applications/again.yaml", "name: Web\n",
+                                                        "^seed/apim/applications: two applications are named Web$"),
+            "an application with no name in seed/apim": ("apim/applications/nameless.yaml", "description: No name\n",
+                                                         "^seed/apim/applications: an application needs a name$"),
+            "a subscription with no plan in seed/apim": ("apim/subscriptions/web.yaml", "subscriptions:\n  - {application: Web, api: Open API}\n",
+                                                         "^seed/apim/subscriptions: a subscription needs an application, an api and a plan$"),
+            "a key YAML reads as a number in seed/apim": ("apim/subscriptions/web.yaml",
+                                                          "subscriptions:\n  - {application: Web, api: Open API, plan: Open, apiKey: 0123}\n",
+                                                          "^seed/apim/subscriptions: the apiKey of Web → Open API is read as int"),
+            "a variable not set in seed/apim's settings": ("apim/settings.yaml", "portal: {url: '${NOT_SET_ANYWHERE}'}\n", "NOT_SET_ANYWHERE"),
         }
         for what, (name, text, why) in cases.items():
             with self.subTest(what):
