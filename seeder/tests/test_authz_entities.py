@@ -797,6 +797,7 @@ class Policies(Case):
                                   "(HTTP 400): line 1:20 missing ')' at the end the statement is not complete")
         self.assertNotIn("\n", message)
         self.assertEqual(self.world.policies, {})
+        self.assertEqual(common.notes("authz", "policy"), [], "a 4xx takes the note back: nothing was made")
 
     def test_the_same_when_an_edited_file_is_put_over_a_policy_that_was_good(self):
         self.seed_files({"authz/policies/01-reads.yaml": POLICY})
@@ -821,6 +822,8 @@ class Policies(Case):
         self.seed_files({"authz/policies/01-reads.yaml": POLICY})
         with self.assertRaisesRegex(common.SeedError, r"\(HTTP 503\)"):
             authz.seed()
+        self.assertEqual([x["name"] for x in common.notes("authz", "policy")], ["Support reads customers of their own region"],
+                         "the platform may have made it: the note stays")
 
     def test_the_text_of_the_policies_is_not_changed_but_by_its_placeholders(self):
         self.seed_files({"authz/policies/01-reads.yaml": POLICY})

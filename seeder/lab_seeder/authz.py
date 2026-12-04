@@ -650,15 +650,13 @@ def policy(api, spec, slug, policies, groups=None):
         current = None
     # The platform reads a policy when it is saved: one it cannot read comes back with the line and the reason
     if not current:
-        with making(SECTION, "policy", "access rules", name, missing=True):
-            try:
+        try:
+            with making(SECTION, "policy", "access rules", name, missing=True):
                 current = api.post("/policies", json={"name": name, "kind": kind, "policyType": policy_type,
                                                       "policyText": text, "targets": []}).json()
-            except HttpError as e:
-                if e.status < 500:
-                    unmade(SECTION, "policy", name)
-                raise explain(f"Policy '{name}'", e) from e
-            record(SECTION, "policy", "access rules", name, current["id"])
+                record(SECTION, "policy", "access rules", name, current["id"])
+        except HttpError as e:
+            raise explain(f"Policy '{name}'", e) from e
         log(SECTION, f"✓ Policy '{name}' created")
     elif current["name"] != name or current["policyText"].strip() != text.strip():
         try:
