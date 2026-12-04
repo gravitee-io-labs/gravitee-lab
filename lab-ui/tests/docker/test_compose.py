@@ -1012,7 +1012,6 @@ class Environment(Case):
             process = compose.spawn(by_name)
             self.assertEqual(process.stdout.read(), "|false")
             process.wait(10)
-            process.stdout.close()
             compose.release(process)
         self.assertEqual(found, ["", "docker-compose.yml:.lab/on.yml", "a.yml", ""])
 
@@ -1162,7 +1161,7 @@ class Spawn(Commands):
     def spawned(self, script):
         process = compose.spawn(["sh", "-c", script])
         self.addCleanup(lambda: (process.poll() is None and os.killpg(process.pid, signal.SIGKILL), process.wait(),
-                                 process.stdout.close(), compose.release(process)))
+                                 compose.release(process)))
         return process
 
     def test_it_leads_a_session_of_its_own_and_is_known_until_released(self):
@@ -1174,6 +1173,7 @@ class Spawn(Commands):
         process.wait(10)
         compose.release(process)
         self.assertNotIn(process, compose._running)
+        self.assertTrue(process.stdout.closed, "nothing more is read from it")
 
     def test_asked_to_end_it_ends_with_what_it_started(self):
         process = self.spawned(f"sleep {FOREVER} & echo $! > {shlex.quote(str(self.pidfile))}; wait")
@@ -1441,7 +1441,6 @@ class ByName(ProjectFolder):
         process = compose.spawn([*compose.COMPOSE, "-p", "lab", "down", "-v"])
         said = process.stdout.read()
         process.wait(60)
-        process.stdout.close()
         compose.release(process)
         self.assertNotIn("COMPOSE_FILE", said)
         self.assertTrue(compose.unreachable(said), said)

@@ -432,8 +432,9 @@ def spawn(cmd, env=None):
 
 
 def release(process):
-    """A command that spawn() started has ended: the Lab UI has nothing more to end of it."""
+    """A command that spawn() started has ended: the Lab UI has nothing more to end of it, nor to read from it."""
     _running.discard(process)
+    process.stdout.close()
 
 
 def end(process):
