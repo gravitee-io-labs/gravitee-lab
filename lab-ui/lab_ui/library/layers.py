@@ -91,8 +91,8 @@ def _unset(project):
 
 def _effective(project, playground, explicit):
     """Every add-on that is on: the explicit ones, what the playground includes, and what those need."""
-    brought = project["playgrounds"][playground]["addons"] if playground else []
-    return closure(project, [*explicit, *brought])
+    included = project["playgrounds"][playground]["addons"] if playground else []
+    return closure(project, [*explicit, *included])
 
 
 def is_on(kind, uid, playground, effective):

@@ -1424,12 +1424,12 @@ def asks(playground, project, raw, seed, uses=None):
     asked = [product for product in asked if product not in LOCAL_PRODUCTS]
     wanted = [[product, version] for product, version in wanted if product not in LOCAL_PRODUCTS]
     rank = list(dict.fromkeys(SEEDED.values()))
-    brought = list(apart(playground["addons"], project))
+    bringing = list(apart(playground["addons"], project))
     return {"deploys": bool(playground["seed"] and seed), "products": sorted(set(asked), key=rank.index),
             "versions": wanted, "fills": sorted({SEEDED[name] for name in seed if name in SEEDED}, key=rank.index),
             "plugins": any((playground["requires"].get("plugins") or {}).values()),
-            "changes": bool(set(playground["restarts"]) & _control_plane(project) or any(changes for _, changes, _ in brought)),
-            "uses": any(waits for _, _, waits in brought) or _uses_the_core(playground, project, raw),
+            "changes": bool(set(playground["restarts"]) & _control_plane(project) or any(changes for _, changes, _ in bringing)),
+            "uses": any(waits for _, _, waits in bringing) or _uses_the_core(playground, project, raw),
             "more": any(name not in (DEPLOYED, *SEEDED_HERE, *APIM_HERE) for name in seed),
             "people": any(name in APIM_HERE for name in seed),
             "features": _apim_features(playground["requires"]),
@@ -1769,7 +1769,7 @@ def _twins(units, tiers, own_of, names, order, catalogs, owned):
             there["twin"] = there["twin"] or {"id": units[key]["id"], "name": "Personal", **copy}
 
 
-def _apart(problems, given):
+def _split_problems(problems, given):
     """The problems of the files of a catalog's units, which are the catalog's and not the banner's: ([the banner's],
     {namespace: [the catalog's]}). A problem found while reading (`given`) is kept as it is."""
     banner, catalog = [], {ns: list(found) for ns, found in (given or {}).items()}
@@ -1951,7 +1951,7 @@ def build(inputs):
     groups = _groups(names, core, services, products, core_variables)
     _gateway_groups(addons, services, groups)
     catalogs = inputs.get("catalogs") or {}
-    banner, apart = _apart(problems, inputs.get("catalog_problems"))
+    banner, by_catalog = _split_problems(problems, inputs.get("catalog_problems"))
     units = {(unit["kind"], unit["id"]): unit for group in (addons, setups, playgrounds) for unit in group.values()}
     return {"name": meta.get("name") or core.get("name") or "", "categories": meta.get("categories") or [],
             # Compose reads every other file on top of the core's: without it, nothing starts or stops
@@ -1964,8 +1964,8 @@ def build(inputs):
             "core_variables": core_variables, "problems": banner,
             # What the catalogs add: what the units found out about each catalog, the problems of their files, which
             # are not the banner's, and the add-on that runs the gateway of each kind of platform
-            "catalogs": _summaries(units, verdicts, catalogs, apart),
-            "catalog_problems": apart, "platform": {"gateways": _gateways(addons, default, catalogs)}}
+            "catalogs": _summaries(units, verdicts, catalogs, by_catalog),
+            "catalog_problems": by_catalog, "platform": {"gateways": _gateways(addons, default, catalogs)}}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -2218,10 +2218,10 @@ def exclusive():
 
 def _on_stamp():
     try:
-        stat = (ROOT / paths.ON_FILE).stat()
+        info = (ROOT / paths.ON_FILE).stat()
     except FileNotFoundError:   # nothing is on
         return "none"
-    return f"{stat.st_mtime_ns}-{stat.st_size}"
+    return f"{info.st_mtime_ns}-{info.st_size}"
 
 
 def config_key():
