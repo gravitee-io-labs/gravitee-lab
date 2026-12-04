@@ -171,9 +171,9 @@ input:is([type="checkbox"], [type="radio"]):disabled { cursor: default; }
   background: var(--pill-bg); color: var(--pill-fg); box-shadow: inset 0 0 0 1px var(--pill-line);
 }
 :is(.pill, .state) svg { width: 14px; height: 14px; }
-.pill.ok { --pill-bg: var(--ok-soft); --pill-fg: var(--ok); --pill-line: var(--ok-line); }
-.pill.warn { --pill-bg: var(--warn-soft); --pill-fg: var(--warn); --pill-line: var(--warn-line); }
-.pill.err { --pill-bg: var(--err-soft); --pill-fg: var(--err); --pill-line: var(--err-line); }
+:is(.pill, .state).ok { --pill-bg: var(--ok-soft); --pill-fg: var(--ok); --pill-line: var(--ok-line); }
+:is(.pill, .state).warn { --pill-bg: var(--warn-soft); --pill-fg: var(--warn); --pill-line: var(--warn-line); }
+:is(.pill, .state).err { --pill-bg: var(--err-soft); --pill-fg: var(--err); --pill-line: var(--err-line); }
 /* A trailing mark nearer its edge, so that the pill keeps its optical balance */
 .pill > svg:last-child:not(:first-child) { margin-right: -3px; opacity: .85; }
 /* A pill that opens an explanation is its button: a hover a shade deeper, the focus ring of every control */
@@ -191,9 +191,6 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 
 /* STATE: what something is doing, in the head of a page (the platform's chip): a pill with a dot */
 .state::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }
-.state.ok { --pill-bg: var(--ok-soft); --pill-fg: var(--ok); --pill-line: var(--ok-line); }
-.state.warn { --pill-bg: var(--warn-soft); --pill-fg: var(--warn); --pill-line: var(--warn-line); }
-.state.err { --pill-bg: var(--err-soft); --pill-fg: var(--err); --pill-line: var(--err-line); }
 .state.busy::before { animation: pulse 1.2s infinite; }   /* on its way, not merely a warning */
 .state > svg:last-child { margin-right: -3px; opacity: .85; }
 /* The tags of a playground: pills on a line that wraps */
@@ -272,9 +269,9 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 .pop-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: var(--sp-5); row-gap: var(--sp-2); align-items: start; padding-top: var(--sp-2); border-top: 1px solid var(--border); }
 .pop-title:empty + .pop-rows { padding-top: 0; border-top: 0; }
 .pop-row, .pop-line { display: contents; }
-.pop-row + .pop-row::before { content: ""; grid-column: 1 / -1; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
-/* Between two causes of one row: a hairline, so that each list of components stands with the reason that goes with it */
-.pop-line + .pop-line::before { content: ""; grid-column: 1 / -1; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
+/* A hairline between two rows, and between two causes of one row, so that each list of components stands with the reason that goes
+   with it */
+.pop-row + .pop-row::before, .pop-line + .pop-line::before { content: ""; grid-column: 1 / -1; border-top: 1px solid var(--border); margin: var(--sp-1) 0; }
 .pop-head { grid-column: 1 / -1; }
 .pop-subject { color: var(--text); font-weight: var(--fw-2); line-height: 20px; overflow-wrap: anywhere; }
 .pop-who { display: flex; flex-direction: column; gap: var(--sp-1); max-width: 200px; color: var(--text); line-height: 20px; overflow-wrap: anywhere; }
@@ -307,7 +304,6 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
    stopped, amber or red while it warns or fails; it is cut with an ellipsis, and a word that opens a tooltip is underlined while it
    is hovered or focused, with no mark of its own. A bar under it fills while it is on its way. */
 .status { position: relative; display: inline-flex; align-items: center; gap: var(--sp-2); min-width: 0; white-space: nowrap; }
-.status.muted { color: var(--muted); }
 .status.warn { color: var(--warn); }
 .status.err { color: var(--err); }
 .status-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
