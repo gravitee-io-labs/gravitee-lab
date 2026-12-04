@@ -379,9 +379,11 @@ class Build(AsOwn):
             {"key": "KAZOO_DESK_THEME", "default": None, "required": True, "comment": "Light or dark",
              "secret": False}])
         self.assertEqual(self.project["addons"]["kazoo"]["settings"], [])   # KAZOO_VERSION belongs to Images
-        # A personal access token is a secret, a name with PAT inside a word is not
+        # A personal access token is a secret, a name with PAT inside a word is not; and so is every name the catalog check
+        # takes for a secret
         given, secret = inputs(), {"AZURE_ARTIFACTS_PAT": True, "GITHUB_PAT_READ": True, "GH_PAT": True, "PAT": True, "KAZOO_PATH": False,
-                                   "ID_PATTERN": False, "NGROK_AM_PATHS": False, "X_PATCH": False, "COMPAT_MODE": False}
+                                   "ID_PATTERN": False, "NGROK_AM_PATHS": False, "X_PATCH": False, "COMPAT_MODE": False,
+                                   "ACME_DB_PASSWD": True, "VAULT_PASSPHRASE": True, "OPENAI_APIKEY": True}
         given["variables"][CONSOLE] = [variable(name, "") for name in secret]
         settings = project.build(given)["addons"]["kazoo-desk"]["settings"]
         self.assertEqual({setting["key"]: setting["secret"] for setting in settings}, secret)
@@ -2311,6 +2313,18 @@ class Allowed(Case):
                      more=mine)[1]
         self.assertTrue(built["addons"]["gateway"]["blocked"])
         self.assertEqual(built["platform"]["gateways"], {"cloud": "local/mygate"})
+
+    def test_where_a_unit_can_go_is_judged_on_the_gateway_of_the_first_catalog_in_precedence(self):
+        # The partner's gateway, allowed, mounts the plugins of API Management and comes first by id; the default
+        # catalog's mounts none, and shop's API needs a plugin
+        mounted = self.GATEWAY.replace("FIXTURE_GATEWAY", "PARTNER_GATEWAY").replace(
+            "    networks:", "    volumes: [../../../../../plugins/apim:/opt/graviteeio-gateway/plugins-ext:ro]\n    networks:")
+        built = read(self, catalogs={"partner": {"files": {"addons/gateway/compose.yml": mounted}, "host": True}})[1]
+        self.assertEqual(built["addons"]["@partner/gateway"]["gateway"]["service"], "partner-gateway")
+        self.assertIsNone(built["addons"]["@partner/gateway"]["blocked"])
+        self.assertEqual(built["platform"]["gateways"], {"cloud": "gateway"})
+        shop = built["playgrounds"]["shop"]
+        self.assertEqual((shop["deploys_to"], shop["cannot"]), ([], {"cloud": PLUGINS}))
 
 
 @unittest.skipUnless(fixtures.have_compose(), "the Docker CLI with Compose 5 or later is not installed")

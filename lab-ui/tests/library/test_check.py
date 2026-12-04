@@ -475,6 +475,11 @@ class Items(Machine):
         self.assertEqual(list(check._guide(self.folder(files={"guide.md": good}))), [])
         self.assertEqual(list(check._guide(self.folder(files={"guide.md": "## 1. One\n## 3. Three\n"}))),
                          ["guide.md: number its steps 1, 2, 3 in order, not 1, 3"])
+        # As the page reads them: a heading in a fenced block is code, and one with more spaces is a step too
+        fenced = "## 1. One\n\n```markdown\n## 1. Example\n```\n\n~~~\n## 5. Example\n~~~\n\n##  2. Two\n"
+        self.assertEqual(list(check._guide(self.folder(files={"guide.md": fenced}))), [])
+        self.assertEqual(list(check._guide(self.folder(files={"guide.md": fenced + "##  4. Four\n"}))),
+                         ["guide.md: number its steps 1, 2, 3 in order, not 1, 2, 4"])
 
 
 PORTAL_COMMAND = ["/bin/sh", "-c", "sed -i -e '/X-Frame-Options/d' -e \"s|self|& {pages}|\" x; sh /run.sh"]
