@@ -284,30 +284,41 @@ def _fetch(address, source, store, stall, cap, progress):
         init(store)
     else:
         clean(store)
+    try:
+        fetch_refs(address, store, [f"+{source}:refs/lab/tip", f"+refs/tags/v*:{RELEASES}v*"], stall, cap, progress, prune=True)
+        tip = resolve(store, "refs/lab/tip")
+        if tip is None:
+            raise fail("git_failed", address)
+    except BaseException:
+        if fresh:
+            shutil.rmtree(store, ignore_errors=True)
+        raise
+    return tip
+
+
+def fetch_refs(address: gitx.Address, store, refspecs: List[str], stall: float = 30, cap: float = 600,
+               progress: Optional[Callable[[float], None]] = None, prune: bool = False) -> None:
+    """Fetches `refspecs` of `address` into the bare `store`, the one way the Lab fetches a repository it does not trust: every
+    object checked (fsck), no hook, no file system monitor, no tag and no submodule; `prune` removes the references the remote
+    no longer has. It fails with the classified error after `stall` seconds without a byte or `cap` seconds in all, and with
+    `too_large` as soon as the download or the store passes STORE_LIMIT; the store is then removed. `progress(fraction)` is
+    given the fraction of the download, growing, and 1.0 at the end."""
     download = _Download(progress)
     args = ["--git-dir", str(store), "-c", "transfer.fsckObjects=true", "-c", "fetch.fsckObjects=true",
             "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-            "fetch", "--progress", "--no-tags", "--prune", "--no-recurse-submodules", "--",
-            address.url, f"+{source}:refs/lab/tip", f"+refs/tags/v*:{RELEASES}v*"]
+            "fetch", "--progress", "--no-tags", *(["--prune"] if prune else []), "--no-recurse-submodules", "--",
+            address.url, *refspecs]
     try:
         result = gitx.stream(args, env=gitx.address_env(address), stall=stall, cap=cap, on_stderr=download.feed)
         if result.code != 0:
             raise gitx.classify(result.err, address)
-        tip = resolve(store, "refs/lab/tip")
-        if tip is None:
-            raise fail("git_failed", address)
         if size(store) > STORE_LIMIT:
             raise _TooBig()
     except _TooBig:
         shutil.rmtree(store, ignore_errors=True)
         raise fail("too_large", address) from None
-    except BaseException:
-        if fresh:
-            shutil.rmtree(store, ignore_errors=True)
-        raise
     if progress and download.fraction < 1.0:
         progress(1.0)
-    return tip
 
 
 def resolve(store, name: str) -> Optional[str]:

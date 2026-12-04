@@ -709,21 +709,13 @@ def _pull(spec, target, stack, notes):
     store = holder / "store.git"
     bare.init(store)
     try:
-        fetched = gitx.stream(["--git-dir", str(store), "-c", "transfer.fsckObjects=true", "-c", "fetch.fsckObjects=true",
-                               "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "fetch", "--progress", "--no-tags",
-                               "--no-recurse-submodules", "--", address.url, f"+refs/pull/{number}/head:refs/lab/pr",
-                               "+refs/heads/main:refs/lab/base"], env=gitx.address_env(address), on_stderr=bare._Download(None).feed)
-    except bare._TooBig:
-        raise gitx.fail("too_large", address) from None
-    if fetched.code != 0:
-        problem = gitx.classify(fetched.err, address)
-        if problem.code == "branch_missing":
-            if f"refs/pull/{number}/head" in ((problem.detail or {}).get("output") or ""):
-                raise Usage(f"pull request {number} was not found in {address.display}")
-            raise Usage(f"{address.display} has no branch main to compare pull request {number} with")
-        raise problem
-    if bare.size(store) > bare.STORE_LIMIT:
-        raise gitx.fail("too_large", address)
+        bare.fetch_refs(address, store, [f"+refs/pull/{number}/head:refs/lab/pr", "+refs/heads/main:refs/lab/base"])
+    except CatalogError as problem:
+        if problem.code != "branch_missing":
+            raise
+        if f"refs/pull/{number}/head" in ((problem.detail or {}).get("output") or ""):
+            raise Usage(f"pull request {number} was not found in {address.display}") from None
+        raise Usage(f"{address.display} has no branch main to compare pull request {number} with") from None
     head, main = bare.resolve(store, "refs/lab/pr"), bare.resolve(store, "refs/lab/base")
     if head is None or main is None:
         raise gitx.fail("git_failed", address)

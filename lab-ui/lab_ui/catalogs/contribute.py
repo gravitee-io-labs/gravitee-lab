@@ -836,7 +836,7 @@ def _push(address, store, commit, branch, name):
     if done.code == 0:
         return
     error = gitx.classify(done.err, address)
-    if error.code in ("no_access", "ssh_denied", "not_found"):
+    if error.code in gitx.REFUSED:
         raise _refusal("no_write_access", name=name)
     if error.code == "git_failed":
         raise _refusal("push_rejected", detail=error.detail, host=address.host or address.display)
