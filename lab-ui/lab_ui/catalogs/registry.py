@@ -371,6 +371,22 @@ def _entry(raw, listed):
     return entry, None, cleaned
 
 
+def _schema_problem(value):
+    """Why this Lab cannot read a document of its own for its `schema`, else None (no `schema` reads as the current one)."""
+    schema = value.get("schema", SCHEMA)
+    if type(schema) is not int or schema < 1:
+        return "it does not say which format it is"
+    if schema > SCHEMA:
+        return "its format is newer than this Lab reads"
+    return None
+
+
+def _header(value, catalogs):
+    """A document of the Lab with the current schema, the other keys of `value` kept, and `catalogs`."""
+    return {"schema": SCHEMA, **{key: item for key, item in value.items() if key not in ("schema", "catalogs")},
+            "catalogs": catalogs}
+
+
 def _load_config():
     """(config, problems): the parsed catalogs.json and what could not be read of it, each problem as (the line of the
     Catalogs page, what is wrong in words that follow the file's name). The config is None for a file that does not
@@ -384,17 +400,12 @@ def _load_config():
     if why is None and not isinstance(value, dict):
         why = "it is not a JSON object"
     if why is None:
-        schema = value.get("schema", SCHEMA)
-        if type(schema) is not int or schema < 1:
-            why = "it does not say which format it is"
-        elif schema > SCHEMA:
-            why = "its format is newer than this Lab reads"
-        elif not isinstance(value.get("catalogs"), list):
-            why = "it has no list of catalogs"
+        why = _schema_problem(value)
+    if why is None and not isinstance(value.get("catalogs"), list):
+        why = "it has no list of catalogs"
     if why is not None:
         return blank, [(LISTING_PROBLEM.format(why=why), f"could not be read ({why})")]
-    config = {"schema": SCHEMA, **{key: item for key, item in value.items() if key not in ("schema", "catalogs")},
-              "catalogs": []}
+    config = _header(value, [])
     listed = _tracked()[1]
     seen, dropped = set(), []
     for number, raw in enumerate(value["catalogs"]):
@@ -431,12 +442,11 @@ def _load_lock():
         value, why = _json(data)
     if why is None and not (isinstance(value, dict) and isinstance(value.get("catalogs", {}), dict)):
         why = "it is not a record of catalogs"
-    if why is None and type(value.get("schema", SCHEMA)) is int and value.get("schema", SCHEMA) > SCHEMA:
-        why = "its format is newer than this Lab reads"
+    if why is None:
+        why = _schema_problem(value)
     if why is not None:
         return blank, [(RECORD_PROBLEM.format(why=why), f"could not be read ({why})")]
-    lock = {"schema": SCHEMA, **{key: item for key, item in value.items() if key not in ("schema", "catalogs")},
-            "catalogs": {}}
+    lock = _header(value, {})
     dropped = []
     for ns, raw in list(value.get("catalogs", {}).items())[:ENTRIES_LIMIT]:
         if _namespace(ns) and isinstance(raw, dict):
@@ -512,8 +522,7 @@ def _checked_config(config):
     if len(config["catalogs"]) > ENTRIES_LIMIT:
         raise ValueError(f"at most {ENTRIES_LIMIT} catalogs")
     listed = _tracked()[1]
-    document = {"schema": SCHEMA, **{key: item for key, item in config.items() if key not in ("schema", "catalogs")},
-                "catalogs": []}
+    document = _header(config, [])
     for raw in config["catalogs"]:
         entry, why, cleaned = _entry(raw, listed)
         if entry is None:
@@ -654,8 +663,7 @@ def read_lock() -> dict:
 def _checked_lock(lock):
     if not isinstance(lock, dict) or not isinstance(lock.get("catalogs"), dict):
         raise ValueError('a lock is {"schema": 1, "catalogs": {namespace: entry}}')
-    document = {"schema": SCHEMA, **{key: item for key, item in lock.items() if key not in ("schema", "catalogs")},
-                "catalogs": {}}
+    document = _header(lock, {})
     for ns, raw in lock["catalogs"].items():
         if not _namespace(ns) or not isinstance(raw, dict):
             raise ValueError(f"not a namespace with a record: {ns!r}")

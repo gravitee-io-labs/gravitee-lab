@@ -417,7 +417,9 @@ class LockRead(Disk):
 
     def test_a_lock_that_cannot_be_read_is_empty_and_the_problem_says_why(self):
         cases = {"empty": b"", "not json": b"{", "a list": b"[]", "newer": b'{"schema": 3, "catalogs": {}}',
-                 "catalogs a list": b'{"schema": 1, "catalogs": []}', "not text": b"\xff\xfe"}
+                 "catalogs a list": b'{"schema": 1, "catalogs": []}', "not text": b"\xff\xfe",
+                 "schema text": b'{"schema": "1", "catalogs": {}}', "schema zero": b'{"schema": 0, "catalogs": {}}',
+                 "schema true": b'{"schema": true, "catalogs": {}}'}
         for label, data in cases.items():
             with self.subTest(label):
                 self.raw(".lab/catalogs.lock", data)
