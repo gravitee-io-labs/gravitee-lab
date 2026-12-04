@@ -255,7 +255,8 @@ jobs:
       - name: Link the catalog into the engine
         run: python3 -I lab/lab-ui/catalog.py link catalog
       # Not `make e2e`: make answers 2 for any recipe that fails, and 2 here is "not tried" (a setting only a person can give), which is a
-      # warning, where 1 is a failure
+      # warning, where 1 is a failure. Python also answers 2 to a command line argparse refuses and to a script it cannot open, so 2 is
+      # "not tried" only with the run's own warning. -u keeps the log live through tee (-I ignores PYTHONUNBUFFERED)
       - name: Try it
         working-directory: lab
         env:
@@ -263,9 +264,10 @@ jobs:
           TESTED: ${{ matrix.tested }}
         run: |
           set +e
-          python3 -I lab-ui/server.py --e2e "$ITEM" ${TESTED:+--tested "$TESTED"}
-          code=$?
-          [ "$code" -eq 2 ] && exit 0
+          said=$(mktemp)
+          python3 -I -u lab-ui/server.py --e2e "$ITEM" ${TESTED:+--tested "$TESTED"} 2>&1 | tee "$said"
+          code=${PIPESTATUS[0]}
+          [ "$code" -eq 2 ] && grep -q '^::warning title=.* not tried::' "$said" && exit 0
           exit "$code"
 
   # The check to read. It passes when every job ended well and when there was no catalog to try. A fork's pull request has none, as it has

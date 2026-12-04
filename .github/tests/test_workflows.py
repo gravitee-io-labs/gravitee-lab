@@ -169,9 +169,10 @@ class ShellTest(unittest.TestCase):
         self.output.write_text("", encoding="utf-8")
         self.bin = self.folder / "bin"
         self.bin.mkdir()
-        # python3 is a program that says how it was called, and ends as it is told to
+        # python3 is a program that says how it was called, prints STUB_SAY, and ends as it is told to
         stub = self.bin / "python3"
-        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$STUB_LOG"\nexit "${STUB_EXIT:-0}"\n', encoding="utf-8")
+        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$STUB_LOG"\n[ -z "$STUB_SAY" ] || printf "%s\\n" "$STUB_SAY"\n'
+                        'exit "${STUB_EXIT:-0}"\n', encoding="utf-8")
         stub.chmod(0o755)
         self.log = self.folder / "called"
 
@@ -272,14 +273,18 @@ class StepsShellTest(ShellTest):
 
     def test_not_tried_is_a_warning_and_a_failure_is_one(self):
         text = self.step("e2e", "Try it")
-        for code, wanted in ((0, 0), (1, 1), (2, 0), (3, 3), (130, 130)):
-            with self.subTest(code=code):
-                done = self.execute(text, {"ITEM": "playground:x", "TESTED": ""}, stub_exit=code)
+        warned = "::warning title=playground:x not tried::It needs a license"
+        # 2 with no warning is argparse refusing the command line, or a script Python cannot open
+        for code, said, wanted in ((0, "", 0), (1, "", 1), (2, warned, 0), (2, "", 2), (2, f"a log line {warned}", 2), (3, "", 3),
+                                   (130, "", 130)):
+            with self.subTest(code=code, said=said):
+                done = self.execute(text, {"ITEM": "playground:x", "TESTED": "", "STUB_SAY": said}, stub_exit=code)
                 self.assertEqual(done.returncode, wanted)
+                self.assertIn(said, done.stdout)
         self.execute(text, {"ITEM": "playground:@hub/x", "TESTED": "1"})
-        self.assertEqual(self.called(), ["-I", "lab-ui/server.py", "--e2e", "playground:@hub/x", "--tested", "1"])
+        self.assertEqual(self.called(), ["-I", "-u", "lab-ui/server.py", "--e2e", "playground:@hub/x", "--tested", "1"])
         self.execute(text, {"ITEM": "playground:x", "TESTED": ""})
-        self.assertEqual(self.called(), ["-I", "lab-ui/server.py", "--e2e", "playground:x"], "no set: the defaults of the core")
+        self.assertEqual(self.called(), ["-I", "-u", "lab-ui/server.py", "--e2e", "playground:x"], "no set: the defaults of the core")
 
     def test_the_commit_that_was_read_is_the_one_that_is_tried(self):
         if not shutil.which("git"):
