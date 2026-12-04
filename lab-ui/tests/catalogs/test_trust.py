@@ -1333,7 +1333,7 @@ class Overlays(Golden):
 
     def test_t22_a_port_must_be_loopback(self):
         for port, state in (({"host_ip": "127.0.0.1", "target": 1, "published": "2"}, "ok"), ({"target": 1, "published": "2"}, "blocked"),
-                            ({"host_ip": "0.0.0.0", "target": 1}, "blocked"), ("127.0.0.1:2:1", "ok"), ("2:1", "blocked")):
+                            ({"host_ip": "0.0.0.0", "target": 1}, "blocked"), ("127.0.0.1:2:1", "ok"), ("[::1]:2:1", "ok"), ("2:1", "blocked")):
             def edit(arguments, port=port):
                 arguments["overlaid"] = {"apim-gateway": {"ports": [port]}}
             with self.subTest(port=port):

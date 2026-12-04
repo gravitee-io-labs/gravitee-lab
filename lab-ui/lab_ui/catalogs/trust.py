@@ -204,6 +204,13 @@ def _list(value):
     return value if isinstance(value, list) else []
 
 
+def _loopback(port):
+    """Whether a published port binds the loopback only (T17, T22): `127.0.0.1:` or `[::1]:` in text, a loopback `host_ip` in
+    a mapping."""
+    return isinstance(port, str) and port.startswith(("127.0.0.1:", "[::1]:")) \
+        or isinstance(port, dict) and port.get("host_ip") in LOOPBACK
+
+
 def _true(value):
     """A flag as Compose reads it: true, or a text that says so."""
     return value is True or isinstance(value, str) and value.strip().lower() in ("true", "1", "yes", "on")
@@ -1280,14 +1287,8 @@ class _Run:
 
     def ports(self, service):
         """T17 on the ports a service publishes: loopback only. A port with no address is published to every interface."""
-        for port in _list(service.get("ports")):
-            if isinstance(port, str):
-                host = "127.0.0.1" if port.startswith("127.0.0.1:") else ("::1" if port.startswith("[::1]:") else None)
-            else:
-                host = _dict(port).get("host_ip")
-            if host not in LOOPBACK:
-                self.say("T17")
-                return
+        if not all(_loopback(port) for port in _list(service.get("ports"))):
+            self.say("T17")
 
     def build(self, service):
         """T18 on how a service is built: where from (the unit's folder, the Lab's seeder, or a git repository at a commit),
@@ -1370,8 +1371,7 @@ class _Run:
                     or volume.get("type") == "bind" and _true(volume.get("read_only"))
                     and any(_inside(self.resolve(volume.get("source")), folder) for folder in folders)):
                 return True
-        return any(not (isinstance(port, str) and port.startswith(("127.0.0.1:", "[::1]:"))
-                        or isinstance(port, dict) and port.get("host_ip") in LOOPBACK) for port in _list(added.get("ports")))
+        return not all(_loopback(port) for port in _list(added.get("ports")))
 
     def label(self, name):
         """What a person calls a service: its io.gravitee.name label, else its group, else its name."""
