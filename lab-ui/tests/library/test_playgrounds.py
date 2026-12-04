@@ -734,6 +734,23 @@ class Playgrounds(Case):
             playgrounds.start(self.project, "welcome", ["version:KIOSK"])
         self.assertEqual({path: (self.root / path).read_text(encoding="utf-8") for path in before}, before)
 
+    def test_a_save_of_versions_that_fails_half_way_puts_back_the_envs_it_wrote(self):
+        # The first .env is written, the second cannot be (a full disk): both are what they were, and no job starts
+        before = self.kiosk_switch()
+        write, written = envfiles.write, []
+
+        def fails_second(path, change):
+            written.append(path)
+            if len(written) > 1:
+                raise OSError("No space left on device")
+            write(path, change)
+        self.patch(envfiles, "write", fails_second)
+        with self.assertRaisesRegex(OSError, "^No space left on device$"):
+            playgrounds.start(self.project, "welcome", ["version:KIOSK"])
+        self.assertEqual(len(written), 2)
+        self.assertEqual({path: (self.root / path).read_text(encoding="utf-8") for path in before}, before)
+        self.jobs.start.assert_not_called()
+
     def kiosk_switch(self):
         """The welcome's app and the add-on Kiosk run the same image, on one version variable, which its start switches:
         saved to both units' .env. Answers the two files, as they are before the start."""

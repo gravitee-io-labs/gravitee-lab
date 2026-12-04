@@ -691,7 +691,6 @@ def _saved(project, values):
     each unit's whose services share a version (images.as_saved)."""
     files = {ENV_FILE, *images.as_saved(project, values)[1]}
     before = {path: (ROOT / path).read_text(encoding="utf-8") if (ROOT / path).is_file() else None for path in files}
-    images.save(project, values)
 
     def undo():
         for path, text in before.items():
@@ -700,6 +699,11 @@ def _saved(project, values):
                 file.unlink()
             elif text is not None and (not file.is_file() or file.read_text(encoding="utf-8") != text):
                 paths.write_atomic(file, text, mode=0o600)   # it holds secrets
+    try:   # a save that fails half way leaves no .env on the new versions
+        images.save(project, values)
+    except BaseException:
+        undo()
+        raise
     return undo
 
 
