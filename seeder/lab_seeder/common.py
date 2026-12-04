@@ -202,11 +202,16 @@ def is_json_text(value):
 def render_json(text, path, provided=None):
     """A JSON file read as a document, with the variables replaced in each of its strings. A string that is itself JSON text
     gets the values escaped for that text, so that a password with a quote or a backslash arrives as it was set. A file that
-    is no document until its variables are replaced (a bare ${PORT}) is replaced as text."""
+    is no document until its variables are replaced (a bare ${PORT}) is replaced as text, and a file that is no JSON says at
+    which line, never what it holds."""
     try:
         document = json.loads(text)
     except ValueError:
-        return json.loads(render(text, path, json_escape=True, provided=provided))
+        try:
+            return json.loads(render(text, path, json_escape=True, provided=provided))
+        except ValueError as e:   # never its text: what the parser quotes of a file is where a password would be
+            line = getattr(e, "lineno", None)
+            raise SeedError(f"{path}: it is not valid JSON once its variables are replaced" + (f" (line {line})" if line else "")) from e
     missing = set()
 
     def walk(node):

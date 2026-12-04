@@ -374,8 +374,9 @@ def _flat(error):
 
 def _line_of(error):
     """The line of a parse error, when it says one, or the error of the parser behind it says one."""
-    mark = getattr(error, "problem_mark", None) or getattr(error.__cause__, "problem_mark", None)
-    return mark.line + 1 if mark is not None else int(getattr(error, "lineno", 0) or 0)
+    cause = error.__cause__
+    mark = getattr(error, "problem_mark", None) or getattr(cause, "problem_mark", None)
+    return mark.line + 1 if mark is not None else int(getattr(error, "lineno", 0) or getattr(cause, "lineno", 0) or 0)
 
 
 def _present(path):

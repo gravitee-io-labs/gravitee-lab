@@ -296,6 +296,13 @@ class JsonInJson(Seed):
         self.env(PORT="8080", NAME='a"b')
         self.assertEqual(common.render_json('{"port": ${PORT}, "name": "${NAME}"}', "f.json"), {"port": 8080, "name": 'a"b'})
 
+    def test_a_file_that_is_not_json_says_its_line_and_never_what_it_holds(self):
+        self.env(PW="S3cr3t-Pw")
+        with self.assertRaises(common.SeedError) as raised:
+            common.render_json('{\n"password": "${PW}",\n}', "a.json")
+        self.assertRegex(str(raised.exception), r"^a\.json: it is not valid JSON once its variables are replaced \(line 3\)$")
+        self.assertNotIn("S3cr3t", str(raised.exception))
+
 
 def outcome(load, text):
     """What a loader gives for a text: ("loaded", the document), or ("refused", the class of the error and what it says)."""
