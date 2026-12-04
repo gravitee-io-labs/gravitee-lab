@@ -1,6 +1,7 @@
 """The MCP studio of the new shape (`access` in its file), against a platform that keeps what it is given and does what
 the real one was seen to do: the studio is made with its registration plan, the plan of the agents is published, the
-registration plan closed, the switches write their flows, an update of an API without its visibility makes it private.
+registration plan closed, the switches write their flows (any flow with an authz-pep step is the authorization check's),
+an update of an API without its visibility makes it private.
 The requests are those of the scripts that were run against the live platform."""
 
 import copy
@@ -80,6 +81,26 @@ def ids(call):
     return tuple(re.findall(r"/(?:apis|plans|mcp-proxies|mcp-studios)/([^/]+)", call.path))
 
 
+def checks(flow):
+    """Whether Agent Management takes a flow for the studio's authorization check: any flow whose request has an authz-pep
+    step, whatever its name (McpFgaFlows.isFga and McpProxyAdapter.detectFgaEnabled, AIM 5.2.1 and 6.0.1)."""
+    return any(step.get("policy") == "authz-pep" for step in flow.get("request") or [])
+
+
+def switch_check(api, enabled, **keys):
+    """PUT /mcp-studios/{id}/fga as Agent Management does it (ApimMcpStudioWriter.setFgaEnabled): every flow it takes for the
+    check goes, a custom one too, then its own is added when the check is on. That flow's check reads the user and the tool,
+    and nothing of the call. `keys`: what the API of a fake adds to a flow it writes (its id)."""
+    api["flows"] = [flow for flow in api.get("flows") or [] if not checks(flow)]
+    if enabled:
+        api["flows"].append({**keys, "name": "FGA Authorization", "enabled": True, "selectors": [{"type": "MCP", "methods": ["tools/call"]}],
+                             "request": [{"name": "Fine-Grained Authorization", "enabled": True, "policy": "authz-pep", "configuration": {
+                                 "subjectExpr": "{#context.attributes['user']}", "subjectType": "User", "resourceType": "MCPTool",
+                                 "actionExpr": "{#context.attributes['mcp_tool_name']}",
+                                 "resourceExpr": "{#context.attributes['mcp_tool_name']}", "denyStatus": 403}}], "response": []})
+    api["deploymentState"] = "NEED_REDEPLOY"
+
+
 class World:
     """The catalog and API Management as far as a studio reaches them."""
 
@@ -150,8 +171,8 @@ class World:
         studio = self.studios[ids(call)[0]]
         groups = [{"name": "tools", "type": "tools-http", "endpoints": [{"name": "tools", "configuration": {
             "groupName": "Orchid", "specification": {"tools": copy.deepcopy(studio.get("tools", []))}}}]}]
-        switches = {"fgaEnabled": studio["fga"]} if self.platform_flow else \
-            {"fgaEnabled": studio["fga"], "humanApprovalEnabled": studio["approval"]}
+        fga = any(checks(flow) for flow in self.apis[ids(call)[0]]["flows"])
+        switches = {"fgaEnabled": fga} if self.platform_flow else {"fgaEnabled": fga, "humanApprovalEnabled": studio["approval"]}
         return 200, {"id": ids(call)[0], **switches, "mode": "STUDIO", "endpointGroups": groups}
 
     def served(self, specification):
@@ -167,7 +188,7 @@ class World:
         studio_id = ids(call)[0]
         self.studios[studio_id]["tools"] = self.served(call.json["specification"])
         self.studios[studio_id]["upstreamAuth"] = call.json.get("upstreamAuth")
-        if self.studios[studio_id]["fga"]:
+        if any(checks(flow) for flow in self.apis[studio_id]["flows"]):
             self.set_fga(SimpleNamespace(path=call.path.replace("/specification", "/fga"), json={"enabled": True}))
         self.apis[studio_id]["deploymentState"] = "NEED_REDEPLOY"
         return 200, {"id": studio_id}
@@ -206,7 +227,7 @@ class World:
     def create(self, call):
         studio_id = f"studio-{next(self.studio_ids)}"
         body = call.json
-        self.studios[studio_id] = {"request": body, "name": body["name"], "contextPath": body["contextPath"], "fga": False, "approval": False,
+        self.studios[studio_id] = {"request": body, "name": body["name"], "contextPath": body["contextPath"], "approval": False,
                                    "tools": self.served(body["specification"])}
         self.apis[studio_id] = {"id": studio_id, "name": body["name"], "visibility": "PUBLIC", "lifecycleState": "STARTED",
                                 "deploymentState": "DEPLOYED", "definitionVersion": "V4", "type": "MCP_PROXY", "flows": [],
@@ -222,17 +243,7 @@ class World:
                 "createdAt": "2026-10-13T08:00:00Z", "updatedAt": "2026-10-13T08:00:00Z", "order": 1, "flows": [], "security": security}
 
     def set_fga(self, call):
-        studio_id = ids(call)[0]
-        self.studios[studio_id]["fga"] = call.json["enabled"]
-        api = self.apis[studio_id]
-        api["flows"] = [f for f in api["flows"] if f["name"] != "FGA Authorization"]
-        if call.json["enabled"]:   # the flow the platform writes: its check reads the user and the tool, and nothing of the call
-            api["flows"].append({"name": "FGA Authorization", "enabled": True, "selectors": [{"type": "MCP", "methods": ["tools/call"]}],
-                                 "request": [{"name": "Fine-Grained Authorization", "enabled": True, "policy": "authz-pep", "configuration": {
-                                     "subjectExpr": "{#context.attributes['user']}", "subjectType": "User", "resourceType": "MCPTool",
-                                     "actionExpr": "{#context.attributes['mcp_tool_name']}",
-                                     "resourceExpr": "{#context.attributes['mcp_tool_name']}", "denyStatus": 403}}], "response": []})
-        api["deploymentState"] = "NEED_REDEPLOY"
+        switch_check(self.apis[ids(call)[0]], call.json["enabled"])
         return 200, {}
 
     def set_approval(self, call):
