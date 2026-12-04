@@ -175,6 +175,11 @@ pull requests:
 | `nightly.yml` | Every night, on `main` | The Lab's `main`, ahead of its next release, still reads the catalog (an early warning), the standard files are the newest Lab's, the links of the guides answer, the rules of `main` are still the standard's, and the published images have no fixable critical flaw. A run that fails opens an issue, or adds to the one that is open |
 | `publish.yml` | A push to `main` and a release tag | Builds and publishes the images that changed, and a GitHub release on a tag. It exists only once `catalog.yml` sets `images`: until then nothing is published |
 
+`publish.yml` signs in to the registry with the job's own token, which any workflow of the repository can be given. The hardened
+option leaves the package to the environment `publish` alone: in the settings of the package, *Manage Actions access*, remove the
+repository, then store a token that writes the package as `REGISTRY_TOKEN`, a secret of the environment `publish` only, never of the
+repository. `make settings` lists the first step (`packages.actions_access`).
+
 ### The scan of the images
 
 The scanner the Lab pins (Trivy, by digest, in `lab-ui/lab_ui/catalogs/ci/tools/Dockerfile` of the Lab) reads every image twice. A pull

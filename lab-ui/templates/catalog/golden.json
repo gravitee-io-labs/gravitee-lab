@@ -13,7 +13,7 @@
     ".github/workflows/ci.yml": "776becb653a665ea22642fdc544ee1b705a55cc65e27d12e70127271f5e6be6d",
     ".github/workflows/e2e.yml": "7c780c98aa590c92dce2ac9a493a6042892ebd16df458d4d00ed158cf621440d",
     ".github/workflows/nightly.yml": "773211a6d6a582c68cd0b8cadb417857df1b26b19da1c32694706ff79a3e2196",
-    ".github/workflows/publish.yml": "09426539a1225d093046e1571294550f0198874842dd37e5ff2ed7e64636775f",
+    ".github/workflows/publish.yml": "7fd852d7641232404d654bab14e5d08c8e84102925180535bac4295d4341c589",
     ".github/workflows/versions.yml": "20b2b0d42e3a13fc77275df00482126a998280ecd535a6a5fd58943e834f2706"
   }
 }
