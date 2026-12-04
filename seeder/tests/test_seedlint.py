@@ -149,6 +149,13 @@ class Problems(Made):
     def test_a_file_whose_variable_is_unset_is_not_also_said_not_to_parse(self):
         self.assertEqual(self.found(self.playground({"seed/a.yaml": "a: ${NOBODY}\n"})), [("variable", "seed/a.yaml", 1)])
 
+    def test_a_variable_in_a_comment_needs_a_value_only_where_the_seed_reads_the_file_as_text(self):
+        comment = "a: 1   # set ${NOBODY} to change it\nb: |\n  x\n  ${NOR}\n"
+        files = {"seed/apim/a.yaml": comment, "seed/apim/portal/api-docs/feed.yaml": comment}
+        self.assertEqual(self.found(self.playground(files)), [("variable", "seed/apim/a.yaml", 2),
+                                                              ("variable", "seed/apim/portal/api-docs/feed.yaml", 1),
+                                                              ("variable", "seed/apim/portal/api-docs/feed.yaml", 4)])
+
     def test_a_text_that_is_not_yaml_is_not_parsed(self):
         self.assertEqual(seedlint.problems(self.playground({"seed/aim/page.md": "# a: [1, 2\n", "seed/x.txt": "{"})), [])
 
@@ -812,7 +819,7 @@ def probe():
 
     for name, text in SHAPES.items():
         as_json = json.dumps({"k": text})
-        rules[name] = {"_first_uses": seconds(lambda: seedlint._first_uses(seedlint._variables(text), {"KEY": "k"})),
+        rules[name] = {"_first_uses": seconds(lambda: seedlint._first_uses(seedlint._uses(Path("a.yaml"), text), {"KEY": "k"})),
                        "compose_value": seconds(lambda: seedlint.compose_value(text)),
                        "_slow": seconds(lambda: seedlint._slow("a.yaml", text)),
                        "_slow of JSON": seconds(lambda: seedlint._slow("a.json", as_json))}
@@ -948,7 +955,7 @@ class Patterns(unittest.TestCase):
 
         for text in self.texts(5_000):
             for environment in ({}, {"A": "x", "x": ""}):
-                self.assertEqual({name for name, _ in seedlint._first_uses(seedlint._variables(text), environment, ("ENV_ID",))},
+                self.assertEqual({name for name, _ in seedlint._first_uses(seedlint._uses(Path("a.md"), text), environment, ("ENV_ID",))},
                                  before(text, environment, ("ENV_ID",)), repr(text))
 
     def test_a_value_is_what_compose_gives_it(self):

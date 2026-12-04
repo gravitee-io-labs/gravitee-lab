@@ -45,6 +45,8 @@ import sys
 from collections import namedtuple
 from pathlib import Path
 
+import yaml
+
 try:
     from . import aim_agents, aim_proxies, apim, common
 except ImportError as e:
@@ -66,6 +68,8 @@ SHOWN = 500                # the problems the command prints, the others are cou
 MESSAGE = 400              # the characters of a message that are kept: a message may quote a stranger's file
 UNCLOSED = ("opens defaults, ${NAME:- , that nothing closes: the seed would read on to the end of the file for each. "
             "Fix: close each with }")
+# The folders of a portal whose files apim_portal reads as text (common.text): a comment there is rendered too
+TEXTS = ("api-docs", "content")
 # The front matter of a SKILL.md, as the seeder of the skills (aim_catalog.skill_files) reads it
 FRONT_MATTER = re.compile(r"---\n(.*?)\n---", re.S)
 # What a program that prints a line takes for a command of the runner: GitHub's workflow commands, the new and the old one
@@ -235,17 +239,33 @@ def _slow(path, text):
     return cost if cost > SLOW else 0
 
 
-def _first_uses(matches, environment, provided=()):
-    """[(name, offset)] of the variables of a text that nothing sets, at their first use without a default, in the order
+def _uses(path, text):
+    """[(match, offset)] of the variables the seeder replaces in a file: in each string of a YAML document it loads, keys
+    included, at the offset where the string starts (common._filler), so that a comment needs no value; in the whole text of
+    any other file (JSON, a page, the api-docs/ and content/ of a portal, YAML that is none until its variables are replaced)."""
+    if path.suffix in (".yaml", ".yml") and not any(a == "portal" and b in TEXTS for a, b in zip(path.parts, path.parts[1:])):
+        try:
+            root = yaml.compose(text, Loader=yaml.SafeLoader)
+        except Exception:  # noqa: BLE001 - a text that does not compose is replaced as text by the seeder
+            pass
+        else:
+            found = [(m, node.start_mark.index) for node in common.scalars(root) if "$" in node.value
+                     for m in _variables(node.value)]
+            return sorted(found, key=lambda use: use[1])
+    return [(m, m.start()) for m in _variables(text)]
+
+
+def _first_uses(uses, environment, provided=()):
+    """[(name, offset)] of the variables (`_uses`) that nothing sets, at their first use without a default, in the order
     they appear."""
     seen, found = set(), []
-    for m in matches:
+    for m, offset in uses:
         name = m.group(2)
         if m.group(1) or m.group(3) is not None or name in seen:
             continue
         seen.add(name)
         if name not in provided and not environment.get(name):
-            found.append((name, m.start()))
+            found.append((name, offset))
     return found
 
 
@@ -716,7 +736,7 @@ def _lint(folder):
             out.append(Problem("read", str(path), 0, UNCLOSED))
             blocked = True
         else:
-            unset = _first_uses(matches, environment, provided)
+            unset = _first_uses(_uses(path, text), environment, provided)
             for name, offset in unset[:MANY]:
                 out.append(Problem("variable", str(path), text.count("\n", 0, offset) + 1,
                                    f"{name} has no value: the seed service sets none. Fix: set it, with a value, in the seed "

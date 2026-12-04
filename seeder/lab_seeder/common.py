@@ -330,24 +330,32 @@ def parse_yaml(text, path="the text", fill=None):
 STR = "tag:yaml.org,2002:str"
 
 
+def scalars(root):
+    """The scalar nodes of a composed YAML document (`root`, a node or None), keys included, once each however many aliases
+    name them."""
+    seen, pending = set(), [root]
+    while pending:
+        node = pending.pop()
+        if node is None or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                pending.extend((key, value))
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
+        else:
+            yield node
+
+
 def _filler(missing, provided):
-    """What replaces the variables in each string of a composed YAML document, its keys too, once each however many aliases
-    name it. A string that is itself JSON text gets the values escaped for that text, as in a JSON file. A plain scalar (no
-    quotes, no tag) is then read as YAML reads its text, so that `port: ${PORT}` is the number it is in a file written out, and
-    `!!str ${PORT}` the string; its value never becomes a mapping, a list or a merge key, whatever it holds."""
+    """What replaces the variables in each string of a composed YAML document, its keys too (`scalars`). A string that is
+    itself JSON text gets the values escaped for that text, as in a JSON file. A plain scalar (no quotes, no tag) is then read
+    as YAML reads its text, so that `port: ${PORT}` is the number it is in a file written out, and `!!str ${PORT}` the
+    string; its value never becomes a mapping, a list or a merge key, whatever it holds."""
     def fill(root, loader):
-        seen, pending = set(), [root]
-        while pending:
-            node = pending.pop()
-            if node is None or id(node) in seen:
-                continue
-            seen.add(id(node))
-            if isinstance(node, yaml.MappingNode):
-                for key, value in node.value:
-                    pending.extend((key, value))
-            elif isinstance(node, yaml.SequenceNode):
-                pending.extend(node.value)
-            elif "$" in node.value:
+        for node in scalars(root):
+            if "$" in node.value:
                 value = replace_variables(node.value, missing, is_json_text(node.value), provided)
                 if node.style is None and node.implicit and node.tag == STR and value != node.value:
                     tag = loader.resolve(yaml.ScalarNode, value, (True, False))
