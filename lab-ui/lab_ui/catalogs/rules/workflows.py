@@ -33,7 +33,8 @@ import re
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from ..report import ERROR, Problem
-from . import say, table
+from ..tree import REGULAR
+from . import TEXT_LIMIT, say, table
 from .secrets import flow_items
 
 MAX_LINES = 20000       # a workflow longer than this is not read: WF21
@@ -43,7 +44,6 @@ MAX_KEY = 512           # characters of a key
 MAX_PER_RULE = 50       # findings of one rule in one file
 MAX_PIPES = 1000        # pipes in one pipeline that starts with a download
 MAX_FILES = 100         # workflows and actions that `check` reads in one tree; the others are WF21
-FILE_LIMIT = 1024 * 1024
 
 EVENTS = ("pull_request", "push", "schedule", "workflow_dispatch", "workflow_call")
 # The keys whose value must be written in block style: a rule reads them by indentation (WF21)
@@ -111,7 +111,6 @@ GENERIC = frozenset(RULES)
 # content. A local action may be at any depth below `.github/actions/`.
 _WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.(?i:yml|yaml)\Z")
 _ACTION_FILE = re.compile(r"\.github/actions/(?:[^/]+/)+action\.(?i:yml|yaml)\Z")
-_REGULAR = ("100644", "100755")
 
 
 # ---------------------------------------------------------------- scans that only move forward
@@ -1121,7 +1120,7 @@ def check(tree, ctx=None) -> List[Problem]:
         text = None
         count += 1
         size = entry.size if isinstance(entry.size, int) else 0
-        if entry.mode in _REGULAR and size <= FILE_LIMIT and count <= MAX_FILES:
+        if entry.mode in REGULAR and size <= TEXT_LIMIT and count <= MAX_FILES:
             data = tree.read(path)
             if data is not None:
                 try:

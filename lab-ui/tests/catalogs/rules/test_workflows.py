@@ -858,7 +858,7 @@ class Trees(unittest.TestCase):
 
     def test_a_link_a_submodule_and_a_file_too_big_are_not_read(self):
         tree = Tree({**files_of(), ".github/workflows/link.yml": b"../../elsewhere.yml", ".github/workflows/sub.yml": b"",
-                     ".github/workflows/big.yml": b"x" * (wf.FILE_LIMIT + 1)},
+                     ".github/workflows/big.yml": b"x" * (wf.TEXT_LIMIT + 1)},
                     modes={".github/workflows/link.yml": "120000", ".github/workflows/sub.yml": "160000"})
         found = wf.check(tree)
         self.assertEqual(sorted((each.path, each.code, each.line) for each in found),
