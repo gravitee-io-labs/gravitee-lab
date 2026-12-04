@@ -132,8 +132,8 @@ export function actOn(x, action = x.action) {
 // --- Detail: what an item is, what it runs or brings, what uses it ------------------
 
 // The add-ons that come with an item: those an add-on needs, the members of a setup, the add-ons a playground
-// includes itself (those of its setups are under each setup). A playground's includes name an add-on of a catalog that is
-// not added too, which the state does not list: its note says what is missing.
+// includes itself (those of its setups are under each setup). A playground's includes can name an add-on of a catalog that is
+// not added, which the state does not list: its note says what is missing.
 const brought = (x) => (x.kind === "playground" ? x.includes : (x.needs || x.members).map(({ id }) => id))
   .map((id) => store.item("addon", id)).filter(Boolean);
 
