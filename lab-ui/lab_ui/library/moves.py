@@ -19,6 +19,7 @@ import re
 import shutil
 import stat
 import struct
+import threading
 import unicodedata
 
 from .. import paths
@@ -31,6 +32,8 @@ MIGRATION = f"{paths.LAB_DIR}/migration"   # what was kept aside
 STARRED = f"{paths.LAB_DIR}/starred.json"
 TESTED = f"{paths.LAB_DIR}/tested.json"
 TESTED_KEPT = 20   # per playground: the latest sets
+# The writes of the two files above, one at a time: each reads its file and writes it again, and none loses what another set
+RECORDS = threading.Lock()
 # What a whole entry is at the top of a folder that is merged: a folder of seed records or of credential files moves in one
 # piece and is never merged into another, since records are not meant to be mixed. Any other folder is a container.
 WHOLE = (".state", "secrets")
@@ -529,8 +532,9 @@ def rekey(mapping: dict) -> None:
     file is replaced whole, and only when it changes; a file that does not read is not touched; an id nothing refers
     to is not an error. Repeating it changes nothing."""
     pairs = _pairs(mapping)
-    _stars(pairs)
-    _tested(pairs)
+    with RECORDS:
+        _stars(pairs)
+        _tested(pairs)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

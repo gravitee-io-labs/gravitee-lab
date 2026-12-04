@@ -40,12 +40,12 @@ def _versions(saved, running):
     return (one, other) if system == then and one != other else (saved, running)
 
 
-def _subject(names, labels, sole):
-    """Who a clause is about, "" for a service whose row says which it is, and for the one clause of an owner whose every
+def _services(names, labels, sole):
+    """Who a clause is about: none for a service whose row says which it is, and for the one clause of an owner whose every
     service is behind (`sole`: it speaks of the owner). Else the services by label while they are few, then how many."""
     if labels is None or sole:
-        return ""
-    return spelled(labels[name] for name in names) if len(names) <= SHOWN else f"{len(names)} services"
+        return []
+    return [labels[name] for name in names] if len(names) <= SHOWN else [f"{len(names)} services"]
 
 
 def _clauses(whys):
@@ -98,7 +98,7 @@ def line(whys, labels=None, owner="", whole=False):
     sole = whole and len(clauses) == 1
     said = []
     for names, text, plural, _ in clauses:
-        subject = _subject(names, labels, sole)
+        subject = ", ".join(_services(names, labels, sole))
         wording = plural if plural and len(names) > 1 and not (sole and owner) else text
         if owner:
             said.append(f"{subject} ({wording})" if subject else wording)
@@ -114,5 +114,4 @@ def causes(whys, labels=None, whole=False):
     value: tags and the names of settings only."""
     found = _clauses(whys)
     sole = whole and len(found) == 1
-    return [dict(cause, services=[] if labels is None or sole else [labels[name] for name in names] if len(names) <= SHOWN
-                 else [f"{len(names)} services"]) for names, _, _, cause in found]
+    return [dict(cause, services=_services(names, labels, sole)) for names, _, _, cause in found]

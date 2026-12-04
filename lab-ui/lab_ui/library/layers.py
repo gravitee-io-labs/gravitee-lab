@@ -504,12 +504,12 @@ def _recorded(project, kept, images, image_id):
     return any(saved_setting(project, variable) for variable in kept)
 
 
-CONFORM = re.compile(r"\d+\.\d+\.\d+")   # major.minor.patch: a release, the only version taken as it is
+CONFORM = re.compile(r"v?\d+\.\d+\.\d+")   # major.minor.patch: a release, the only version taken as it is
 
 
 def conform(tag):
-    """Whether an image tag is a release (4.13.7, 4.13.7-debian). Anything else is not safe to assume of: a pre-release
-    (4.14.0-alpha.5), a demo build (amp-demo-latest), a moving tag (latest, 4.13), whatever its numbers say."""
+    """Whether an image tag is a release (4.13.7, 4.13.7-debian, v1.22.0). Anything else is not safe to assume of: a
+    pre-release (4.14.0-alpha.5), a demo build (amp-demo-latest), a moving tag (latest, 4.13), whatever its numbers say."""
     return bool(CONFORM.fullmatch(versions.bare(tag)[0]))
 
 

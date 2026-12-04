@@ -110,8 +110,8 @@ class Kept(Case):
         self.assertEqual([p.name for p in self.file.parent.iterdir()], ["tested.json"], "no copy is left beside it")
 
 
-class Moved(Case):
-    """What started well follows a playground that becomes a catalog's, and goes with one that is deleted."""
+class Deleted(Case):
+    """What started well goes with a playground that is deleted (a move is moves.rekey's)."""
 
     SETS = [{"versions": {"APIM_VERSION": "4.13.0"}, "images": {"APIM_VERSION": "sha256:one"}, "at": "2026-10-01T10:00:00Z"}]
 
@@ -123,21 +123,21 @@ class Moved(Case):
         return json.loads((self.root / tested.FILE).read_text())
 
     def test_only_a_playground_has_tested_sets(self):
-        tested.moved("addon", "local/bank")
+        tested.deleted("addon", "local/bank")
         self.assertEqual(self.saved(), {"local/bank": self.SETS, "other": self.SETS})
 
     def test_deleted_it_loses_them_and_the_others_stay(self):
-        tested.moved("playground", "local/bank")
+        tested.deleted("playground", "local/bank")
         self.assertEqual(self.saved(), {"other": self.SETS})
-        tested.moved("playground", "local/bank")   # again: nothing to lose
+        tested.deleted("playground", "local/bank")   # again: nothing to lose
         self.assertEqual(self.saved(), {"other": self.SETS})
 
     def test_a_file_that_is_not_there_or_does_not_read_is_not_written(self):
         (self.root / tested.FILE).unlink()
-        tested.moved("playground", "local/bank")
+        tested.deleted("playground", "local/bank")
         self.assertFalse((self.root / tested.FILE).exists())
         self.write(tested.FILE, "not json")
-        tested.moved("playground", "local/bank")
+        tested.deleted("playground", "local/bank")
         # What it held is kept aside, as it was (paths.read_record), and nothing is written in its place
         self.assertFalse((self.root / tested.FILE).exists())
         self.assertEqual([one.read_text() for one in (self.root / tested.FILE).parent.glob("tested.json.bad-*")], ["not json"])

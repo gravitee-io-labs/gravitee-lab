@@ -75,10 +75,11 @@ def record(project, pid):
             versions[variable] = found[0]
             if not variable.endswith("_REGISTRY"):
                 images[variable] = image_id(layers.service_of(project, variable)[1])
-    held = read()
-    others = [one for one in sets(pid) if (one["versions"], one.get("images")) != (versions, images)]
-    held[pid] = (others + [{"versions": versions, "images": images, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}])[-KEPT:]
-    _write(held)
+    with moves.RECORDS:
+        held = read()
+        others = [one for one in sets(pid) if (one["versions"], one.get("images")) != (versions, images)]
+        held[pid] = (others + [{"versions": versions, "images": images, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}])[-KEPT:]
+        _write(held)
 
 
 def _write(held):
@@ -88,11 +89,12 @@ def _write(held):
     paths.write_atomic(target, json.dumps(held, indent=2, sort_keys=True), mode=0o600)
 
 
-def moved(kind, old):
+def deleted(kind, uid):
     """A playground deleted loses its sets. Only a playground has tested sets: any other kind is no business of this file."""
     if kind != "playground":
         return
-    held = read()
-    if old in held:
-        del held[old]
-        _write(held)
+    with moves.RECORDS:
+        held = read()
+        if uid in held:
+            del held[uid]
+            _write(held)

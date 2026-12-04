@@ -126,14 +126,17 @@ class Machine(Case):
         self.assertEqual(docker["actions"], [{"id": "start-docker", "label": "Copy the command", "primary": True,
                                               "copy": "sudo systemctl start docker"}])
 
-    def in_wsl(self, status="running", linked=False):
+    def in_wsl(self, status="running", linked=None):
         """WSL with Docker Desktop for Windows in this state, and its command for Windows as the `docker` of the distribution
-        until its integration links the real one"""
+        until its integration links the real one: `linked` "served" (the link resolves) or "lost" (left without its target)"""
         self.patch(machine, "system", return_value="wsl")
         self.patch(machine, "docker_app", return_value=None)
         self.patch(machine, "desktop_cli", return_value=DESKTOP)
         self.patch(machine.shutil, "which", side_effect=lambda name: "/mnt/c/Program Files/Docker/Docker/resources/bin/docker")
-        self.patch(machine.os.path, "islink", side_effect=lambda path: linked and path == machine.DESKTOP_LINK)
+        self.patch(machine.os.path, "islink", side_effect=lambda path: bool(linked) and path == machine.DESKTOP_LINK)
+        exists = machine.os.path.exists
+        self.patch(machine.os.path, "exists",
+                   side_effect=lambda path: linked == "served" if path == machine.DESKTOP_LINK else exists(path))
         self.answers[(DESKTOP, "desktop")] = (0, f"Name                Value\nStatus              {status}\n", "")
         self.start(mock.patch.dict(machine.os.environ, {"WSL_DISTRO_NAME": "Ubuntu"}))
 
@@ -148,7 +151,7 @@ class Machine(Case):
         self.assertFalse(machine.report(fresh=True)["ready"], "the platform waits for Docker")
 
     def test_in_wsl_docker_desktop_that_lost_the_distribution_is_reconnected_by_a_restart(self):
-        self.in_wsl(linked=True)   # the link of its integration is left: it served Ubuntu, and Ubuntu restarted since
+        self.in_wsl(linked="lost")   # the link of its integration is left: it served Ubuntu, and Ubuntu restarted since
         docker = self.check("docker")
         self.assertEqual((docker["state"], docker["detail"], docker["actions"][0]["label"]),
                          ("error", "Docker Desktop lost Ubuntu", "Reconnect"))
@@ -156,8 +159,15 @@ class Machine(Case):
         self.assertIn([DESKTOP, "desktop", "restart", "--detach"], self.ran)
         self.assertEqual(self.check("docker")["detail"], "Docker Desktop is connecting to Ubuntu")
 
+    def test_in_wsl_a_link_that_serves_the_distribution_waits_for_its_daemon_and_restarts_nothing(self):
+        self.in_wsl(linked="served")
+        self.patch(machine.shutil, "which", side_effect=lambda name: f"/usr/bin/{name}")
+        self.answers[("docker", "info")] = (124, "", "")   # its daemon has not answered yet
+        docker = self.check("docker")
+        self.assertEqual((docker["state"], docker["detail"], docker["actions"]), ("working", "Docker Desktop is connecting to Ubuntu", []))
+
     def test_in_wsl_a_reconnect_that_stops_containers_says_so_first(self):
-        self.in_wsl(linked=True)
+        self.in_wsl(linked="lost")
         self.answers[(DESKTOP, "ps")] = (0, "4f2a9c\n81be07\n", "")   # another project's containers run in Docker Desktop
         self.assertEqual(self.check("docker")["detail"],
                          "Docker Desktop lost Ubuntu: Reconnect restarts it, which stops the 2 containers that run")
@@ -214,6 +224,8 @@ class Machine(Case):
                     "wsl.exe -d Ubuntu --cd /home/me/gravitee-lab -- followed by the command."})
         machine.agent()
         self.assertEqual(sum(1 for cmd in self.ran if cmd[0] == "wslpath"), 1, "asked once while the Lab UI runs")
+        self.patch(machine.paths, "ROOT", Path("/home/me/my lab"))
+        self.assertIn('wsl.exe -d Ubuntu --cd "/home/me/my lab" -- followed', machine.agent()["note"])
 
     def test_in_wsl_the_disk_is_the_one_of_windows_and_a_lab_on_it_is_a_warning(self):
         seen = []

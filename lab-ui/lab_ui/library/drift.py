@@ -38,13 +38,14 @@ def _running(container):
 
 
 def _named(raw, service, variable):
-    """What a person edits for this variable of a service: the setting its value refers to, when one file sets it and
+    """What a person edits for this variable of a service: the setting its value refers to, when the files that set it
+    (an add-on, and each file that includes it, since a file is read with what it includes) all write it alike and it
     refers to one; else the variable's own name."""
-    written = [found for config in raw.values()
-               for found in [((config.get("services") or {}).get(service) or {}).get("environment") or {}]
-               if variable in found]
-    refs = {key for text in written[:1] for key, _, _ in compose.references(str(text[variable]))}
-    return sorted(refs) if len(written) == 1 and refs else [variable]
+    texts = {str(found[variable]) for config in raw.values()
+             for found in [((config.get("services") or {}).get(service) or {}).get("environment") or {}]
+             if variable in found}
+    refs = {key for text in texts for key, _, _ in compose.references(text)}
+    return sorted(refs) if len(texts) == 1 and refs else [variable]
 
 
 def changes(raw, containers, causes, saved):

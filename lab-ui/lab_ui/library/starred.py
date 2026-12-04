@@ -35,9 +35,10 @@ def star(project, kind, uid, starred):
     """Stars an item, or takes its star away."""
     if uid not in project[kind + "s"]:
         raise paths.NotFound(f"No {paths.NOUNS[kind]} {uid}")
-    found = read()
-    (found[kind].add if starred else found[kind].discard)(uid)
-    _write(found)
+    with moves.RECORDS:
+        found = read()
+        (found[kind].add if starred else found[kind].discard)(uid)
+        _write(found)
     return {}
 
 
@@ -45,10 +46,10 @@ def moved(kind, uid, new=None):
     """An item that moved to the id `new` keeps its star there (`moves.rekey`: where `new` is starred already the two are one);
     without `new`, it was deleted and loses it."""
     if new:
-        moves.rekey({f"{kind}:{uid}": new})
+        moves.rekey({f"{kind}:{uid}": new})   # takes the lock itself
         return
-    found = read()
-    if uid not in found[kind]:
-        return
-    found[kind].discard(uid)
-    _write(found)
+    with moves.RECORDS:
+        found = read()
+        if uid in found[kind]:
+            found[kind].discard(uid)
+            _write(found)

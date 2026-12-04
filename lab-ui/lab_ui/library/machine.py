@@ -3,7 +3,7 @@ or later, the memory Docker has, the free disk where Docker keeps its images, th
 the catalogs. The page asks again every few seconds while it shows them, so that a line turns right by itself once it is
 fixed. A fix is a link to open, a command to copy, or, on a Mac and in WSL, Docker Desktop to start, which is run here.
 
-    report()        {checks: [{id, state, title, detail, actions}], ready, problems}
+    report()        {checks: [{id, state, title, detail, actions}], ready}
     act(id)         runs a fix that runs here; CatalogError `machine_action` (400) for any other
 
 A state is ok, warn (the lab starts, with a risk), error (it does not), working (a fix is on its way) or idle (known once
@@ -108,8 +108,9 @@ def docker_app():
     if system() != "mac":
         return None
     for name, said in (("Docker.app", "Docker Desktop"), ("OrbStack.app", "OrbStack")):
-        if bundle(name):
-            return bundle(name), said
+        found = bundle(name)
+        if found:
+            return found, said
     return None
 
 
@@ -133,7 +134,8 @@ def desktop_cli():
 
 def _desktop(title):
     """The Docker row in WSL when Docker does not answer in it: Docker Desktop for Windows not installed, not running,
-    starting, or running without this distribution, which it lost (a link of its own is left) or was never told to serve"""
+    starting, connecting (its link serves the distribution and its daemon has not answered yet), or running without this
+    distribution, which it lost (its link is left without its target) or was never told to serve"""
     cli = desktop_cli()
     if not cli:
         return _check("docker", "error", title, "Docker is not installed", _install_docker())
@@ -146,7 +148,7 @@ def _desktop(title):
             return _check("docker", "working", title, "Docker Desktop is starting")
         return _check("docker", "error", title, "Docker Desktop is not running",
                       [_action("start-desktop", "Start Docker Desktop", True)])
-    if _waiting("docker", 60):
+    if _waiting("docker", 60) or os.path.islink(DESKTOP_LINK) and os.path.exists(DESKTOP_LINK):
         return _check("docker", "working", title, f"Docker Desktop is connecting to {distro}")
     if os.path.islink(DESKTOP_LINK):   # a restart serves it again, and stops what runs: said first
         rc, out, _ = compose.run([cli, "ps", "-q"], timeout=15)
@@ -398,9 +400,9 @@ DESKTOP_APP = "Docker Desktop.exe"
 def act(action):
     """Runs a fix that runs on this machine: open the app that runs Docker, start or reconnect Docker Desktop from WSL, or
     Apple's installer of Git"""
-    cli = desktop_cli()
-    if action == "open-docker" and docker_app():
-        rc, _, err = compose.run(["open", docker_app()[0]], timeout=20)
+    cli, app = desktop_cli(), docker_app()
+    if action == "open-docker" and app:
+        rc, _, err = compose.run(["open", app[0]], timeout=20)
         if rc != 0:
             raise CatalogError("machine_action", err.strip() or "The app did not open", 400)
         _asked["docker"] = time.monotonic()
@@ -433,7 +435,8 @@ def agent():
     if root not in _agents:   # the state asks every few seconds, and the answer stays while the Lab UI runs
         rc, out, _ = compose.run(["wslpath", "-w", root], timeout=10)
         distro = os.environ.get("WSL_DISTRO_NAME") or "Ubuntu"
+        cd = f'"{root}"' if " " in root else root   # double quotes, which PowerShell, cmd and Git Bash all read as quotes
         _agents[root] = {"folder": out.strip() if rc == 0 and out.strip() else root,
                          "note": f"The lab runs in WSL: run its commands (make, git, python3) in {distro}, as "
-                                 f"wsl.exe -d {distro} --cd {root} -- followed by the command."}
+                                 f"wsl.exe -d {distro} --cd {cd} -- followed by the command."}
     return _agents[root]

@@ -134,7 +134,11 @@ class Versions(Case):
 
     def test_what_keeps_the_update_from_being_made_here_is_said(self):
         self.at("v1.0.0")
+        self.assertIsNone(updates.describe()["blocked"])
         (self.lab / "file.txt").write_text("mine\n", encoding="utf-8")
+        with self.assertRaises(CatalogError) as caught:   # the click reads the repository now, not the state it said a moment ago
+            updates.update("1.1.0")
+        self.assertEqual(caught.exception.message, "Files of the Lab were changed on this machine: file.txt. Undo or commit them to update")
         updates.forget()
         self.assertEqual(updates.describe()["blocked"], "Files of the Lab were changed on this machine: file.txt. Undo or commit them to update")
         git(self.lab, "checkout", "-q", "--", "file.txt")
