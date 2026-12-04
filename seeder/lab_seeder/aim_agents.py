@@ -208,11 +208,10 @@ class Identities:
         self.access.connect()
         found = self.access.find_domain(domain)
         self.domain = found.get("hrid") or found["name"]
-        self.access.domain_url = f"{self.access.env_url}/domains/{found['id']}"
 
     def find(self, client_id):
         """The id of the application with this client id, which is the identity the catalog attaches. None for none."""
-        found = self.access._find_application(client_id)
+        found = self.access.find_application(client_id)
         return found["id"] if found else None
 
 
