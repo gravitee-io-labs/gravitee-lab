@@ -100,7 +100,7 @@ test("the section of the gateway says whom it serves, the account and the enviro
   assert.equal((await sections())[0][1][2], "# Hybrid gateway");
   store.cloud.checks.delete("cloud-eu");
   // An account not checked yet: the picker opens at once and says it is loading, until the account answers
-  const asked = [];
+  const asked = [], fetched = globalThis.fetch;
   let answer;
   globalThis.fetch = (path) => { asked.push(path); return new Promise((resolve) => { answer = resolve; }); };
   section.querySelector("#log-services").click();
@@ -117,6 +117,7 @@ test("the section of the gateway says whom it serves, the account and the enviro
   store.state.platforms = [{ id: "cloud-eu", name: "Acme Cloud", kind: "cloud", url: "https://eu.cloud.gravitee.io" }];
   assert.deepEqual((await sections()).at(-1), ["Jade", ["jade"]]);
   assert.deepEqual(asked, ["/api/platforms/cloud-eu/check"], "nothing more was asked");
+  globalThis.fetch = fetched;
 });
 
 test("a gateway whose image no group runs keeps the add-on's own section", async () => {
