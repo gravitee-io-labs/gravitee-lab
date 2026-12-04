@@ -1201,6 +1201,9 @@ A running playground shows its page in a frame of the Lab UI, so what the app se
   page asks the Lab UI's server, which reads these two headers of each console, and shows a notice in place of a UI the
   browser would refuse. The platform's consoles do that at start: see `x-ui-frames` in `docker-compose.yml`, which `make
   check` reads. The headers of an app are its own and are not in a file: the look at its address says when one refuses.
+- **Serve it on localhost or 127.0.0.1.** The Lab UI's page frames only those two hosts. A console on `[::1]` or
+  `host.docker.internal`, which a catalog may declare, and one that redirects off this machine, show *Open in a new
+  tab* instead.
 - **The Lab UI has to be on port 9000.** That origin is what `x-ui-frames` and each app's `frame-ancestors` name, on
   purpose, so that no other page may frame them. With `UI_PORT=9001 make ui` every UI shows as refused.
 - **Only the address of a tab is looked at.** A UI that sends its frame to a page that refuses meets the browser's own

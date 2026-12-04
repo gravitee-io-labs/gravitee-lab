@@ -60,7 +60,7 @@ def can_frame(url, page, csp=(), options=()):
     if not framed or not ancestor:
         return False, "Not an address a frame can show"
     if framed[1] not in FRAMED:
-        return False, "The Lab UI frames only localhost and 127.0.0.1"
+        return False, f"The Lab UI frames only {' and '.join(FRAMED)}"
     policies = _policies(csp)
     for sources in policies:
         if not any(_matches(source, framed, ancestor) for source in sources):
