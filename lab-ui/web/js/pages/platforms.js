@@ -286,13 +286,13 @@ function draw() {
 // --- Reading --------------------------------------------------------------------------
 
 // Asks the platform what it holds for the account. `loud`: a person asked, so the card says it is checking; the reads the page makes by
-// itself change nothing until they find something.
-function check(id, loud = false) {
+// itself change nothing until they find something. `fresh`: after an action, a read that began before it does not answer (store.cloud).
+function check(id, loud = false, fresh = false) {
   if (loud) {
     asked.add(id);
     draw();
   }
-  return store.cloud.read(id).finally(() => {
+  return store.cloud.read(id, fresh).finally(() => {
     asked.delete(id);
     draw();
   });
@@ -388,7 +388,7 @@ async function removeGateway(p, id) {
     { label: "Turns off", items: gateway.here ? turnsOff(addonOf(p)) : [] }];
   if (!(await confirmRemove(`Remove gateway of ${byId(checks.get(p.id)?.environments || [], gateway.environmentId)?.name || gateway.name}`, rows))) return;
   await removed(() => dropGateway(p, id));
-  check(p.id);
+  check(p.id, false, true);
   store.refresh();
 }
 
@@ -400,7 +400,7 @@ async function removeToken(p, id) {
     { label: "Stays there", items: [`the token in ${kindOf(p).name}`], note: true }];
   if (!(await confirmRemove("Remove Cloud Token", rows))) return;
   await removed(() => dropToken(p, id));
-  check(p.id);
+  check(p.id, false, true);
   store.refresh();
 }
 
@@ -420,19 +420,19 @@ async function stopUsing(p, env) {
     if (token) await dropToken(p, env.id);
     for (const g of own) await dropGateway(p, g.id);
   });
-  check(p.id);
+  check(p.id, false, true);
   store.refresh();
 }
 
 // The forms and jobs of an environment's action (environment-actions.js)
-const perform = (p, env, what) => act(p, () => checks.get(p.id), env, what, () => check(p.id));
+const perform = (p, env, what) => act(p, () => checks.get(p.id), env, what, () => check(p.id, false, true));
 
 // What a gateway of the list does: its Start, which swaps the one that runs here, the add-on's Stop (perform's own, on the environment of
 // the gateway), or the gateway that replaces one Cloud deleted
 function gatewayDo(p, id, what) {
   const g = byId(gatewayList(p, checks.get(p.id)), id);
   if (!g) return;
-  if (what === "start") startGateway(p, byId(gatewaysOf(p.id), id), () => check(p.id));
+  if (what === "start") startGateway(p, byId(gatewaysOf(p.id), id), () => check(p.id, false, true));
   else if (what === "stop" && g.env) perform(p, g.env, "stop-gateway");
   else if (what === "replace" && g.env) perform(p, g.env, "create-gateway");
 }
@@ -485,7 +485,7 @@ connection.addEventListener("click", (e) => {
   else if (e.target.closest("[data-connection-replace]") && connected) {
     const p = connected;
     connection.close();
-    openReplaceToken({ platform: p, done: () => check(p.id) });
+    openReplaceToken({ platform: p, done: () => check(p.id, false, true) });
   }
 });
 
@@ -549,7 +549,7 @@ function init(el) {
     else if ("accountMore" in data) openMenu(button, accountMenu(p));
     else if ("connection" in data) openConnection(p);
     else if ("recheck" in data) check(p.id, true);
-    else if ("account" in data) openReplaceToken({ platform: p, done: () => check(p.id) });
+    else if ("account" in data) openReplaceToken({ platform: p, done: () => check(p.id, false, true) });
     else if ("show" in data) {
       if (!wide.delete(p.id)) wide.add(p.id);
       draw();

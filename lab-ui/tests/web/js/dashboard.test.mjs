@@ -40,7 +40,7 @@ const page = installDom({
     if (check) {
       const found = typeof server.checks[check[1]] === "function" ? server.checks[check[1]]() : server.checks[check[1]];
       if (found instanceof Error) throw found;
-      return reply(await found);
+      return found?.error ? reply(found, 500) : reply(await found);
     }
     return reply({});
   },
@@ -1010,6 +1010,27 @@ test("Connect account opens the wizard of the Gravitee Cloud page; the row shows
   step2.querySelector("[data-cancel]").click();
   assert.ok(!wizard.hasAttribute("open"), "Skip for now closes it, and the account stays");
   assert.equal(said(cloudRow()), "Gravitee Cloud No gateway");
+  // Once its environment is set up the account is read again as the page reads it: a platform that fails then is said not to answer
+  await open();
+  cloudRow().querySelector("[data-connect]").click();
+  page.doc.querySelector("#platform-token").value = "a-token";
+  page.doc.querySelector("#platform-account").value = PLATFORM.account.id;
+  form.dispatchEvent(new Ev("input"));
+  server.checks = { "cloud-eu": check([]) };
+  form.dispatchEvent(new Ev("submit"));
+  await flush();
+  mock.timers.tick(600);
+  await flush();
+  store.cloud.at.delete("cloud-eu");
+  server.checks = { "cloud-eu": { error: "Gravitee Cloud does not answer" } };
+  page.doc.querySelector("#use-token").value = "a-cloud-token";
+  step2.dispatchEvent(new Ev("submit"));
+  await flush();
+  mock.timers.tick(600);
+  await flush();
+  assert.ok(store.cloud.at.has("cloud-eu"), "the read is the one the pages share");
+  assert.deepEqual([store.cloud.checks.get("cloud-eu").state, store.cloud.checks.get("cloud-eu").message], ["unreachable", "Gravitee Cloud does not answer"]);
+  assert.equal(said(cloudRow()), "Gravitee Cloud Unreachable Check again");
   dashboardPage.hide();
 });
 

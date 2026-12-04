@@ -38,8 +38,9 @@ const page = installDom({
     server.calls.push({ method, path, body });
     if (path.endsWith("/check")) {
       server.checks += 1;
+      const check = server.check;   // what the platform holds when it is asked, however long the answer takes
       if (server.hold) await server.hold;
-      return reply(server.check);
+      return reply(check);
     }
     if (method === "POST" && server.refuse?.(path)) return reply({ error: server.refuse(path) }, 400);
     if (method === "POST" && server.refusal) return reply({ error: server.refusal }, 400);
@@ -963,6 +964,23 @@ test("Remove gateway says it removes it in Gravitee Cloud, and turns off the add
   assert.equal(posted("/delete").length, 1, "a canceled one removes nothing");
 });
 
+test("Remove gateway, while a read that began before it is on its way, reads the platform again once that read answered", async () => {
+  await open(ok([gateway({ id: "g2", name: "second", environmentId: "env-test" })], { Development: VALID, Test: VALID }));
+  let release;
+  server.hold = new Promise((resolve) => { release = resolve; });
+  accountMore().click();
+  await choose("Check again");   // asked while the gateway is there: it answers with it
+  server.hold = null;
+  menu(envMore("Test"));
+  await choose("Remove gateway");
+  server.check = ok([], { Development: VALID, Test: VALID });
+  await answer(true);
+  release();
+  await settle();
+  assert.deepEqual(posted("/delete").map((c) => c.path), ["/api/platforms/cloud-eu/gateways/g2/delete"]);
+  assert.deepEqual(store.cloud.checks.get("cloud-eu").gateways, [], "the page says the gateway is gone");
+});
+
 // --- Cloud Tokens ----------------------------------------------------------------------
 
 test("Remove Cloud Token says the Lab forgets it and the platform keeps it", async () => {
@@ -1388,6 +1406,32 @@ test("a gateway made from the page is started at once, through the plan and the 
   assert.deepEqual(toasts(), ["Created"]);
   assert.ok(server.calls.some((c) => c.path.endsWith("/check")), "the platform is read again");
   assert.ok(!server.calls.some((c) => c.path.endsWith("/plan")), "nothing is started once the person left");
+  store.state = state();
+  platformsPage.hide();
+});
+
+test("Create and start starts the gateway made even while a read that began before it is on its way", async () => {
+  await open(ok([], { Test: VALID }));
+  let release;
+  server.hold = new Promise((resolve) => { release = resolve; });
+  accountMore().click();
+  await choose("Check again");   // asked before the gateway exists: it answers without it
+  server.hold = null;
+  await click('[data-do="create-gateway"]');
+  const create = formOf("gateway-name");
+  field("gateway-environment").value = "env-test";
+  server.check = ok([gateway({ id: "g-made", name: "Gravitee Lab - Test", environmentId: "env-test", kept: true })], { Test: VALID });
+  store.state = state({ addons: [ADDON(STOPPED)] });
+  server.plan = { dialog: { restarts: [{ name: "Hybrid gateway", kind: "addon", id: "hyssop" }] } };
+  server.calls = [];
+  await submit(create);
+  release();
+  await settle();
+  assert.deepEqual(server.calls.filter((c) => c.path.endsWith("/plan")).map((c) => c.path), ["/api/platforms/cloud-eu/gateways/g-made/plan"],
+    "the platform is asked again once that read answered");
+  assert.equal(effects().title, "Start Gravitee Lab - Test");
+  await answer(true);
+  assert.deepEqual(posted("/start").map((c) => c.path), ["/api/platforms/cloud-eu/gateways/g-made/start"]);
   store.state = state();
   platformsPage.hide();
 });

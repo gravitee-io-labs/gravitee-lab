@@ -26,17 +26,14 @@ const secret = 'type="password" autocomplete="off" required data-secret';
 const select = (id) => `<select id="${id}" required></select>`;
 const options = (environments, chosen) => environments.map((env) =>
   `<option value="${esc(env.id)}" ${env.id === chosen ? "selected" : ""}>${esc(env.name)}</option>`).join("");
-// The environments of a platform, as its page lists them: the ones given, else asked of the platform. Nothing when it
+// The environments of a platform, as its page lists them: the ones given, else asked of the platform (store.cloud). Nothing when it
 // cannot be asked, or the platform refuses or does not answer, which is said in a toast.
 async function environmentsOf(platform, given) {
   if (given) return given;
-  try {
-    const found = await api(`/api/platforms/${platform.id}/check`, {});
-    if (found.state === "ok") return found.environments;
-    toast(found.message || "Its environments cannot be read", true);
-  } catch (err) {
-    toast(err.message, true);
-  }
+  await store.cloud.read(platform.id);
+  const found = store.cloud.checks.get(platform.id);
+  if (found.state === "ok") return found.environments;
+  toast(found.message || "Its environments cannot be read", true);
   return null;
 }
 
@@ -234,16 +231,11 @@ function connectLacks() {
 async function connect() {
   const platform = await api("/api/platforms", { url: $("#platform-url").value.trim(), token: $("#platform-token").value.trim(),
     account: $("#platform-account").value.trim() });
-  let check;
-  try {
-    check = await api(`/api/platforms/${platform.id}/check`, {});
-  } catch (err) {
-    check = { state: "error", message: err.message };
-  }
-  return { platform, check };
+  await store.cloud.read(platform.id);
+  return { platform, check: store.cloud.checks.get(platform.id) };
 }
 
-let connecting = null;   // what opened Connect: {added(platform), runs(platform), done(platform, check, made)}
+let connecting = null;   // what opened Connect: {added(platform), runs(platform), done(platform, made)}
 function connected({ platform, check }, stay) {
   $("#platform-token").value = "";   // kept by the Lab now: the dialog holds it no longer
   connecting.added(platform);   // the pages show the account behind the dialog
@@ -255,7 +247,7 @@ function connected({ platform, check }, stay) {
     return;
   }
   // The step it leaves is checked in the head, and the page behind shows the account: no toast says it again
-  setUp({ platform, list: environments, runs: connecting.runs(platform), done: (made) => connecting.done(platform, check, made) });
+  setUp({ platform, list: environments, runs: connecting.runs(platform), done: (made) => connecting.done(platform, made) });
 }
 
 // The two optional parts of starting to use an environment, in the order a person thinks of them: a gateway that runs here, then the
@@ -434,8 +426,7 @@ function setUp({ platform, environment = null, list = null, runs = true, replace
 }
 
 // Connect Gravitee Cloud: the account, then a first environment. `added(platform)` runs once it is registered, `runs(platform)` says
-// whether a gateway can run here, and `done(platform, check, made)` once the environment is set up, with the check read and the gateway
-// made ({gatewayId}).
+// whether a gateway can run here, and `done(platform, made)` once the environment is set up, with the gateway made ({gatewayId}).
 export function openConnect({ added, runs, done }) {
   connecting = { added, runs, done };
   using = null;

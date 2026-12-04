@@ -847,13 +847,14 @@ function disconnect() {
 // Whether the last check of a platform is more than FRESH milliseconds old: a tab that is seen again leaves the Cloud alone for a moment
 const stale = (id) => Date.now() - (checked.get(id) || 0) > FRESH;
 
-// Asks a platform what it holds for the account. `loud`: a person asked again, so its row says it is checking.
-function check(id, loud = false) {
+// Asks a platform what it holds for the account. `loud`: a person asked again, so its row says it is checking. `fresh`: after an
+// action, a read that began before it does not answer (store.cloud).
+function check(id, loud = false, fresh = false) {
   if (loud) {
     asked.add(id);
     draw(["cloud"]);
   }
-  return store.cloud.read(id).finally(() => {
+  return store.cloud.read(id, fresh).finally(() => {
     asked.delete(id);
     draw(["cloud", "products"]);   // the row of API Management in the Cloud is its environment
     follow();
@@ -937,13 +938,13 @@ function init(section) {
     else if (on("[data-core-do]")) {
       const what = on("[data-core-do]").dataset.coreDo, core = coreOf(), p = store.platforms.find((found) => found.id === core.platform.id);
       const env = p && checks.get(p.id)?.environments?.find((found) => found.id === core.environment.id);
-      if (env) perform(p, () => checks.get(p.id), env, what, () => check(p.id));
+      if (env) perform(p, () => checks.get(p.id), env, what, () => check(p.id, false, true));
     }
     else if (on("[data-star]")) toggleStar(rowOf(on("[data-star]"))).then(() => refocus("#page-dashboard [data-filter]"));   // a row that left took the focus
     else if (on("[data-recheck]")) check(on("[data-recheck]").dataset.recheck, true);
     else if (on("[data-account]")) {
       const id = on("[data-account]").dataset.account, p = store.platforms.find((x) => x.id === id);
-      if (p) openReplaceToken({ platform: p, done: () => check(id, true) });
+      if (p) openReplaceToken({ platform: p, done: () => check(id, true, true) });
     }
     else if (on("[data-res-head]")) fold(!unfolded);   // the chevron, or anywhere on the line of Resources
     else if (on("[data-license]")) License.show({ form: on("[data-license]").dataset.license === "form" });   // the note of what needs one
