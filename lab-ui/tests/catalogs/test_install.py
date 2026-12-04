@@ -1855,6 +1855,13 @@ class Shadowing(Base):
                          sorted(p.name for p in (fixtures.CATALOGS / "partner").rglob("*") if p.is_file()), "what moved in goes back")
         self.assertFalse((Path(paths.ROOT) / ".lab/catalogs/.shadow-partner.json").exists())
 
+    def test_an_unlink_keeps_automatic_checks_off(self):
+        config = registry.read_config()
+        registry.write_config({**config, "catalogs": [dict(one, auto=False) for one in config["catalogs"]]})
+        install.shadow("partner", str(self.folder))
+        install.unshadow("partner")
+        self.assertIs(registry.entry("partner")["auto"], False)
+
     def test_a_file_the_working_copy_already_has_wins_and_the_installs_is_kept_aside(self):
         (self.folder / "addons/ledger").mkdir(parents=True, exist_ok=True)
         (self.folder / "addons/ledger/.env").write_text("THEIRS=1\n", encoding="utf-8")

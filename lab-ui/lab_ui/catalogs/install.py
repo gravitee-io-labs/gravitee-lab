@@ -1608,7 +1608,8 @@ def unshadow(ns: str) -> dict:
         _need(ns, pin)   # the store holds the pin or nothing is started: the link stays, and the caller fetches again
         record = _read_record(ns) or {"schema": 1, "folder": entry["path"], "moves": [], "git": dict(entry["shadows"])}
         record["phase"] = "unlinking"
-        record["git"] = {**entry["shadows"], **{key: entry[key] for key in ("host",) if key in entry}}
+        kept = {key: record["git"][key] for key in ("auto",) if key in record.get("git", {})}   # the row keeps no more than the address
+        record["git"] = {**kept, **entry["shadows"], **{key: entry[key] for key in ("host", "auto") if key in entry}}
         _step("unshadow:record")
         _write_record(ns, record)
         return _unshadow_run(ns, record)
