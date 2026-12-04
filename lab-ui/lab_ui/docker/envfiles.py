@@ -6,7 +6,8 @@ import threading
 
 from ..paths import ENV_FILE, ROOT, write_atomic
 
-LINE = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=(.*)$")
+# A variable line as Compose reads it: `export` before the name and spaces around it are allowed
+LINE = re.compile(r"^\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
 SINGLE_QUOTED = re.compile(r"'((?:[^'\\]|\\.)*)'")
 DOUBLE_QUOTED = re.compile(r'"((?:[^"\\]|\\.)*)"')
 # The writes of this process, one at a time: each reads the file and writes it again, and none loses what another set
@@ -60,10 +61,13 @@ def _changed(path, changes):
     return [line for line in lines if line is not None] + [f"{key}={changes[key]}" for key in sorted(added)]
 
 
+def _text(lines):
+    return "\n".join(lines).strip("\n") + "\n" if any(line.strip() for line in lines) else ""
+
+
 def changed(path, changes):
     """The text of a .env as write() would leave it, written nowhere."""
-    lines = _changed(path, changes)
-    return "\n".join(lines).strip("\n") + "\n" if any(line.strip() for line in lines) else ""
+    return _text(_changed(path, changes))
 
 
 def write(path, changes):
@@ -71,8 +75,9 @@ def write(path, changes):
     written as given: quote() the ones that are not references. An add-on's .env left without a variable is deleted."""
     file = ROOT / path
     with LOCK:
-        if file != ROOT / ENV_FILE and not any(LINE.match(line) for line in _changed(path, changes)):
+        lines = _changed(path, changes)
+        if file != ROOT / ENV_FILE and not any(LINE.match(line) for line in lines):
             if file.is_file():
                 file.unlink()
             return
-        write_atomic(file, changed(path, changes), mode=0o600)   # it holds secrets
+        write_atomic(file, _text(lines), mode=0o600)   # it holds secrets

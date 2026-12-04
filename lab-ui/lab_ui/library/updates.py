@@ -27,6 +27,7 @@ import time
 
 from .. import paths
 from ..catalogs.registry import CatalogError
+from ..catalogs.report import spelled
 from ..docker import jobs
 
 TAG = re.compile(r"v(\d{1,4})\.(\d{1,4})\.(\d{1,4})")
@@ -122,7 +123,8 @@ def _local():
 
 
 def _head():
-    """What the cache of the state is kept by: the commit, the tags and the last fetch."""
+    """What the cache of the state is kept by: what .git/HEAD names (a branch, or the commit of a detached Lab, so a checkout
+    changes it and a commit on the branch does not) and the last fetch that ended well."""
     try:
         head = (paths.ROOT / ".git" / "HEAD").read_text(encoding="utf-8").strip()
     except OSError:
@@ -131,17 +133,18 @@ def _head():
 
 
 def _read():
-    """{local, versions, held}, read again when it is older than FRESH seconds or the repository moved. `held`: why the
-    repository keeps this Lab from the newest version (_held), None when nothing does or no version is newer: the state asks
-    at every refresh, and runs no git for it in between."""
+    """{local, versions, newest, held}, read again when it is older than FRESH seconds, after forget(), or when HEAD names
+    another branch or commit or a fetch ended well (_head). `held`: why the repository keeps this Lab from the newest version
+    (_held), None when nothing does or no version is newer: the state asks at every refresh, and runs no git for it in between."""
     now, head = time.monotonic(), _head()
     with _lock:
         if _cache["value"] is not None and _cache["head"] == head and now - _cache["at"] < FRESH:
             return _cache["value"]
     local = _local()
-    versions = _versions() if _cloned() else []
+    versions = _versions() if local["cloned"] else []
     newest = versions[0] if versions else None
-    value = {"local": local, "versions": versions, "held": _held(local, newest[1]) if _newer(local, newest) else None}
+    value = {"local": local, "versions": versions, "newest": newest,
+             "held": _held(local, newest[1]) if _newer(local, newest) else None}
     with _lock:
         _cache.update(at=now, head=head, value=value)
     return value
@@ -155,10 +158,6 @@ def forget():
 # ---------------------------------------------------------------------------------------------------------------------
 # What the page shows
 # ---------------------------------------------------------------------------------------------------------------------
-
-def _newest(found):
-    return found["versions"][0] if found["versions"] else None
-
 
 def _newer(here, newest):
     """Whether `newest` ((numbers, tag, ...) or None) is a version past the one this Lab holds, which a clone can move to."""
@@ -176,7 +175,7 @@ def _held(here, target):
     if here["branch"] not in ("main", None):
         return f"This Lab is on the branch {here['branch']}. Switch to main to update"
     if here["dirty"]:
-        shown = ", ".join(here["dirty"][:3]) + (f" and {len(here['dirty']) - 3} more" if len(here["dirty"]) > 3 else "")
+        shown = spelled(here["dirty"])
         return f"Files of the Lab were changed on this machine: {shown}. Undo or commit them to update"
     code, _ = _git("merge-base", "--is-ancestor", "HEAD", target)
     if code == 1:
@@ -187,7 +186,7 @@ def _held(here, target):
     if code_new == 0 and code_own == 0:
         clash = sorted(set(added.splitlines()) & set(untracked.splitlines()))
         if clash:
-            shown = ", ".join(clash[:3]) + (f" and {len(clash) - 3} more" if len(clash) > 3 else "")
+            shown = spelled(clash)
             return f"Files of this Lab that Git does not track are where the new version adds its own: {shown}. Move them to update"
     return None
 
@@ -204,7 +203,7 @@ def describe():
     update, checked, checking, error, blocked}. `update`: a newer version exists; `blocked`: why it cannot be made here; `run`: this
     run of the Lab UI, which an update ends (the files on disk say the new version before the Lab UI runs it)."""
     found = _read()
-    here, newest = found["local"], _newest(found)
+    here, newest = found["local"], found["newest"]
     newer = _newer(here, newest)
     return {"version": said(here.get("base")), "ahead": here.get("ahead", 0), "commit": (here.get("commit") or "")[:7] or None,
             "run": RUN, "latest": said(newest[0]) if newest else None, "update": newer,
@@ -249,10 +248,7 @@ def releases():
 def check():
     """Fetches the tags of the Lab's repository now, and answers describe(). A Lab that is no clone, or has no origin, fetches nothing."""
     with _lock:
-        if _checked["checking"]:
-            busy = True
-        else:
-            busy, _checked["checking"] = False, True
+        busy, _checked["checking"] = _checked["checking"], True
     if busy:
         return describe()
     try:
@@ -261,7 +257,7 @@ def check():
             code, out = _git("fetch", "--quiet", "--tags", "--force", "origin", timeout=FETCH_WAIT)
             with _lock:
                 if code == 0:
-                    _checked.update(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), error=None)
+                    _checked.update(at=paths.utc(), error=None)
                 else:
                     _checked.update(error=_reason(out))
     finally:
@@ -314,6 +310,7 @@ def _not_now(reason):
 def update(version):
     """Starts the job that moves this Lab to `version` ("1.4.0"), the newest; then the Lab UI starts again on its new code.
     `update_blocked` (409) with the reason when it cannot be made here."""
+    forget()   # the update is refused or made on what the repository says at the click, not on the state's last FRESH seconds
     found = _read()
     wanted = version_of(f"v{version}") if isinstance(version, str) else None
     match = next((one for one in found["versions"] if one[0] == wanted), None)
@@ -322,7 +319,6 @@ def update(version):
     base = found["local"].get("base")
     if base is not None and match[0] <= base:
         raise _not_now(f"This Lab is {said(base)} already")
-    # Read now: the update is refused or made on what the repository says at the click
     reason = _held(found["local"], match[1]) or _busy()
     if reason:
         raise _not_now(reason)

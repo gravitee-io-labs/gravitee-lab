@@ -719,6 +719,9 @@ _RULES = (
     ("no_access", ("make sure you have the correct access rights",)),
 )
 _MISSING_REF = re.compile(r"couldn't find remote ref (?:refs/heads/)?(\S+)", re.I)
+# The codes that mean the host refused the person (the sign-in or the permission), not the network: a push probe and a
+# push must agree on them, so that a refused push is remembered as a probe that said no
+REFUSED = ("no_access", "ssh_denied", "not_found")
 
 
 def classify(stderr: str, address: Optional[Address]) -> CatalogError:
@@ -834,4 +837,4 @@ def push_probe(address: Address, commit: str, store) -> str:
                  timeout=20, env=address_env(address))
     if result.code == 0:
         return "yes"
-    return "no" if classify(result.err, address).code in ("no_access", "ssh_denied", "not_found") else "unknown"
+    return "no" if classify(result.err, address).code in REFUSED else "unknown"

@@ -72,7 +72,7 @@ class Control:
         self.id, self.kind = name, targets[0]
         self.target = spec[self.kind]
         self.targets = [self.target]   # what it names: one, but for a list of subscriptions
-        self.failover = False
+        self.failover, self.flow, self.steps = False, None, {}
         if self.kind == "subscription":
             listed = self.target if isinstance(self.target, list) else [self.target]
             if not listed:
@@ -83,7 +83,6 @@ class Control:
             self.target = self.targets[0]
             if set(spec) & {"flow", "steps", "failover"}:
                 raise SeedError(f"{where}: a subscription has no flow, no steps and no failover")
-            self.flow, self.steps = None, {}
             return
         if not isinstance(self.target, str) or not self.target:
             raise SeedError(f"{where}: {self.kind} is the name of the {self.kind}")
@@ -94,13 +93,12 @@ class Control:
                 raise SeedError(f"{where}: only an api has a failover")
             if "flow" in spec or "steps" in spec:
                 raise SeedError(f"{where}: the failover of an API has no flow and no steps")
-            self.failover, self.flow, self.steps = True, None, {}
+            self.failover = True
             return
         if self.kind in ("policy", "approval-rule"):
             if "flow" in spec or "steps" in spec:
                 what = "a policy" if self.kind == "policy" else "an approval rule"
                 raise SeedError(f"{where}: {what} has no flow and no steps")
-            self.flow, self.steps = None, {}
             return
         if "flow" in spec and self.kind not in STEPPED:
             raise SeedError(f"{where}: the router of a workspace is not in a flow")
@@ -218,11 +216,11 @@ def _steps(container, control, enabled):
     return changed
 
 
-def align(flows, controls, enabled=None):
+def align(flows, controls):
     """Sets the steps the controls name in `flows` (the flows of an API or of an MCP proxy, as the platform or a seed file
     gives them) enabled or disabled, as the mode says. The flows are changed in place; the answer is whether any step was
     not so already."""
-    enabled = protected() if enabled is None else enabled
+    enabled = protected()
     changed = False
     for control in controls:
         if control.failover:
@@ -234,11 +232,11 @@ def align(flows, controls, enabled=None):
     return changed
 
 
-def align_failover(api, controls, enabled=None):
+def align_failover(api, controls):
     """Sets the failover of an API (its `failover` block, in the definition of a seed file or the entity the platform gives)
     on or off, as the mode says, for the failover controls among `controls`. The API is changed in place; the answer is
     whether it was not so already. An API without a failover block is an error: the file says how it fails over."""
-    enabled = protected() if enabled is None else enabled
+    enabled = protected()
     changed = False
     for control in controls:
         if not control.failover:
@@ -251,21 +249,21 @@ def align_failover(api, controls, enabled=None):
     return changed
 
 
-def align_router(router, controls, enabled=None):
+def align_router(router, controls):
     """The same for the router of an AI workspace: {"request": [steps], "response": [steps]}."""
-    enabled = protected() if enabled is None else enabled
+    enabled = protected()
     changed = False
     for control in controls:
         changed = _steps(router, control, enabled) or changed
     return changed
 
 
-def align_subscription(status, controls, enabled=None):
+def align_subscription(status, controls):
     """What a subscription the controls name needs to be as the mode says, from its status: `_pause` (the controls are on),
     `_resume` (they are off), or None when it is so already. Only an accepted or a paused subscription is either."""
     if not controls:
         return None
-    paused = protected() if enabled is None else enabled
+    paused = protected()
     if status not in ("ACCEPTED", "PAUSED"):
         raise Missing(f"control {named(controls)}: subscription '{controls[0].target}' is {str(status).lower()}, "
                       "only an accepted subscription is paused")

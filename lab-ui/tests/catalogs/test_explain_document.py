@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 
 from lab_ui.catalogs import explain
+from lab_ui.catalogs.rules import family
 
 FILE = Path(__file__).resolve().parents[3] / "docs" / "catalog-rules.md"
 
@@ -22,8 +23,7 @@ class Document(unittest.TestCase):
         for code in explain.codes():
             self.assertIn(f"\n### {code}\n", text)
         for code in explain.codes():
-            family = code.rstrip("0123456789")
-            self.assertIn(family, explain.FAMILY_NAMES, f"{code} has no family name")
+            self.assertIn(family(code), explain.FAMILY_NAMES, f"{code} has no family name")
 
 
 if __name__ == "__main__":

@@ -26,6 +26,7 @@ Run `make help` to list them. A target that needs a tool the machine lacks stops
 | `make urls` | Prints what is on and the URL of every console | Python 3.9 or later, Compose 5.0 or later |
 | `make setup` | Makes `.venv` with the seeder's requirements and `ruff`. `PYTHON3=python3.12 make setup` picks the Python | Python 3.10 or later with `venv`, internet |
 | `make check` | Checks the core (images, restart policies, labels, comments, literal secrets, loopback ports) and the agent wiring. An installed catalog is checked with `python3 lab-ui/catalog.py check ID` | Python 3.9 or later, Compose 5.0 or later |
+| `make explain` | Says more about a rule code that a check prints: what it means and how to fix it. `make explain CODE=ST05` | Python 3.9 or later |
 | `make lint` | Checks the Python code with `ruff` | `make setup` first |
 | `make test` | Runs the unit tests of the Lab UI, of the tooling (`.github/tests`) and of the seeder | Python 3.9 or later |
 | `make e2e` | Starts an add-on, a setup or a playground from nothing, checks it works, and removes what it made: `make e2e ID=playground:acme-shop`, and `TESTED=0` for the first set of versions it was tested with. CI runs it; it refuses a machine that holds a lab | Docker running, a machine with no lab, the license in `.env` for what needs it |
@@ -144,8 +145,7 @@ The key button of an add-on or a playground opens its settings as a form. The fo
 - Every demo password, secret, token and key is one of these variables, with its public demo value as the default: [Logins](#logins) lists them. Changing one is a line in a `.env`.
 - Image versions and registries stay on the Images page.
 
-Names follow one rule. Prefix an item's own settings with its id (`ACME_SHOP_*`, `FEDERATION_BRAVO_*`). Image version and registry variables follow the component (`OTEL_COLLECTOR_VERSION`,
-`SMTP4DEV_VERSION`), and a setting that names a host service keeps its common name (`OLLAMA_URL`, `GEMINI_API_KEY`).
+Names follow [the naming rule](../AGENTS.md#rules).
 
 ### Built here, or pulled
 

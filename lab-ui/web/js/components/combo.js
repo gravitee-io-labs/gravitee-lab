@@ -53,6 +53,7 @@ async function open(button, src) {
   const pop = $("#combo-pop");
   pop.hidden = false;
   placed = Popup.attach(pop, anchor, { minWidth: Math.max(WIDE, src.width || 0), scroller: $("#combo-list"), away: close });
+  if (!anchor) return;   // its field is out of the window: attach closed it
   // Named for the field it chooses, as is its list, which the search and the list say the option of the keyboard of
   const named = anchor.getAttribute("aria-label") || anchor.textContent.trim() || "Choose a value";
   pop.setAttribute("aria-label", named);

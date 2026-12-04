@@ -386,11 +386,14 @@ class Authorization(Case):
             authz.policy(api, {"name": "p", "type": "TOOL", "policy": "permit (principal, action, resource);"}, None, {})
         self.assertEqual(api.mock_calls, [])
 
-    def test_a_kind_the_platform_does_not_have_stops_the_seed_before_the_policy_is_touched(self):
-        api = mock.Mock()
-        with self.assertRaisesRegex(common.SeedError, "Policy 'p': kind is RESOURCE or GLOBAL, not 'TOOL'"):
-            authz.policy(api, {"name": "p", "kind": "TOOL", "policy": "permit (principal, action, resource);"}, None, {})
-        self.assertEqual(api.mock_calls, [])
+    def test_a_kind_or_a_status_the_platform_does_not_have_stops_the_seed_before_the_policy_is_touched(self):
+        for field, value, why in (("kind", "TOOL", "kind is RESOURCE or GLOBAL, not 'TOOL'"),
+                                  ("status", "deployed", "status is DEPLOYED or DRAFT, not 'deployed'")):
+            with self.subTest(field=field):
+                api = mock.Mock()
+                with self.assertRaisesRegex(common.SeedError, f"Policy 'p': {why}"):
+                    authz.policy(api, {"name": "p", field: value, "policy": "permit (principal, action, resource);"}, None, {})
+                self.assertEqual(api.mock_calls, [])
 
     def test_policies_with_slug_ids_get_the_readable_ids_back_and_keep_their_status(self):
         self.seeded()

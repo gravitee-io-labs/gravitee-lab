@@ -1,9 +1,9 @@
 """Custom dashboards of the Gamma console (Observability), from seed/aim/dashboards/*.yaml.
 
 A file is the dashboard as the console saves it: an id the file chooses, a title, filters, a time range and widgets, which
-the platform stores as written and the console draws. A dashboard is found by its id and written only when what is stored
-differs from its file, so the seed also puts back a dashboard someone edited. It has no data of its own: its widgets show
-what the gateway reports.
+the platform stores as written and the console draws. A dashboard is found and recorded by its id, since two may share a
+title, and written only when what is stored differs from its file, so the seed also puts back a dashboard someone edited.
+It has no data of its own: its widgets show what the gateway reports.
 """
 
 from . import gamma, versions
@@ -32,11 +32,11 @@ class Dashboards:
         content = {key: spec[key] for key in CONTENT if key in spec}
         stored = self.api.get(f"/dashboards/{dashboard_id}", expect=(200, 404))
         if stored.status_code == 404:
-            with making(SECTION, "dashboard", "dashboards", title, missing=True):
+            with making(SECTION, "dashboard", "dashboards", dashboard_id, missing=True):
                 self.create({"id": dashboard_id, **content})
-                record(SECTION, "dashboard", "dashboards", title, dashboard_id)
+                record(SECTION, "dashboard", "dashboards", dashboard_id, dashboard_id)
             log(SECTION, f"✓ Dashboard created: {title}")
-        elif not recorded(SECTION, "dashboard", dashboard_id) and not adopted(SECTION, "dashboard", title, dashboard_id):
+        elif not recorded(SECTION, "dashboard", dashboard_id) and not adopted(SECTION, "dashboard", dashboard_id, dashboard_id):
             raise SeedError(f"Dashboard {title}: {dashboard_id} is the id of a dashboard the seed did not create")
         elif not contains(stored.json(), content):
             module = stored.json().get("module")   # one that has a module keeps it

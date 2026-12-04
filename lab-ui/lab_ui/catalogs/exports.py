@@ -54,14 +54,13 @@ from pathlib import Path
 from .. import paths
 from ..docker import images
 from ..library import moves, project
-from . import contribute, defaults, kept, manifest, meta as block, moving, registry, resolve, service, standard
+from . import contribute, defaults, kept, manifest, meta as block, moving, registry, resolve, service, standard, trust
 from . import store as bare
 from .moving import STUCK, _rel, _slug
 from .registry import CatalogError
 
-IMPORTS_DIR = paths.IMPORTS_DIR   # where an imported playground's catalog is kept: the Lab's own folder
 VERSION = "1.0.0"
-NS = re.compile(r"[a-z][a-z0-9-]{0,22}[a-z0-9]")   # what a catalog id is (registry.check_namespace has the rest)
+NS = re.compile(paths.NS)   # what a catalog id is (registry.check_namespace has the rest)
 MAX_ARCHIVE = 64 << 20   # the largest file an import reads: a catalog keeps at most 100 MB, compressed it is far less
 MAX_FILES = 10000
 MAX_BYTES = 100 << 20
@@ -69,10 +68,6 @@ TEMPLATE_EXAMPLE = "addons/hello"   # the example the template of a new catalog 
 
 NOT_A_PLAYGROUND = "This file is not a playground exported by Gravitee Lab."
 ORIGINS = "export.json"   # where each item of a catalog of Git that the archive carries comes from
-
-
-def _fail(code, message, status=400):
-    return CatalogError(code, message, status)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -87,7 +82,7 @@ def _free_id(name, pid):
     """The id of the archive's catalog, one that no catalog of this Lab has (the judgement of the export is made here, as an Add):
     the playground's own name first, since its settings start with it (STREAMS_ for streams) and a catalog's own settings start
     with its id; else its title."""
-    taken = {one["id"] for one in registry.entries()} | {paths.LOCAL, paths.default_ns() or ""} | set(paths.RESERVED_NS)
+    taken = {one["id"] for one in registry.entries()} | {paths.default_ns() or ""} | paths.RESERVED_NS
     tries = [one for one in (_as_id(_slug(pid)), _as_id(name)) if one and NS.fullmatch(one)] or ["playground"]
     for one in tries:
         if one not in taken:
@@ -109,17 +104,17 @@ def _gather(pid):
         raise paths.NotFound(f"No playground {pid}")
     default = paths.default_ns()
     if default is not None and paths.origin(pid) == default:
-        raise _fail("export_default", f"{unit['name']} comes with every Lab: share its name, there is nothing to export.", 409)
-    units = {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
-    nodes = [node for node in resolve.closure(units, "playground", pid) if node[1] in (units.get(node[0]) or {})]
+        raise CatalogError("export_default", f"{unit['name']} comes with every Lab: share its name, there is nothing to export.", 409)
+    units = resolve.units(found)
+    nodes = resolve.reach(found, "playground", pid)
     carried = [node for node in nodes if paths.origin(node[1]) != default]
-    needs = sorted({paths.origin(uid) for _, uid in nodes if paths.origin(uid) == default})
+    needs = [default] if any(paths.origin(uid) == default for _, uid in nodes) else []
     slugs = {}
     for kind, uid in carried:
         other = slugs.setdefault((kind, _slug(uid)), uid)
         if other != uid:
-            raise _fail("export_clash", f"It includes two items named {_slug(uid)}, {other} and {uid}. Fix: rename one of them.",
-                        409)
+            raise CatalogError("export_clash", f"It includes two items named {_slug(uid)}, {other} and {uid}. Fix: rename one "
+                                               "of them.", 409)
     ns = _free_id(unit["name"], pid)
     moved = [(contribute._here(kind, uid), contribute._target(kind, _slug(uid), ns)) for kind, uid in carried]
     files, problems = {}, []
@@ -132,7 +127,7 @@ def _gather(pid):
         problems += [f"{name}: {line}" for line in copy.problems]
         # What is private content says so in the file (private_from), which the other Lab keeps: it can only add a notice
         files.update(contribute._unmarked(copy, kind, _slug(uid), contribute.origins(copy.kept, uid, copy.folder), name).files)
-    origins, private = _origins(carried, units, copies_of(carried))
+    origins, private = _origins(carried, units)
     registries = _registries(found, carried, units)
     shared = _shared(carried, units, ns)
     if len(shared) > manifest.SETTINGS_LIMIT:
@@ -160,12 +155,12 @@ def _registries(found, carried, units):
         components = components if components is not None else images.components(found)
         for component in components:
             version, key = wanted.get(component["version_key"]), component["registry_key"]
-            registry = (tested.get(key) or component["registry_default"]) if key else None
-            if version is None or not key or not registry or "$" in str(registry):
+            host = (tested.get(key) or component["registry_default"]) if key else None
+            if version is None or not key or not host or "$" in str(host):
                 continue
-            pulled.append(f"{registry}/{component['repository']}:{version}")
-    return [{"registry": registry, "images": sorted(set(found_images))}
-            for registry, found_images in sorted(images.private_images(pulled).items())]
+            pulled.append(f"{host}/{component['repository']}:{version}")
+    return [{"registry": host, "images": sorted(set(found_images))}
+            for host, found_images in sorted(images.private_images(pulled).items())]
 
 
 def copies_of(nodes):
@@ -185,12 +180,12 @@ def copies_of(nodes):
     return found
 
 
-def _origins(carried, units, copies=None):
+def _origins(carried, units):
     """([{kind, item, name, catalog, catalog_name, version}] of the carried items that come from a catalog of Git, which another
     Lab may have too), and [{name, items, item_ids}] of the private ones among those catalogs: what leaves with the file. The person's
-    copy of an item of a private catalog, and what a label says (`copies`: {(kind, id): [(id, name)]}), is that content too."""
+    copy of an item of a private catalog, and what a label says (`copies_of`), is that content too."""
     rows = project.loaded()[1].get("catalogs") or {}
-    origins, private = [], {}
+    origins, private, copies = [], {}, copies_of(carried)
 
     def said(key, title, kind, uid):   # one entry an origin, by its root commit (or its name), with its items
         one = private.setdefault(key or title, {"key": key or title, "name": title, "items": [], "item_ids": []})
@@ -198,7 +193,7 @@ def _origins(carried, units, copies=None):
             one["items"].append(units[kind][uid]["name"])
             one["item_ids"].append(uid)
     for kind, uid in carried:
-        for key, title in (copies or {}).get((kind, uid)) or ():
+        for key, title in copies.get((kind, uid)) or ():
             said(key, title, kind, uid)
         ns = paths.origin(uid)
         mine = contribute._origin_of(ns)   # a private catalog of Git, or a working copy of one linked in its place
@@ -221,7 +216,7 @@ def _shared(carried, units, ns):
     a setting is a catalog's own when it starts with its id), and with it the person who imports them sees what they read."""
     inputs = project.loaded()[1]
     core = {one["key"] for one in (inputs.get("variables") or {}).get(paths.CORE_FILE, [])}
-    mine = f"{ns.upper().replace('-', '_')}_"
+    mine = trust.env_name(ns) + "_"
     names = set()
     for kind, uid in carried:
         file = units[kind][uid]["file"]
@@ -229,7 +224,7 @@ def _shared(carried, units, ns):
         names |= set((inputs.get("references") or {}).get(file) or ())
         names |= set((inputs.get("seed_references") or {}).get(file) or ())
     return sorted(name for name in names if name not in core and not name.startswith(mine)
-                  and not name.endswith(("_VERSION", "_REGISTRY", "_PULL_POLICY")))
+                  and not name.endswith(trust.IMAGE_SETTINGS))
 
 
 def _catalog_yml(text, gathered):
@@ -243,8 +238,7 @@ def _catalog_yml(text, gathered):
         row, url = rows.get(ns) or {}, _address(ns)
         if url is None:   # a catalog with no Git address cannot be named as needed: another Lab will say what it lacks
             continue
-        version = row.get("version") if re.fullmatch(r"\d+\.\d+\.\d+", str(row.get("version") or "")) else "0.1.0"
-        needed.append((ns, row.get("name") or ns, url, version))
+        needed.append((ns, row.get("name") or ns, url, _least(row.get("version"))))
     if needed:
         text = _requires(text, needed)
     if gathered["shared"]:
@@ -255,18 +249,22 @@ def _catalog_yml(text, gathered):
     try:
         return contribute._raised(text, needed) or text   # read back as older Labs read it before it is written
     except contribute.NotRaised:
-        raise _fail("export_legacy", "The file cannot say what older Gravitee Labs need to refuse it. Fix: make update, then export "
-                                     "it again.", 500) from None
+        raise CatalogError("export_legacy", "The file cannot say what older Gravitee Labs need to refuse it. Fix: make update, "
+                                            "then export it again.", 500) from None
 
 
 def _address(ns):
     """The Git address another Lab adds catalog `ns` from: the one the engine lists (catalogs.default.json), else the one this Lab
     has it from; None when neither is one."""
-    listed = next((one.get("url") for one in defaults.read() if one.get("id") == ns), None)
-    for url in (listed, (registry.entry(ns) or {}).get("url")):
+    for url in ((defaults._tracked(ns) or {}).get("url"), (registry.entry(ns) or {}).get("url")):
         if manifest._address_ok(url):
             return url
     return None
+
+
+def _least(version):
+    """The X.Y.Z version a catalog is required at: its own when it is one, else 0.1.0."""
+    return version if re.fullmatch(r"\d+\.\d+\.\d+", str(version or "")) else "0.1.0"
 
 
 def _readme(gathered):
@@ -291,8 +289,8 @@ def _write(root: Path, gathered):
     """The archive's folder: the template of a folder catalog without its example, then the carried items."""
     standard.create(root, {"id": gathered["ns"], "name": _short(gathered["name"]), "local": True})
     shutil.rmtree(root / TEMPLATE_EXAMPLE, ignore_errors=True)
-    manifest = root / "catalog.yml"
-    manifest.write_text(_catalog_yml(manifest.read_text(encoding="utf-8"), gathered), encoding="utf-8")
+    manifest_file = root / "catalog.yml"
+    manifest_file.write_text(_catalog_yml(manifest_file.read_text(encoding="utf-8"), gathered), encoding="utf-8")
     (root / "README.md").write_text(_readme(gathered), encoding="utf-8")
     if gathered["origins"]:
         (root / ORIGINS).write_text(json.dumps({"items": gathered["origins"]}, indent=2) + "\n", encoding="utf-8")
@@ -307,12 +305,11 @@ def _zip(root: Path, top: str) -> bytes:
     """The folder `root` as a zip archive, its files under `top/`, in a stable order, with their modes."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink()):
-            rel = path.relative_to(root).as_posix()
+        for rel, (mode, data) in _snapshot(root).items():
             info = zipfile.ZipInfo(f"{top}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (stat.S_IFREG | (0o755 if os.stat(path).st_mode & 0o111 else 0o644)) << 16
-            archive.writestr(info, path.read_bytes())
+            info.external_attr = (stat.S_IFREG | mode) << 16
+            archive.writestr(info, data)
     return out.getvalue()
 
 
@@ -368,7 +365,7 @@ def _made(pid):
         try:
             _write(root, gathered)
         except standard.TemplateError as error:   # a name the template refuses: said as it is
-            raise _fail("export_name", str(error)) from None
+            raise CatalogError("export_name", str(error)) from None
         try:
             preview = _judge(root)
         except CatalogError as error:   # the archive's own catalog is refused as a whole: said as the import would say it
@@ -393,8 +390,8 @@ def archive(pid, private=()):
     if shown["blocked"]:
         one = shown["blocked"][0]
         reason = (one.get("reasons") or ["it cannot run"])[0]
-        raise _fail("export_blocked", f"{one['name']} would be blocked on another Lab: {reason[:1].lower()}{reason[1:]}. Fix: export it again "
-                                      "to see what blocks it.", 409)
+        raise CatalogError("export_blocked", f"{one['name']} would be blocked on another Lab: {reason[:1].lower()}{reason[1:]}. "
+                                             "Fix: export it again to see what blocks it.", 409)
     unseen_private(shown, private)
     return {**shown, "data": base64.b64encode(data).decode("ascii")}
 
@@ -405,8 +402,8 @@ def unseen_private(shown, private):
     seen = set(private or ())
     unseen = [one["name"] for one in shown.get("private") or () if {f"{one.get('key')}|{uid}" for uid in one.get("item_ids") or ()} - seen]
     if unseen:
-        raise _fail("export_private", f"It now carries private content of {', '.join(unseen)}. Fix: export it again to see what "
-                                      "leaves with it.", 409)
+        raise CatalogError("export_private", f"It now carries private content of {', '.join(unseen)}. Fix: export it again to "
+                                             "see what leaves with it.", 409)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -426,31 +423,28 @@ def _members(archive):
         if "\\" in name or name.startswith("/") or any(part in ("", ".", "..") for part in parts) or len(parts) < 2 \
                 or (kind and kind != stat.S_IFREG) or info.flag_bits & 0x61 \
                 or info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):   # encrypted, patched, or packed as no export is
-            raise _fail("import_invalid", NOT_A_PLAYGROUND)
+            raise CatalogError("import_invalid", NOT_A_PLAYGROUND)
         if top is None:
             top = parts[0]
         elif parts[0] != top:
-            raise _fail("import_invalid", NOT_A_PLAYGROUND)
+            raise CatalogError("import_invalid", NOT_A_PLAYGROUND)
         total += info.file_size
         found.append(("/".join(parts[1:]), 0o755 if (info.external_attr >> 16) & 0o111 else 0o644, info))
         if len(found) > MAX_FILES or total > MAX_BYTES:
-            raise _fail("import_too_large", "This playground holds more than a catalog may: 10,000 files, 100 MB.", 413)
+            raise CatalogError("import_too_large", "This playground holds more than a catalog may: 10,000 files, 100 MB.", 413)
     if top is None or not NS.fullmatch(top) or not any(rel == "catalog.yml" for rel, _, _ in found):
-        raise _fail("import_invalid", NOT_A_PLAYGROUND)
+        raise CatalogError("import_invalid", NOT_A_PLAYGROUND)
     entries = [bare.Entry("100755" if mode == 0o755 else "100644", "0" * 40, info.file_size, rel) for rel, mode, info in found]
     refused = list(bare.rejections(entries))
     if refused:
         entry, code = refused[0]
-        raise _fail("import_invalid", f"{NOT_A_PLAYGROUND} It holds {entry.path}, which a catalog cannot ({code}).")
+        raise CatalogError("import_invalid", f"{NOT_A_PLAYGROUND} It holds {entry.path}, which a catalog cannot ({code}).")
     return top, found
 
 
 def _name_of(archive, top):
     """The name catalog.yml gives, for the words of a refusal; the id when it says none."""
-    return registry.scan(archive.read(f"{top}/catalog.yml")[:65536]).get("name") or top
-
-
-MACHINE_FILES, KEPT_DIR = kept.MACHINE_FILES, kept.KEPT_DIR
+    return registry.scan(archive.read(f"{top}/catalog.yml")[:registry.SUMMARY_LIMIT]).get("name") or top
 
 
 def _kept_view(top, content):
@@ -459,7 +453,7 @@ def _kept_view(top, content):
     listed, used = kept.found(top), kept.used_by(top, content)
     if not listed:
         return None
-    return {"used": used is not None, "where": f"{KEPT_DIR}/{(used or listed[0][0]).name}"}
+    return {"used": used is not None, "where": f"{kept.KEPT_DIR}/{(used or listed[0][0]).name}"}
 
 
 def added(ns, data):
@@ -486,7 +480,7 @@ def _sweep(replacing=None):
     preview is of the files it judged, which the new ones replace. A half-written folder younger than a preview may be another
     import at work. What of the person's a folder still holds (a Remove the Lab did not finish) goes to the kept settings first,
     and what cannot be moved stays."""
-    base = paths.ROOT / IMPORTS_DIR
+    base = paths.ROOT / paths.IMPORTS_DIR
     used = {os.path.realpath(one.get("path") or "") for one in registry.entries() if one.get("kind") == "folder"}
     waiting = service.imports()
     for child in (base.iterdir() if base.is_dir() else ()):
@@ -505,13 +499,13 @@ def _sweep(replacing=None):
 
 
 def _snapshot(folder: Path, people=True):
-    """{path: (mode, bytes)} of the files of an import's folder, read once: what is judged, digested and staged is the same.
-    Without `people`, the person's settings, secrets and state of its items are not read."""
+    """{path: (mode, bytes)} of the files of a folder (an import's, or an export's before it is zipped), read once: what is judged,
+    digested and staged is the same. Without `people`, the person's settings, secrets and state of its items are not read."""
     found = {}
     for path in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
         rel = path.relative_to(folder).as_posix()
         parts = rel.split("/")
-        if not people and len(parts) > 2 and parts[0] in ("addons", "playgrounds") and parts[2] in MACHINE_FILES:
+        if not people and len(parts) > 2 and parts[0] in ("addons", "playgrounds") and parts[2] in kept.MACHINE_FILES:
             continue
         found[rel] = (0o755 if os.stat(path).st_mode & 0o111 else 0o644, path.read_bytes())
     return found
@@ -548,7 +542,8 @@ def _said_origins(folder: Path):
 
 def _requires(text, needed):
     """catalog.yml with the catalogs `needed` ([(ns, name, url, min)]) in its requires.catalogs, as an export writes them."""
-    rows = "".join(f'      {ns}:\n        name: "{name}"\n        url: {url}\n        min: {least}\n' for ns, name, url, least in needed)
+    rows = "".join(f'      {ns}:\n        name: {json.dumps(name, ensure_ascii=False)}\n        url: {url}\n        min: {least}\n'
+                   for ns, name, url, least in needed)
     head = "\n  requires:\n    catalogs:\n"
     if head in text:
         return text.replace(head, head + rows, 1)
@@ -569,8 +564,7 @@ def _reuse(folder: Path, top):
         if url is None or item not in registry.units_of(ns).get(kind, ()) or not (folder / rel).exists():
             continue
         held = registry.lock_of(ns)
-        least = held.get("version") if re.fullmatch(r"\d+\.\d+\.\d+", str(held.get("version") or "")) else "0.1.0"
-        needed[ns] = (ns, str(held.get("name") or ns).replace('"', "'"), url, least)
+        needed[ns] = (ns, str(held.get("name") or ns), url, _least(held.get("version")))
         table.append((f"{paths.CATALOGS_DIR}/{top}/{rel}", f"{paths.CATALOGS_DIR}/{ns}/{rel}"))
         gone.append(rel)
         reused.append({"name": str(one.get("name") or item), "catalog": str(held.get("name") or ns)})
@@ -596,7 +590,7 @@ def _reuse(folder: Path, top):
     manifest_file.write_text(_requires(manifest_file.read_text(encoding="utf-8"), list(needed.values())), encoding="utf-8")
     if not any(folder.glob("playgrounds/*/compose.yml")):
         root = next((one for one, rel in zip(reused, gone) if rel.startswith("playgrounds/")), reused[0])
-        raise _fail("already_here", f"{root['name']} is already in this Lab, from {root['catalog']}.", 409)
+        raise CatalogError("already_here", f"{root['name']} is already in this Lab, from {root['catalog']}.", 409)
     return reused
 
 
@@ -610,9 +604,6 @@ def _units(folder: Path):
 
 def _compose_rel(kind, rel):
     return rel if kind == "setup" else f"{rel}/compose.yml"
-
-
-HEAD_LIMIT = 65536   # characters of an item's file read for its name in a message (moving._names_of)
 
 
 def _named(text, fallback):
@@ -676,15 +667,15 @@ def to_personal(ticket, allow=False):
     warning}."""
     data = service._held(ticket, "add")
     folder = Path(getattr(data.get("address"), "path", "") or "")
-    base = (paths.ROOT / IMPORTS_DIR).resolve()
+    base = (paths.ROOT / paths.IMPORTS_DIR).resolve()
     if not folder.is_dir() or folder.resolve().parent != base or not data.get("imported"):
-        raise _fail("not_an_import", "This is not a playground being imported. Choose its file again.", 409)
+        raise CatalogError("not_an_import", "This is not a playground being imported. Choose its file again.", 409)
     blocked = data.get("blocked") or []
     if blocked:
-        raise _fail("blocked_personal", f"{', '.join(blocked)} cannot run: import to Imported, where it stays blocked.", 409)
+        raise CatalogError("blocked_personal", f"{', '.join(blocked)} cannot run: import to Imported, where it stays blocked.", 409)
     uses = data.get("uses") or []
     if uses and allow is not True:
-        raise _fail("allow_machine", f"{', '.join(uses)} uses this machine: allow it to import it to Personal.")
+        raise CatalogError("allow_machine", f"{', '.join(uses)} uses this machine: allow it to import it to Personal.")
     top, snapshot = folder.name, _snapshot(folder)   # what is staged is what is digested: the preview's, or a refusal
     items = _for_personal(folder, top, snapshot)
     going = [one for one in items if not _same_in_personal(one[4])]   # the same item is used as Personal has it
@@ -699,12 +690,13 @@ def to_personal(ticket, allow=False):
     try:
         with service._changing():
             if data.get("digest") != _digest(snapshot):
-                raise _fail("import_changed", "The files of this import changed after its preview. Fix: choose its file again.", 409)
+                raise CatalogError("import_changed", "The files of this import changed after its preview. Fix: choose its file "
+                                                     "again.", 409)
             found = project.load()
             held = next(filter(None, (moving.replaced_on(found, kind, slug) for kind, slug, rel, _, _ in going
                                       if _personal_now(kind, rel) is not None)), "")
             if held:
-                raise _fail("held", held, 409)
+                raise CatalogError("held", held, 409)
             rels = [rel for _, _, rel, _, _ in going]
             said = moving.swap_in(swap, rels, moving.placed_without_claims(rels))
             service.forget(ticket)
@@ -733,7 +725,7 @@ def _kept_to_personal(top, content, items):
     if not stayed:
         kept.forget(top, folder)
         return None
-    return {"items": list(dict.fromkeys(stayed)), "where": f"{KEPT_DIR}/{folder.name}"}
+    return {"items": list(dict.fromkeys(stayed)), "where": f"{kept.KEPT_DIR}/{folder.name}"}
 
 
 def _waiting(preview):
@@ -758,14 +750,17 @@ def receive(data):
     archive = _opened(data)
     with archive:
         top, members = _members(archive)
-        base = paths.ROOT / IMPORTS_DIR
+        base = paths.ROOT / paths.IMPORTS_DIR
         base.mkdir(parents=True, exist_ok=True)
         incoming = base / f".incoming-{secrets.token_hex(4)}"
         os.mkdir(incoming, 0o755)
         try:
             _extract(archive, members, incoming)
             content = _digest(incoming)   # what the file holds, as it came: what settings kept from an import of it are bound to
-            reused = _reuse(incoming, top)
+            try:
+                reused = _reuse(incoming, top)
+            except UnicodeDecodeError:   # a compose file or catalog.yml that is not UTF-8 text: no export writes one
+                raise CatalogError("import_invalid", NOT_A_PLAYGROUND) from None
             final = base / top
             with service._changing():
                 _refused_id(archive, top)
@@ -793,25 +788,25 @@ def _opened(data):
         try:
             data = base64.b64decode(data, validate=True)
         except (binascii.Error, ValueError):
-            raise _fail("import_invalid", NOT_A_PLAYGROUND) from None
+            raise CatalogError("import_invalid", NOT_A_PLAYGROUND) from None
     if not isinstance(data, bytes) or not data:
-        raise _fail("import_invalid", NOT_A_PLAYGROUND)
+        raise CatalogError("import_invalid", NOT_A_PLAYGROUND)
     if len(data) > MAX_ARCHIVE:
-        raise _fail("import_too_large", "This file is larger than an exported playground can be: 64 MB.", 413)
+        raise CatalogError("import_too_large", "This file is larger than an exported playground can be: 64 MB.", 413)
     try:
         return zipfile.ZipFile(io.BytesIO(data))
     except (zipfile.BadZipFile, ValueError):
-        raise _fail("import_invalid", NOT_A_PLAYGROUND) from None
+        raise CatalogError("import_invalid", NOT_A_PLAYGROUND) from None
 
 
 def _refused_id(archive, top):
     if registry.entry(top) is not None and not registry.imported(top):   # another catalog, which a Remove would lose
         other = (registry.inputs().get(top) or {}).get("name") or registry.lock_of(top).get("name") or top
-        raise _fail("import_taken", f"{_name_of(archive, top)} has the id of a catalog of this Lab, {other}. Fix: ask for it "
-                                    "exported again from a playground of another name.", 409)
+        raise CatalogError("import_taken", f"{_name_of(archive, top)} has the id of a catalog of this Lab, {other}. Fix: ask for it "
+                                           "exported again from a playground of another name.", 409)
     if registry.entry(top) is not None:
-        raise _fail("already_imported", f"{_name_of(archive, top)} is already in this Lab. To import it again, remove it on "
-                                        "the Catalogs page first.", 409)
+        raise CatalogError("already_imported", f"{_name_of(archive, top)} is already in this Lab. To import it again, remove it on "
+                                               "the Catalogs page first.", 409)
 
 
 def _extract(archive, members, folder):
@@ -827,11 +822,12 @@ def _extract(archive, members, folder):
                         break
                     written += len(chunk)
                     if written > MAX_BYTES:
-                        raise _fail("import_too_large", "This playground holds more than a catalog may: 10,000 files, 100 MB.", 413)
+                        raise CatalogError("import_too_large", "This playground holds more than a catalog may: 10,000 files, "
+                                                               "100 MB.", 413)
                     out.write(chunk)
             os.chmod(target, mode)
     except (zipfile.BadZipFile, zlib.error, EOFError, FileExistsError, NotADirectoryError):   # damaged, or a file and a folder of one name
-        raise _fail("import_invalid", NOT_A_PLAYGROUND) from None
+        raise CatalogError("import_invalid", NOT_A_PLAYGROUND) from None
 
 
 def _judged_import(final, top, content, reused):
@@ -840,8 +836,13 @@ def _judged_import(final, top, content, reused):
     preview = _waiting(service.check_address(str(final)))
     if preview["catalog"]["id"] != top:   # its settings start with the id: the folder and the catalog are one name
         service.forget(preview.get("ticket"))
-        raise _fail("import_invalid", f"{NOT_A_PLAYGROUND} Its folder, {top}, is not the id of its catalog, {preview['catalog']['id']}.")
-    items = _for_personal(final, top)
+        raise CatalogError("import_invalid", f"{NOT_A_PLAYGROUND} Its folder, {top}, is not the id of its catalog, "
+                                             f"{preview['catalog']['id']}.")
+    try:
+        items = _for_personal(final, top)
+    except UnicodeDecodeError:   # a compose file that is not UTF-8 text: no export writes one
+        service.forget(preview.get("ticket"))
+        raise CatalogError("import_invalid", NOT_A_PLAYGROUND) from None
     # What the judgement did not produce, since Compose could not read it, is judged by nothing: it cannot go to Personal
     judged = set(service._held(preview["ticket"], "add").get("judged") or ())
     preview["blocked"] = [*(preview.get("blocked") or ()), *({"kind": kind, "id": f"@{top}/{slug}", "name": name,
@@ -853,7 +854,7 @@ def _judged_import(final, top, content, reused):
     uses = list(dict.fromkeys(named.get(one.get("id"), one.get("name")) for one in (preview.get("rows") or {}).get("uses_machine") or ()))
     if _digest(final) != placed:   # what was judged is what is there
         service.forget(preview.get("ticket"))
-        raise _fail("import_changed", "The files of this import changed while it was read. Fix: choose its file again.", 409)
+        raise CatalogError("import_changed", "The files of this import changed while it was read. Fix: choose its file again.", 409)
     shown = _kept_view(top, content)
     service.note(preview.get("ticket"), imported=True, blocked=blocked, uses=uses, digest=placed, content=content)
     return {**preview, "imported": True, "reused": reused, "personal": _personal_plan(items), **({"kept": shown} if shown else {})}
@@ -862,13 +863,15 @@ def _judged_import(final, top, content, reused):
 def _leftover(archive, top):
     """The refusal of an import whose folder holds what an earlier one left and the Lab cannot delete: the person's settings
     among it are named first, to copy out, so that what is said to remove never takes them."""
-    held = [f"{rel}/{name}" for rel, name in kept.settings_of(paths.ROOT / IMPORTS_DIR / top)]
+    held = [f"{rel}/{name}" for rel, name in kept.settings_of(paths.ROOT / paths.IMPORTS_DIR / top)]
     if held:
-        return _fail("import_leftover", f"What an earlier import of {_name_of(archive, top)} left cannot be deleted, and holds its "
-                                        f"settings {', '.join(held)}. Fix: copy them out of {IMPORTS_DIR}/{top}, then remove that "
-                                        "folder with administrator rights, and import it again.", 409)
-    return _fail("import_leftover", f"What an earlier import of {_name_of(archive, top)} left cannot be deleted. Fix: remove the "
-                                    f"folder {IMPORTS_DIR}/{top} with administrator rights, then import it again.", 409)
+        return CatalogError("import_leftover", f"What an earlier import of {_name_of(archive, top)} left cannot be deleted, "
+                                               f"and holds its settings {', '.join(held)}. Fix: copy them out of "
+                                               f"{paths.IMPORTS_DIR}/{top}, then remove that folder with administrator rights, and "
+                                               "import it again.", 409)
+    return CatalogError("import_leftover", f"What an earlier import of {_name_of(archive, top)} left cannot be deleted. Fix: "
+                                           f"remove the folder {paths.IMPORTS_DIR}/{top} with administrator rights, then import it "
+                                           "again.", 409)
 
 
 def forget_folder(entry, keep_settings=True):
@@ -878,7 +881,7 @@ def forget_folder(entry, keep_settings=True):
     is, and is said with where it is; what else cannot be deleted stays apart from the kept settings, and is said. Answers that
     warning, or None. Called under the lock of the change, which no import gets in between."""
     where = os.path.realpath((entry or {}).get("path") or "")
-    base = os.path.realpath(paths.ROOT / IMPORTS_DIR)
+    base = os.path.realpath(paths.ROOT / paths.IMPORTS_DIR)
     if not (where.startswith(base + os.sep) and posixpath.dirname(where) == base):
         return None
     folder = Path(where)
@@ -890,8 +893,8 @@ def forget_folder(entry, keep_settings=True):
     kept.remove_but(folder, [folder / rel / name for rel, name in failed])
     if failed:
         return NOT_KEPT.format(paths=", ".join(f"{area}/{item}/{name}" for area, item, name in
-                                               ((*rel.split("/", 1), name) for rel, name in failed)), where=f"{IMPORTS_DIR}/{ns}")
-    return STUCK.format(where=f"{IMPORTS_DIR}/{folder.name}") if os.path.lexists(where) else None
+                                               ((*rel.split("/", 1), name) for rel, name in failed)), where=f"{paths.IMPORTS_DIR}/{ns}")
+    return STUCK.format(where=f"{paths.IMPORTS_DIR}/{folder.name}") if os.path.lexists(where) else None
 
 
 NOT_KEPT = ("The settings of {paths} could not be kept and are still in {where}: copy them out, then remove that folder with "
@@ -907,7 +910,7 @@ def _keep_settings(folder: Path, ns, content):
         with contextlib.suppress(OSError):
             names[rel] = _named((folder / rel / "compose.yml").read_text(encoding="utf-8", errors="replace"), rel.rsplit("/", 1)[-1])
     try:
-        title = registry.scan((folder / "catalog.yml").read_bytes()[:65536]).get("name") or ns
+        title = registry.scan((folder / "catalog.yml").read_bytes()[:registry.SUMMARY_LIMIT]).get("name") or ns
     except OSError:
         title = ns
     _, failed = kept.keep(ns, content, [(folder / rel / name, f"{rel}/{name}") for rel, name in settings], names, title)

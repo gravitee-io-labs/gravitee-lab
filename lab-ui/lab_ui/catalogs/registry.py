@@ -80,6 +80,8 @@ LISTING_PROBLEM = ("The file that lists your catalogs could not be read ({why}),
 ENTRIES_PROBLEM = "{count} of the catalogs in the file that lists them could not be read ({why}) and {are} not shown."
 RECORD_PROBLEM = ("The file that records installed catalogs could not be read ({why}), so every catalog shows as not "
                   "downloaded. Check them again to download them.")
+RECORDS_PROBLEM = ("{count} of the records in the file that records installed catalogs could not be read and {are} left "
+                   "out: the catalog of such a record shows as not downloaded until it is checked again.")
 
 
 class CatalogError(Exception):
@@ -289,15 +291,18 @@ def _namespace(ns):
 
 
 def _clean_url(url):
-    """The address without the user name (and password) of an https address, and without the password of an ssh one: an
-    address is credential-free by construction, and one that is not is never used or shown as it is. The user
-    information is everything between the scheme and the first slash, up to the last @ there: a space in it does not
-    keep it."""
+    """The address without the user name (and password) of an https address, and without the password of an ssh one or
+    of an scp one (`user:token@host:path`): an address is credential-free by construction, and one that is not is never
+    used or shown as it is. The user information is everything between the scheme and the first slash, up to the last @
+    there: a space in it does not keep it."""
     found = re.match(r"(?i)https?://([^/]*)@", url)
     if found:
         return url[:found.start(1)] + url[found.end():]
     found = re.match(r"(?i)ssh://([^/@:]*):[^/]*@", url)
-    return url[:found.start(1)] + found.group(1) + "@" + url[found.end():] if found else url
+    if found:
+        return url[:found.start(1)] + found.group(1) + "@" + url[found.end():]
+    found = re.match(r"([^@/:\s]+):[^/]*@", url)
+    return url[:found.end(1)] + "@" + url[found.end():] if found else url
 
 
 # ---------------------------------------------------------------- the default configuration (another module's)
@@ -346,13 +351,13 @@ def _entry(raw, listed):
         if not (_plain(raw.get("path")) and os.path.isabs(raw["path"])):
             return None, f"{ns} has no valid folder", False
         entry["path"] = raw["path"]
-    if isinstance(raw.get("branch"), str) and 0 < len(raw["branch"]) <= 200 and _plain(raw["branch"], 200):
+    if _plain(raw.get("branch"), 200):
         entry["branch"] = raw["branch"]
     if isinstance(raw.get("auto"), bool):
         entry["auto"] = raw["auto"]
     if raw.get("host") is True and ns not in listed:   # a listed catalog's allowance is implied, and dropped
         entry["host"] = True
-    if isinstance(raw.get("added"), str) and _plain(raw["added"], 40):
+    if _plain(raw.get("added"), 40):
         entry["added"] = raw["added"]
     shadows = raw.get("shadows")
     if kind == "folder" and isinstance(shadows, dict) and _plain(shadows.get("url")) \
@@ -364,6 +369,22 @@ def _entry(raw, listed):
                 entry["shadows"][key] = shadows[key]
     entry.update((key, value) for key, value in raw.items() if key not in ENTRY_KEYS)
     return entry, None, cleaned
+
+
+def _schema_problem(value):
+    """Why this Lab cannot read a document of its own for its `schema`, else None (no `schema` reads as the current one)."""
+    schema = value.get("schema", SCHEMA)
+    if type(schema) is not int or schema < 1:
+        return "it does not say which format it is"
+    if schema > SCHEMA:
+        return "its format is newer than this Lab reads"
+    return None
+
+
+def _header(value, catalogs):
+    """A document of the Lab with the current schema, the other keys of `value` kept, and `catalogs`."""
+    return {"schema": SCHEMA, **{key: item for key, item in value.items() if key not in ("schema", "catalogs")},
+            "catalogs": catalogs}
 
 
 def _load_config():
@@ -379,17 +400,12 @@ def _load_config():
     if why is None and not isinstance(value, dict):
         why = "it is not a JSON object"
     if why is None:
-        schema = value.get("schema", SCHEMA)
-        if type(schema) is not int or schema < 1:
-            why = "it does not say which format it is"
-        elif schema > SCHEMA:
-            why = "its format is newer than this Lab reads"
-        elif not isinstance(value.get("catalogs"), list):
-            why = "it has no list of catalogs"
+        why = _schema_problem(value)
+    if why is None and not isinstance(value.get("catalogs"), list):
+        why = "it has no list of catalogs"
     if why is not None:
         return blank, [(LISTING_PROBLEM.format(why=why), f"could not be read ({why})")]
-    config = {"schema": SCHEMA, **{key: item for key, item in value.items() if key not in ("schema", "catalogs")},
-              "catalogs": []}
+    config = _header(value, [])
     listed = _tracked()[1]
     seen, dropped = set(), []
     for number, raw in enumerate(value["catalogs"]):
@@ -426,19 +442,19 @@ def _load_lock():
         value, why = _json(data)
     if why is None and not (isinstance(value, dict) and isinstance(value.get("catalogs", {}), dict)):
         why = "it is not a record of catalogs"
-    if why is None and type(value.get("schema", SCHEMA)) is int and value.get("schema", SCHEMA) > SCHEMA:
-        why = "its format is newer than this Lab reads"
+    if why is None:
+        why = _schema_problem(value)
     if why is not None:
         return blank, [(RECORD_PROBLEM.format(why=why), f"could not be read ({why})")]
-    lock = {"schema": SCHEMA, **{key: item for key, item in value.items() if key not in ("schema", "catalogs")},
-            "catalogs": {}}
+    lock = _header(value, {})
     dropped = []
     for ns, raw in list(value.get("catalogs", {}).items())[:ENTRIES_LIMIT]:
         if _namespace(ns) and isinstance(raw, dict):
             lock["catalogs"][ns] = _lock_entry(raw, strict=False)
         else:
             dropped.append(ns)
-    problems = [(RECORD_PROBLEM.format(why="a record in it is not one"), "could not be read (a record in it is not one)")] \
+    problems = [(RECORDS_PROBLEM.format(count=len(dropped), are="is" if len(dropped) == 1 else "are"),
+                 f"has {len(dropped)} {'record that' if len(dropped) == 1 else 'records that'} could not be read")] \
         if dropped else []
     return lock, problems
 
@@ -464,28 +480,21 @@ def _dump(document):
     return text
 
 
-def _set_aside(file):
+def _set_aside(file) -> None:
     """Keeps the file `file` as `<name>.bad-<utc>` (with a number if that name is taken) before a write replaces it. A
     regular file is copied, not moved: until the write succeeds the file is still where it was, so a write that fails never
     turns a damaged file into a missing one, which would read as a first run.
     Anything else (a folder, a link, a pipe) is moved. The person's file is never overwritten: when it cannot be kept,
     the write fails."""
-    stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
-    number = 0
-    while True:
-        target = file.with_name(f"{file.name}.bad-{stamp}" + (f"-{number}" if number else ""))
-        if not os.path.lexists(target):
-            break
-        number += 1
+    target = paths.aside_name(file)
     try:
         regular = stat.S_ISREG(os.lstat(file).st_mode)
     except FileNotFoundError:
-        return None
-    if not regular:
+        return
+    if regular:
+        shutil.copy(file, target)   # with its mode: a file edited by hand can hold an address with a token
+    else:
         os.rename(file, target)
-        return target
-    shutil.copy(file, target)   # with its mode: a file edited by hand can hold an address with a token
-    return target
 
 
 def _write(relative, text, problems):
@@ -506,8 +515,7 @@ def _checked_config(config):
     if len(config["catalogs"]) > ENTRIES_LIMIT:
         raise ValueError(f"at most {ENTRIES_LIMIT} catalogs")
     listed = _tracked()[1]
-    document = {"schema": SCHEMA, **{key: item for key, item in config.items() if key not in ("schema", "catalogs")},
-                "catalogs": []}
+    document = _header(config, [])
     for raw in config["catalogs"]:
         entry, why, cleaned = _entry(raw, listed)
         if entry is None:
@@ -532,6 +540,14 @@ def write_config(config: dict) -> None:
         _write(CONFIG_FILE, text, _load_config()[1])
 
 
+def change_entries(change) -> None:
+    """catalogs.json read, its list of entries changed by `change(entries)` into the one it returns, and written back,
+    under the flock so that no other change comes between. A first run starts from an empty list."""
+    with flock():
+        config = read_config() or {"schema": SCHEMA, "catalogs": []}
+        write_config({**config, "catalogs": change(config["catalogs"])})
+
+
 def entries() -> list:
     """The entries of catalogs.json, in the order of the file (the order the catalogs were added, which is the order of
     precedence among them); empty for no file or one that cannot be read."""
@@ -551,12 +567,16 @@ def is_git(ns: str) -> bool:
     return one is not None and one["kind"] == "git"
 
 
+def _ordered(ids):
+    """The namespaces of catalogs.json (`ids`, in the order of the file) in the order they claim names."""
+    first = paths.default_ns()
+    return ([first] if first in ids else []) + [LOCAL] + [ns for ns in ids if ns != first]
+
+
 def precedence() -> list:
     """The namespaces in the order they claim names: the default catalog if the person has it, `local` (the
     personal area, always), then the other catalogs in the order they were added."""
-    ids = [one["id"] for one in entries()]
-    first = paths.default_ns()
-    return ([first] if first in ids else []) + [LOCAL] + [ns for ns in ids if ns != first]
+    return _ordered([one["id"] for one in entries()])
 
 
 # ---------------------------------------------------------------- catalogs.lock
@@ -648,8 +668,7 @@ def read_lock() -> dict:
 def _checked_lock(lock):
     if not isinstance(lock, dict) or not isinstance(lock.get("catalogs"), dict):
         raise ValueError('a lock is {"schema": 1, "catalogs": {namespace: entry}}')
-    document = {"schema": SCHEMA, **{key: item for key, item in lock.items() if key not in ("schema", "catalogs")},
-                "catalogs": {}}
+    document = _header(lock, {})
     for ns, raw in lock["catalogs"].items():
         if not _namespace(ns) or not isinstance(raw, dict):
             raise ValueError(f"not a namespace with a record: {ns!r}")
@@ -677,6 +696,11 @@ def imported(ns: str) -> bool:
 def lock_of(ns: str) -> dict:
     """The lock entry of catalog `ns`, a new copy; the blank entry (no pin, private) for one that has none."""
     return read_lock()["catalogs"].get(ns) or _blank()
+
+
+def name_of(ns: str) -> str:
+    """The name a person knows catalog `ns` by: what the lock cached of its catalog.yml, else its namespace."""
+    return lock_of(ns).get("name") or ns
 
 
 def set_lock(ns: str, **fields) -> dict:
@@ -856,20 +880,31 @@ def units_of(ns: str) -> dict:
 
 # ---------------------------------------------------------------- catalog.yml, read for what it says of itself
 
-def _uncomment(line):
-    """The line without its comment: a # that starts it or follows a space, outside quotes."""
+def _unquoted(text):
+    """(place, character) of each character of `text` outside quoted scalars. A quote opens only where a scalar starts (at
+    the start, or after a blank, [, {, a comma or a colon); '' stays inside a single-quoted scalar and \\" inside a
+    double-quoted one."""
     quote, escaped = None, False
-    for at, char in enumerate(line):
+    for at, char in enumerate(text):
         if escaped:
             escaped = False
         elif quote:
-            if char == "\\" and quote == '"':
+            if (char == "\\" and quote == '"') or (char == quote == "'" and text[at + 1:at + 2] == "'"):
                 escaped = True
             elif char == quote:
                 quote = None
-        elif char in "\"'" and (at == 0 or line[at - 1] in " \t[{,:"):
+        elif char in "\"'" and (at == 0 or text[at - 1] in " \t[{,:"):
             quote = char
-        elif char == "#" and (at == 0 or line[at - 1] in " \t"):
+        else:
+            yield at, char
+
+
+def _uncomment(line):
+    """The line without its comment: a # that starts it or follows a blank, outside quotes."""
+    if "#" not in line:
+        return line
+    for at, char in _unquoted(line):
+        if char == "#" and (at == 0 or line[at - 1] in " \t"):
             return line[:at]
     return line
 
@@ -888,13 +923,9 @@ def _scalar(text):
 
 def _outside(text, char):
     """The places of `char` in `text` that are outside quotes and brackets."""
-    quote, depth, found = None, 0, []
-    for at, one in enumerate(text):
-        if quote:
-            quote = None if one == quote else quote
-        elif one in "\"'":
-            quote = one
-        elif one in "[{":
+    depth, found = 0, []
+    for at, one in _unquoted(text):
+        if one in "[{":
             depth += 1
         elif one in "]}":
             depth -= 1
@@ -905,13 +936,9 @@ def _outside(text, char):
 
 def _closed(text):
     """Whether the flow `text`, which starts with a bracket, ends where that bracket closes (outside quotes)."""
-    quote, depth = None, 0
-    for at, one in enumerate(text):
-        if quote:
-            quote = None if one == quote else quote
-        elif one in "\"'":
-            quote = one
-        elif one in "[{":
+    depth = 0
+    for at, one in _unquoted(text):
+        if one in "[{":
             depth += 1
         elif one in "]}":
             depth -= 1
@@ -1078,7 +1105,7 @@ def display_address(url_or_path: str) -> str:
         host = scheme.group(2).rpartition("@")[2].lower()
         body = _bare_repo(scheme.group(3) or "")
         return f"/{body}" if scheme.group(1).lower() == "file" else f"{host}/{body}".rstrip("/")
-    scp = re.fullmatch(r"[^@:/\s]+@([^:/@\s]+):(.+)", text, re.S)
+    scp = re.fullmatch(r"[^@/]+@([^:/@\s]+):(.+)", text, re.S)
     if scp:
         return f"{scp.group(1).lower()}/{_bare_repo(scp.group(2))}"
     short = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9-]*)/([A-Za-z0-9._-]+)", text)
@@ -1230,12 +1257,9 @@ def _row(ns, one, held, tracked, listed_ids):
 
 def _catalogs():
     """[(namespace, entry or None, lock entry)] in the order of precedence, from one read of each file."""
-    config = _load_config()[0] or {"catalogs": []}
-    by_id = {one["id"]: one for one in config["catalogs"]}
+    by_id = {one["id"]: one for one in entries()}
     held = _load_lock()[0]["catalogs"]
-    first = paths.default_ns()
-    ids = ([first] if first in by_id else []) + [LOCAL] + [ns for ns in by_id if ns != first]
-    return [(ns, by_id.get(ns), held.get(ns) or _blank()) for ns in ids]
+    return [(ns, by_id.get(ns), held.get(ns) or _blank()) for ns in _ordered(by_id)]
 
 
 def inputs() -> dict:

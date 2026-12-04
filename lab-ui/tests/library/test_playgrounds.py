@@ -3,6 +3,7 @@ stop it, on the small project of test_layers, and on a place besides This machin
 fake Cloud. No Docker: commands are collected, not run."""
 
 import gc
+import io
 import json
 import os
 import re
@@ -215,6 +216,9 @@ class Playgrounds(Case):
         welcome["requires"] = {}
         read.update(present=False)
         status.return_value = {"status": "none", "digest": "x"}
+        self.assertEqual(said(), [("Every feature used is included", None)])
+        # Nor is the license model: a valid license whose model is not known until an image is pulled leaves nothing to do
+        read.update({**usable, "features": None, "model_error": "Not known until apim-gateway is pulled"})
         self.assertEqual(said(), [("Every feature used is included", None)])
 
     def test_the_license_features_of_the_apis_of_every_environment_of_a_seed_are_needed(self):
@@ -733,6 +737,23 @@ class Playgrounds(Case):
         with self.assertRaisesRegex(RuntimeError, "^'Stop Kiosk' is still running$"):
             playgrounds.start(self.project, "welcome", ["version:KIOSK"])
         self.assertEqual({path: (self.root / path).read_text(encoding="utf-8") for path in before}, before)
+
+    def test_a_save_of_versions_that_fails_half_way_puts_back_the_envs_it_wrote(self):
+        # The first .env is written, the second cannot be (a full disk): both are what they were, and no job starts
+        before = self.kiosk_switch()
+        write, written = envfiles.write, []
+
+        def fails_second(path, change):
+            written.append(path)
+            if len(written) > 1:
+                raise OSError("No space left on device")
+            write(path, change)
+        self.patch(envfiles, "write", fails_second)
+        with self.assertRaisesRegex(OSError, "^No space left on device$"):
+            playgrounds.start(self.project, "welcome", ["version:KIOSK"])
+        self.assertEqual(len(written), 2)
+        self.assertEqual({path: (self.root / path).read_text(encoding="utf-8") for path in before}, before)
+        self.jobs.start.assert_not_called()
 
     def kiosk_switch(self):
         """The welcome's app and the add-on Kiosk run the same image, on one version variable, which its start switches:
@@ -1446,7 +1467,7 @@ class Deploys(test_places.Places):
 
         def command(cmd, **options):
             if "--ignore-pull-failures" in cmd:   # the pull before an `up`: the images are there
-                return mock.Mock(stdout=iter([]), wait=lambda: 0, returncode=0)
+                return mock.Mock(stdout=io.StringIO(), wait=lambda: 0, returncode=0)
             calls.append((cmd, options))
             if seen:
                 seen(cmd, options)
@@ -1746,7 +1767,7 @@ class Deploying(Deploys):
 
     def test_a_seed_of_its_own_does_not_go_to_a_place(self):
         self.ready()
-        self.refuse_the_seed(trust.SEED_OWN)
+        self.refuse_the_seed(trust.line("N01"))
         with self.assertRaisesRegex(ValueError, f"^Hotels cannot go to {re.escape(DEVELOPMENT)}: Brings its own seed code$"):
             self.deploy()
         self.jobs.start.assert_not_called()
@@ -1754,7 +1775,7 @@ class Deploying(Deploys):
 
     def test_seed_data_that_reads_a_token_does_not_go_to_a_place_either(self):
         self.ready()
-        self.refuse_the_seed(trust.SEED_TOKEN)
+        self.refuse_the_seed(trust.line("N02"))
         with self.assertRaisesRegex(ValueError, ": Seed data reads a token$"):
             self.deploy()
 
@@ -1762,7 +1783,7 @@ class Deploying(Deploys):
         # Even when the place is not asked (a record is older than the policy's word), the seed is never given the token
         self.ready()
         self.patch(playgrounds, "_cannot")
-        self.refuse_the_seed(trust.SEED_OWN)
+        self.refuse_the_seed(trust.line("N01"))
         self.deploy()
         job, calls = self.execute()
         self.assertFalse(job.ok)
@@ -1774,7 +1795,7 @@ class Deploying(Deploys):
         self.ready()
         self.record(PLACE, "APIs")
         self.state = on(self.project, playground="hotels")
-        self.refuse_the_seed(trust.SEED_OWN)
+        self.refuse_the_seed(trust.line("N01"))
         playgrounds.delete_place(self.project, "hotels", PLACE)
         job, calls = self.execute()
         self.assertFalse(job.ok)
@@ -2420,6 +2441,10 @@ class HostChecks(Case):
                 found, why = playgrounds._host_check({"check": "http://localhost:11434/api/tags"})
             self.assertFalse(found)
             self.assertRegex(why, r"^Not reachable \(.+\)$")
+        # A character a request line cannot hold fails before any connection, as a line of its own
+        found, why = playgrounds._host_check({"check": "http://localhost:9/api/tags?model=café"})
+        self.assertFalse(found)
+        self.assertRegex(why, r"^Not reachable \(.+\)$")
 
     def test_only_an_http_or_https_address_is_opened(self):
         secret = self.folder() / "secret.txt"
@@ -2437,6 +2462,8 @@ class HostChecks(Case):
         asked = self.proxied()
         for host in ("localhost", "127.0.0.1"):
             self.assertEqual(playgrounds._host_check({"check": f"http://{host}:{port}/api/tags"}), (True, "Ready"))
+        # The machine's own name as Docker gives it is this machine too: whether it resolves here or not, no proxy is asked
+        playgrounds._host_check({"check": f"http://host.docker.internal:{port}/api/tags"})
         self.assertEqual(asked, [])
 
     def test_another_machine_is_asked_through_the_proxy_of_the_environment(self):

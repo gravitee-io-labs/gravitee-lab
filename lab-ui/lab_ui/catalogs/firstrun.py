@@ -55,13 +55,14 @@ NAP = 60.0   # the longest the worker sleeps: it then looks again at what has no
 PHASES = {"probe": (0.02, 0.05), "fetch": (0.05, 0.85), "stage": (0.85, 0.97), "commit": (0.97, 1.0)}
 
 # The lines of the first start that are not the ones of the catalogue of errors: nobody asked for this catalog, so "then add it again" would be
-# wrong. Every other line is the catalogue of errors', from `gitx.fail`, `install` and `manifest`: each string exists once
+# wrong; and `lab_old`, which `line_of` words from its code alone, the catalogue's own listed line. Every other line is the catalogue of
+# errors', from `gitx.fail`, `install` and `manifest`: each string exists once
 LINES = {
     "git_missing": "Git is not installed. Install it, then try again.",
     "git_old": "Git{have} is too old. Install Git 2.25 or later, then try again.",
     "docker_missing": "Docker is not ready. The catalog downloads once it is.",
     "no_readable_version": "The catalog needs a newer Gravitee Lab. Run make update, then restart the Lab.",
-    "lab_old": "The catalog is not ready for this version of the Lab. Try again later.",
+    "lab_old": manifest.NOT_READY,
     "failed": "The catalog could not be downloaded. Try again.",
 }
 REWORDED = ("git_missing", "git_old", "docker_missing", "no_readable_version", "no_access")   # what a failure of the first start words again
@@ -75,10 +76,6 @@ _lines = {}   # id -> (code, line) of the last failure of this process: the prec
 def opted_out() -> bool:
     """Whether LAB_NO_FIRST_RUN says to do nothing at start."""
     return os.environ.get(OPT_OUT, "").strip().lower() in ("1", "true", "yes", "on")
-
-
-def _utc() -> str:
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
 
 def delay(failures: int) -> float:
@@ -100,11 +97,7 @@ def _waiting() -> List[dict]:
 def _intent(row: dict) -> dict:
     """The entry of catalogs.json for a catalog the file lists: its id and address, no pin yet, checked
     automatically. No allowance is written for it: a listed catalog has it by being listed."""
-    entry = {"id": row["id"], "kind": "git", "url": row["url"]}
-    if row.get("branch"):
-        entry["branch"] = row["branch"]
-    entry.update(auto=True, added=_utc())
-    return entry
+    return {**_stand_in(row["id"], None, row), "auto": True, "added": paths.utc()}
 
 
 def _mark() -> None:
@@ -253,11 +246,6 @@ def _shown(entry: dict) -> str:
 
 # ---------------------------------------------------------------- one download
 
-def _contract() -> dict:
-    """The level this Lab reads: its lock's (understood.levels); 1 and 1 without a lock."""
-    return understood.levels() or {"contract": 1, "contract_min": 1}
-
-
 def _stand_in(ns: str, entry: Optional[dict], row: Optional[dict]) -> dict:
     """The entry a catalog is read at: its own in catalogs.json, or for a listed catalog the person does not have the one
     its commit will write (`not_listed` for any other)."""
@@ -268,11 +256,10 @@ def _stand_in(ns: str, entry: Optional[dict], row: Optional[dict]) -> dict:
     return {"id": ns, "kind": "git", "url": row["url"], **({"branch": row["branch"]} if row.get("branch") else {})}
 
 
-def _download(ns: str, entry: Optional[dict], row: Optional[dict]) -> None:
+def _download(ns: str, entry: Optional[dict], row: Optional[dict], stand_in: dict) -> None:
     """The download and install of a catalog with no copy. `entry` is its entry in catalogs.json (None for a listed catalog
-    the person does not have, whose entry `install.commit_add` writes) and `row` the file's row for it (None when the
-    catalog is not listed)."""
-    stand_in = _stand_in(ns, entry, row)
+    the person does not have, whose entry `install.commit_add` writes), `row` the file's row for it (None when the
+    catalog is not listed) and `stand_in` the entry it is read at (`_stand_in`)."""
     address = _address(stand_in)
     if address is None:
         raise gitx.fail("bad_address")
@@ -290,7 +277,7 @@ def _download(ns: str, entry: Optional[dict], row: Optional[dict]) -> None:
     try:
         tip = bare.fetch(address, remote["branch"], store_path, progress=lambda fraction: _set(ns, "fetch", fraction))
         roots = bare.roots(store_path, tip)
-        contract = _contract()
+        contract = understood.levels()
         offered = manifest.offer(store_path, tip, contract["contract"], contract["contract_min"], address,
                                  readable=install.readable(store_path))
         commit, tip_state = offered.commit, offered.tip
@@ -324,14 +311,16 @@ def _read(staged, address: gitx.Address, contract: dict, ns: str, listed: bool) 
     """catalog.yml of the staged tree, read as an Add reads it and checked to be the catalog expected: this
     Lab reads its legacy level and every key of it (a key it does not know needs a newer Gravitee Lab), and its `id` is the
     one asked for (`wrong_catalog`)."""
-    here = [one["id"] for one in defaults.read() if registry.display_address(one["url"]) == address.display]
-    borrowed = [one["name"] for one in defaults.read() if one["id"] not in here]
+    rows = defaults.read()
+    here = [one["id"] for one in rows if registry.display_address(one["url"]) == address.display]
+    borrowed = [one["name"] for one in rows if one["id"] not in here]
     meta = manifest.read_catalog(os.path.relpath(Path(staged.path) / manifest.FILE, paths.ROOT), address, borrowed, published=True)
     refusal = manifest.compat_error(meta["lab"], contract["contract"], contract["contract_min"], listed)
     if refusal is not None:
         raise refusal
-    if manifest.unread(meta):
-        raise manifest.not_understood(manifest.unread(meta))
+    found = manifest.unread(meta)
+    if found:
+        raise manifest.not_understood(found)
     if meta["id"] != ns:
         raise install.not_expected(address.repo or address.display)
     return meta
@@ -381,7 +370,7 @@ def provision(ns: str) -> dict:
         row = next((one for one in defaults.read() if one["id"] == ns), None)
         stand_in = _stand_in(ns, entry, row)
         try:
-            _download(ns, entry, row)
+            _download(ns, entry, row, stand_in)
         except CatalogError as error:
             if error.code == "already_added":   # another process finished it while this fetched
                 return _row(ns)

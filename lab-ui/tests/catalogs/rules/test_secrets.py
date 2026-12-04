@@ -180,6 +180,9 @@ class Patterns(unittest.TestCase):
              {"addons/hello/.env.example": "# settings\nDB_PASSWORD=hunter2\nDB_USER=app\nTOKEN_URL=https://x\nEMPTY_SECRET=\n"
                                            "REF_PASSWORD=${OTHER}\nPASSWORD_FILE=/run/x\n"})
         self.assertEqual([], run(secrets, {".env.example": "EMPTY_PASSWORD=\nA=1\n# PASSWORD=commented\n"}))
+        flood = "".join(f"K{number}_PASSWORD=x\n" for number in range(secrets.PER_FILE + 5))
+        out = run(secrets, {"addons/hello/.env.example": flood})
+        self.assertEqual(list(range(1, secrets.PER_FILE + 1)), [each.line for each in out if each.code == "SE04"], "a flood is cut")
 
     def test_se04_what_the_lab_reads_and_a_setting_are_not_literals(self):
         body = ("x-gravitee:\n  name: Demo\n  tested:\n    - APIM_VERSION: \"4.1\"\n  accounts:\n    - for: me\n      password: *demo\n"

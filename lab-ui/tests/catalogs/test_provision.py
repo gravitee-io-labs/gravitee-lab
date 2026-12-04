@@ -22,7 +22,7 @@ from unittest import mock
 from lab_ui.docker import compose, envfiles
 from lab_ui.library import check, layers, project
 from lab_ui import paths
-from lab_ui.catalogs import defaults, firstrun, gitx, install, manifest, registry, service
+from lab_ui.catalogs import defaults, firstrun, gitx, install, manifest, registry, service, understood
 from lab_ui.catalogs import store as bare
 from lab_ui.catalogs.registry import CatalogError
 
@@ -111,7 +111,7 @@ class Served:
         self.patch(gitx, "_ending", False)   # a test of the exit function elsewhere leaves it for good
         self.patch(manifest, "read_catalog", read_catalog)
         self.patch(defaults, "_address", file_address)
-        self.patch(firstrun, "_contract", return_value=dict(CONTRACT))
+        self.patch(understood, "levels", return_value=dict(CONTRACT))
         self.patch(firstrun, "PROGRESS", {})
         self.patch(firstrun, "_lines", {})
         self.patch(firstrun, "_worker", None)
@@ -398,7 +398,7 @@ class Provision(Served, Case):
         self.assertIsNone(self.lock().get("pin"), "the older version is not installed in its place")
 
     def test_a_catalog_older_than_this_lab_reads_has_the_listed_wording(self):
-        self.patch(firstrun, "_contract", return_value={"contract": 3, "contract_min": 2})
+        self.patch(understood, "levels", return_value={"contract": 3, "contract_min": 2})
         error = self.first_start_fails()
         self.assertEqual(error.code, "lab_old")
         self.assertEqual(error.message, "The catalog is not ready for this version of the Lab. Try again later.")
@@ -791,8 +791,6 @@ class Provision(Served, Case):
         for code, address, have, line in table:
             with self.subTest(code=code, have=have):
                 self.assertEqual(firstrun.line_of(code, address, have), line)
-        self.assertEqual(firstrun.LINES["lab_old"], manifest.compat_error(0, 1, 1, listed=True).message,
-                         "the listed wording of the old catalog is said once, here and in manifest")
 
 
 class Beat(Served, Case):

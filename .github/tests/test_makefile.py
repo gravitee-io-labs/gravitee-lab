@@ -57,13 +57,13 @@ class MakefileTest(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def make(self, *arguments, **environment):
-        """(exit code, what it printed) of make with these arguments, in the scratch folder. The environment is the
-        caller's without what would change the Makefile's behavior, or make's own words when this runs from make."""
+    def make(self, *arguments, answer="", **environment):
+        """(exit code, what it printed) of make with these arguments, in the scratch folder, `answer` typed. The environment
+        is the caller's without what would change the Makefile's behavior, or make's own words when this runs from make."""
         env = {name: value for name, value in os.environ.items()
                if name not in ("PYTHON", "PYTHON3", "COMPOSE_FILE", "MAKEFLAGS", "MFLAGS", "MAKELEVEL", "NO_COLOR")}
         env.update(PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}", FAKE_DOCKER_LOG=str(self.log), **environment)
-        done = subprocess.run(["make", *arguments], cwd=self.folder, env=env, capture_output=True, text=True)
+        done = subprocess.run(["make", *arguments], cwd=self.folder, env=env, capture_output=True, text=True, input=answer)
         return done.returncode, done.stdout + done.stderr
 
     # make help
@@ -101,6 +101,11 @@ class MakefileTest(unittest.TestCase):
         self.assertEqual(["am", "apim"], sorted(path.name for path in (self.folder / "plugins").iterdir()))
         self.assertEqual((0, ""), self.make("init", PYTHON="python3"))
 
+    def test_explain_says_more_about_the_code_a_check_names_as_its_verdict_says(self):
+        code, out = self.make("-n", "explain", "CODE=ST05")
+        self.assertEqual(0, code, out)
+        self.assertIn("lab-ui/catalog.py explain ST05", out)
+
     def test_update_pulls_fast_forward_only_and_then_downloads_the_catalogs(self):
         code, out = self.make("-n", "update")
         self.assertEqual(0, code, out)
@@ -113,6 +118,27 @@ class MakefileTest(unittest.TestCase):
         self.assertEqual(0, code, out)
         calls = [call for call in self.log.read_text().splitlines() if call.startswith("compose -p")]
         self.assertEqual(calls, ["compose -p gravitee rm --stop --force -v", "compose -p gravitee down"])
+
+    def test_reset_empties_what_seeds_recorded_and_writes_nothing_through_a_link_a_container_left(self):
+        playgrounds = self.folder / ".lab" / "catalogs" / "x" / "playgrounds"
+        outside = self.folder / "outside.txt"
+        outside.write_text("keep")
+        for name in ("linked", "folder", "plain"):
+            (playgrounds / name).mkdir(parents=True)
+        (playgrounds / "linked" / ".state").mkdir()
+        (playgrounds / "linked" / ".state" / "created.json").symlink_to(outside)
+        (playgrounds / "folder" / ".state").symlink_to(self.folder)   # its created.json is outside.txt's neighbor
+        (self.folder / "created.json").write_text("keep")
+        (playgrounds / "plain" / ".state").mkdir()
+        (playgrounds / "plain" / ".state" / "created.json").write_text('[{"x": 1}]')
+        self.assertNotEqual(0, self.make("reset", answer="no\n")[0])
+        self.assertNotIn("down -v", self.log.read_text() if self.log.exists() else "")
+        code, out = self.make("reset", answer="yes\n")
+        self.assertEqual(0, code, out)
+        self.assertIn("compose -p gravitee down -v", self.log.read_text().splitlines())
+        self.assertEqual("[]\n", (playgrounds / "plain" / ".state" / "created.json").read_text())
+        self.assertEqual("keep", outside.read_text())
+        self.assertEqual("keep", (self.folder / "created.json").read_text())
 
     def test_a_target_by_project_name_names_no_file(self):
         # From Compose 5.8.1, a COMPOSE_FILE that is set names files to read even with -p, and one that is unset is taken

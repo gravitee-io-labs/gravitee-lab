@@ -27,8 +27,9 @@ It uses what your machine has, adds only what is missing, then opens the Lab UI 
    name that holds something else stops it.
 3. **Settings**: it makes `.env` and the demo certificates (`make init`).
 4. **Command**: it links the command `gravitee-lab` into `~/.local/bin`. When that folder is not on your `PATH`, it adds one
-   line, marked `# Added by Gravitee Lab`, to the profile of your shell (`~/.zshrc`, `~/.bashrc`, `~/.bash_profile` on
-   macOS, fish's `conf.d`, or `~/.profile`): open a new terminal to use the command.
+   line, marked `# Added by Gravitee Lab`, to the profile of your shell: `~/.zshrc`; `~/.bashrc`, or on macOS the first of
+   `~/.bash_profile`, `~/.bash_login` and `~/.profile` that exists (else a new `~/.bash_profile`); fish's `conf.d`; or
+   `~/.profile`. Open a new terminal to use the command.
 
 Run it again at any time: it skips what is done and never deletes anything. Next time, run `gravitee-lab`. Keep the terminal
 open while you use the Lab UI: Ctrl+C stops the Lab UI, and the containers keep running.
@@ -107,9 +108,9 @@ what your computer has and adds only what is missing:
 
 Run it again at any time: it skips what is done and never deletes anything. Keep its window open while you use the lab:
 Ctrl+C stops the Lab UI, and the containers keep running. `GRAVITEE_LAB_DISTRO` names the distribution to use, and the
-settings of `install.sh` (`GRAVITEE_LAB_BRANCH`, `GRAVITEE_LAB_DIR`, `GRAVITEE_LAB_YES`) pass through. The commands of this
-page run in the distribution: open it from the Start menu, then `cd ~/gravitee-lab`, or run `gravitee-lab` there. PowerShell, cmd
-and Git Bash cannot run the lab. Items that run AI models through Ollama on Windows are untested.
+settings of `install.sh` in the table above pass through. The commands of this page run in the distribution: open it from
+the Start menu, then `cd ~/gravitee-lab`, or run `gravitee-lab` there. PowerShell, cmd and Git Bash cannot run the lab.
+Items that run AI models through Ollama on Windows are untested.
 
 To read the script before it runs, download it, open it, then run it:
 

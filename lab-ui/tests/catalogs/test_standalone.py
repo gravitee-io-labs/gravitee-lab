@@ -5,13 +5,14 @@ receives it does: what it holds, what it leaves out, and a Compose file that Com
 
 import base64
 import io
+import re
 import shutil
 import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
 
-from lab_ui import paths
+from lab_ui import paths, products
 from lab_ui.catalogs import standalone
 from lab_ui.docker import compose, envfiles
 from lab_ui.library import check, files, project
@@ -55,6 +56,7 @@ class Pieces(Case):
     def test_a_service_is_written_in_the_forms_a_person_writes(self):
         service = {"command": None, "labels": None, "networks": {"edge": None, "internal": None},
                    "ports": [{"mode": "ingress", "host_ip": "127.0.0.1", "target": 8000, "published": "8193", "protocol": "tcp"},
+                             {"mode": "ingress", "host_ip": "127.0.0.1", "target": 8090, "protocol": "tcp"},
                              {"target": 53, "protocol": "udp"}],
                    "volumes": [{"type": "bind", "source": "./seed", "target": "/seed", "read_only": True, "bind": {}},
                                {"type": "volume", "source": "data", "target": "/data", "volume": {}},
@@ -63,7 +65,7 @@ class Pieces(Case):
                    "build": {"context": "./apps/web", "dockerfile": "Dockerfile"}, "image": "web:1", "restart": "no"}
         tidy = standalone._tidy(service)
         self.assertEqual(list(tidy), ["image", "build", "restart", "depends_on", "volumes", "ports", "networks"])
-        self.assertEqual(tidy["ports"], ["127.0.0.1:8193:8000", "53/udp"])
+        self.assertEqual(tidy["ports"], ["127.0.0.1:8193:8000", "127.0.0.1::8090", "53/udp"])
         self.assertEqual(tidy["volumes"], ["./seed:/seed:ro", "data:/data", {"type": "tmpfs", "target": "/tmp"}])
         self.assertEqual((tidy["depends_on"], tidy["build"], tidy["networks"]), (["db"], "./apps/web", ["edge", "internal"]))
         kept = standalone._tidy({"depends_on": {"db": {"condition": "service_healthy", "required": True}}})
@@ -140,6 +142,12 @@ class Pieces(Case):
         services = {"gw": {"environment": {"gravitee_alerts_alertengine_enabled": "true"}}}
         standalone._without(services, set())
         self.assertEqual(services["gw"]["environment"], {"gravitee_alerts_alertengine_enabled": "true"}, "kept, it stays linked")
+        core = fixtures.CORE.read_text(encoding="utf-8")
+        self.assertIn(f"\n  {products.ALERT_ENGINE}:\n", core, "the service of the core it leaves out")
+        link = re.search(r"^x-alert-engine-client:.*\n((?:  .*\n)+)", core, re.M).group(1)
+        services = {"gw": {"environment": {line.split(":")[0].strip(): "x" for line in link.splitlines()}}}
+        standalone._without(services, {products.ALERT_ENGINE})
+        self.assertEqual(services["gw"]["environment"], {"gravitee_alerts_alertengine_enabled": "false"}, "the core's link, whole")
 
 
 class Folder(Case):
@@ -347,7 +355,7 @@ class Folder(Case):
         compose_file.write_text(compose_file.read_text().replace(
             "      - ./.state:/state   # What the seed created, to remove it later",
             "      - ./.state:/state   # What the seed created, to remove it later\n      - ./.state/certs:/certs\n      - ./secrets:/output\n"
-            "      - ./config/app.yml:/etc/app.yml:ro"), encoding="utf-8")
+            "      - ./config/app.yml:/etc/app.yml:ro,z"), encoding="utf-8")
         for rel, body in ((".state/certs/server.key", "KEY"), ("secrets/kubeconfig.yaml", "KUBE"), ("config/app.yml", "port: 1\n"),
                           ("apps/web/.env.production", "SECRET"), ("apps/web/.git/config", "x"), ("apps/web/.env.example", "A=1\n")):
             (shop / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -361,11 +369,12 @@ class Folder(Case):
                      "shop/shop/apps/web/.git/config", "shop/shop/apps/web/link.txt"):
             self.assertNotIn(gone, names)
         self.assertIn("shop/shop/config/app.yml", names, "a file mounted read only is what the service reads: it travels")
+        self.assertIn("selinux: z", (folder / "docker-compose.yml").read_text(), "the options of a bind travel with it")
         self.assertIn("shop/shop/apps/web/.env.example", names)
         # The folders a container writes to hold nothing in the archive: Compose makes them at the first start, as on a new Lab
         self.assertEqual([name for name in names if "/.state/" in name or "/secrets/" in name], [])
 
-    def test_a_dockerignore_that_lets_files_back_in_is_left_to_the_build(self):
+    def test_a_dockerignore_is_left_to_the_build(self):
         web = paths.ROOT / Path(fixtures.unit_file("fixture", "playground", "shop")).parent / "apps" / "web"
         web.chmod(web.stat().st_mode | 0o200)
         (web / ".dockerignore").write_text("*\n!Dockerfile\n!index.html\n", encoding="utf-8")
@@ -373,6 +382,13 @@ class Folder(Case):
         _, names, _ = self.unpacked()
         self.assertIn("shop/shop/apps/web/Dockerfile", names)
         self.assertIn("shop/shop/apps/web/index.html", names)
+        (web / ".dockerignore").write_text("Dockerfile\nREADME.md\n.dockerignore\n", encoding="utf-8")
+        (web / "src").mkdir(exist_ok=True)
+        (web / "src" / "README.md").write_text("nested", encoding="utf-8")
+        project.forget()
+        _, names, _ = self.unpacked()
+        for kept in ("Dockerfile", ".dockerignore", "src/README.md"):
+            self.assertIn(f"shop/shop/apps/web/{kept}", names, "Docker sends it to the build, or matches the name at the root only")
 
     def test_a_plugin_is_carried_by_its_exact_name_at_its_highest_version(self):
         apim = paths.ROOT / "plugins" / "apim"

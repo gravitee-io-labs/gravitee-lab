@@ -1,11 +1,19 @@
-"""Conventions of the core's Compose file that need no running stack: what the gateway mounts and what the health checks run.
-The file is read as text. The conventions of the items are tested by the catalog that brings them."""
+"""Conventions of the core's Compose file that need no running stack: what the gateway mounts, that its keystore opens with the
+password Compose gives it, and what the health checks run. The file is read as text. The conventions of the items are tested
+by the catalog that brings them."""
 
+import os
 import re
+import shutil
+import subprocess
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "lab-ui"))
+from lab_ui.docker import envfiles  # noqa: E402
 
 
 def service_block(text, name):
@@ -27,6 +35,24 @@ class GatewayMountsTest(unittest.TestCase):
         self.assertEqual(["/opt/graviteeio-gateway/mtls/server.p12", "/opt/graviteeio-gateway/mtls/ca.pem"], paths)
         for path in paths:
             self.assertIn(f":{path}:ro", self.gateway)
+
+    @unittest.skipUnless(shutil.which("openssl"), "openssl is not installed")
+    def test_the_keystore_opens_with_the_password_compose_gives_the_gateway(self):
+        self.assertIn("gravitee_servers_1_ssl_keystore_password: ${MTLS_KEYSTORE_PASSWORD:-gravitee}", self.gateway)
+        # As the Lab UI's settings write it, and as a person writes one by hand
+        for line, password in ((envfiles.quote("all ' \" $ \\ # of them") + "   # mine", "all ' \" $ \\ # of them"),
+                               ("pw # mine", "pw")):
+            with self.subTest(line=line), tempfile.TemporaryDirectory() as folder:
+                certs = Path(folder) / "certs" / "mtls"
+                certs.mkdir(parents=True)
+                shutil.copy(ROOT / "certs" / "mtls" / "generate.sh", certs)
+                (Path(folder) / ".env").write_text(f"MTLS_KEYSTORE_PASSWORD=other\nMTLS_KEYSTORE_PASSWORD={line}\n")
+                made = subprocess.run(["sh", "generate.sh"], cwd=certs, env={"PATH": os.environ["PATH"]}, capture_output=True,
+                                      text=True, timeout=120)
+                self.assertEqual(made.returncode, 0, made.stderr)
+                opened = subprocess.run(["openssl", "pkcs12", "-in", "server.p12", "-passin", f"pass:{password}", "-noout"],
+                                        cwd=certs, capture_output=True, text=True, timeout=60)
+                self.assertEqual(opened.returncode, 0, opened.stderr)
 
 
 class HealthChecksTest(unittest.TestCase):

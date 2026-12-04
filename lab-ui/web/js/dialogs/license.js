@@ -2,19 +2,19 @@
 // dialog behind them, and its form that saves a license file or its text. What a row that needs a feature says of it
 // is the server's (`note`).
 
-import { $, $$, esc, icon, setHTML, loading, api, store, copyButton } from "../core.js";
-import { toast, emptyHtml, actionButton, paintActions, paintBusy, dockerDown, applyBadge } from "../components/ui.js";
+import { $, $$, esc, icon, setHTML, loading, api, store, copyButton, base64 } from "../core.js";
+import { toast, emptyHtml, actionButton, paintActions, paintBusy, dockerDown, applyBadge, fileDrop } from "../components/ui.js";
 import { runJob, busy } from "../activity/jobs.js";
 import { openFile } from "./editor.js";
 
-const ACRONYMS = ["mfa", "oem"];   // words of a tier or pack id that are written in capitals
 // Each status of the license as the dialog's head says it, with its tone: an issue only for what keeps Enterprise
 // features off although a license is set; no license is the Community edition
 const STATUS = { none: ["No license", ""], unreadable: ["Unreadable", "err"], invalid: ["Invalid signature", "err"],
   expired: ["Expired", "err"], expiring: ["Expiring", "warn"], valid: ["Valid", "ok"] };
 // What /api/license answered, and the request on its way: who the license is for, its tier, and what it counts with
 // the license model (packs, features, model), null without one, `model_error` saying why and `pull` naming the image
-// to pull when that is what it takes. `read`: the license it was read for, as the state says it.
+// to pull when that is what it takes; `names`, how a person reads each pack and the tier. `read`: the license it was
+// read for, as the state says it.
 let info = null, pending = null, read = "";
 let filter = "all", showOwner = false;
 let plugins = {};                  // product id -> {plugin: the license feature it needs}, among the installed ones
@@ -25,17 +25,17 @@ const openFeatures = new Set();    // the features that show their plugins, as "
 // expired, expiring, valid), expires, days_left, problem, tone, applied}; null without a variable that holds one
 const saved = () => store.state?.license || null;
 const variable = () => store.state?.platform.license_var || "";
+// Whether a person is invited to a Gravitee Cloud account or a license: not with one, nor as a Gravitee employee (GRAVITEE_EMPLOYEE), nor
+// before it is read
+const invites = () => !!info && !info.error && !info.present && !info.employee;
 // Expiry dates are instants: shown in UTC, as the license was issued
 const date = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // What a reading of the license is for: another license saved is read again
 const version = (lic) => (lic ? `${lic.status} ${lic.expires}` : "");
 
-// "enterprise-mfa" reads "Enterprise MFA"; a product's id is written in capitals too
-function title(id) {
-  const capitals = [...ACRONYMS, ...(store.state?.products || []).map((p) => p.id)];
-  return id.split("-").map((w, i) => capitals.includes(w) ? w.toUpperCase() : i ? w : w[0].toUpperCase() + w.slice(1)).join(" ");
-}
+// A pack or the tier as a person reads it, named by the server ("enterprise-mfa" reads "Enterprise MFA")
+const title = (id) => info?.names?.[id] || id;
 
 function load() {
   if (pending) return pending;
@@ -125,9 +125,9 @@ function pluginsByFeature() {
 // read its model, when that is what it takes
 function renderState() {
   const lic = saved(), [word, tone] = lic ? STATUS[lic.status] : ["–", ""];
-  const pill = $("#license-state");
-  pill.className = `state ${tone}`;
-  pill.textContent = word;
+  const state = $("#license-state");
+  state.className = `state ${tone}`;
+  state.textContent = word;
   setHTML($("#license-late"), lic?.applied === false ? applyBadge(lic.reason) : "");
   // Its field in .env, named for what it is for: adding the first one, or changing the one there
   $("#license-settings span").textContent = !lic || lic.status === "none" ? "Add license" : "Change license";
@@ -154,7 +154,8 @@ function modelWhy() {
 const SELF_HOSTED_URL = "https://www.gravitee.io/self-hosted-trial";
 // The Cloud has no link of its own here: its button opens the form that connects an account, which asks whether there is one already and
 // offers the trial of 14 days if there is not
-const GET_ONE = `<p class="license-intro">Community edition: Enterprise features are off</p>
+const INTRO = '<p class="license-intro">Community edition: Enterprise features are off</p>';
+const GET_ONE = `${INTRO}
   <div class="license-cta" role="group" aria-label="Get a license">
     <section class="cta-card">
       <span class="cta-icon">${icon("cloud")}</span>
@@ -175,7 +176,7 @@ function renderFacts() {
   // Without a license, where to get one; the place stays when there is one, empty
   const none = !info.error && !info.present;
   $(".license", dialog).classList.toggle("none", none);
-  setHTML($("#license-cta"), none && !info.employee ? GET_ONE : none ? '<p class="license-intro">Community edition: Enterprise features are off</p>' : "");
+  setHTML($("#license-cta"), invites() ? GET_ONE : none ? INTRO : "");
   if (none) {
     setHTML($("#license-facts"), "");
     return;
@@ -219,10 +220,10 @@ function renderPacks() {
   if (!info?.model) { setHTML(list, ""); return; }
   const q = $("#license-search").value.trim().toLowerCase();
   const used = pluginsByFeature();
-  const packs = Object.entries(info.model.packs).map(([id, features]) => ({ id, features: [...new Set(features)] }));
+  const packs = Object.entries(info.model.packs).map(([id, features]) => ({ id, name: title(id), features: [...new Set(features)] }));
   const inPacks = new Set(packs.flatMap((p) => p.features));
   const extra = info.extra_features.filter((f) => !inPacks.has(f));
-  if (extra.length) packs.push({ id: "additional-features", features: extra, extra: true });
+  if (extra.length) packs.push({ id: "additional-features", name: "Additional features", features: extra, extra: true });
 
   const included = (p) => p.extra || info.packs.includes(p.id);
   const source = (p) => p.extra || info.extra_packs.includes(p.id) && !info.tier_packs.includes(p.id) ? "Added" : "Tier";
@@ -232,13 +233,13 @@ function renderPacks() {
   const complete = (p) => p.got === p.features.length;
   // The packs of the license that give a feature, by name; a feature the license lists itself has none
   const owned = packs.filter((p) => !p.extra && included(p));
-  const via = (f) => owned.filter((p) => p.features.includes(f)).map((p) => title(p.id));
+  const via = (f) => owned.filter((p) => p.features.includes(f)).map((p) => p.name);
   const covered = (p) => !included(p) && complete(p);
   const coveredBy = (p) => [...new Set(p.features.flatMap(via))].sort();
 
   const shown = packs
     .filter((p) => filter === "all" || (filter === "included") === complete(p))
-    .map((p) => ({ ...p, hits: q ? (title(p.id).toLowerCase().includes(q) ? p.features : p.features.filter(featureMatch)) : p.features }))
+    .map((p) => ({ ...p, hits: q ? (p.name.toLowerCase().includes(q) ? p.features : p.features.filter(featureMatch)) : p.features }))
     .filter((p) => p.hits.length)
     .sort((a, b) => included(b) - included(a) || complete(b) - complete(a) || a.id.localeCompare(b.id));
 
@@ -265,7 +266,7 @@ function renderPacks() {
       <div class="pack-row" ${fold}>
         <span class="s-toggle">${q ? "" : icon("chevron")}</span>
         <span class="lic ${on ? "yes" : "no"}">${icon(on ? "check" : "close")}</span>
-        <span class="pack-name">${esc(p.extra ? "Additional features" : title(p.id))}</span>
+        <span class="pack-name">${esc(p.name)}</span>
         ${on ? `<span class="pill">${source(p)}</span>` : covered(p)
           ? `<span class="pill" data-tip="${esc(coveredBy(p).length ? `Not in the license: its features come with ${coveredBy(p).join(", ")}`
             : "Not in the license: the license lists its features itself")}">Covered</span>` : ""}
@@ -290,12 +291,6 @@ function render() {
 // What the variable holds is the license in base64. A file is the license itself, or already its base64 (a key
 // kept as text): either way the variable gets base64. Pasted text is taken as base64 when it is, else encoded.
 const BASE64 = /^[A-Za-z0-9+/]+={0,2}$/;
-// In pieces, which a long argument list would not take whole
-export const base64 = (bytes) => {
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-};
 function encode(bytes) {
   const text = new TextDecoder().decode(bytes).replace(/\s+/g, "");
   return text.length % 4 === 0 && BASE64.test(text) ? text : base64(bytes);
@@ -377,7 +372,7 @@ dialog.innerHTML = `
   </div>
   <form class="license-form" id="license-form" hidden>
     <div class="field"><span class="field-label">File</span>
-      <div class="license-drop" id="license-drop">${icon("file")}<span id="license-file-name"></span>
+      <div class="file-drop" id="license-drop">${icon("file")}<span id="license-file-name"></span>
         <button type="button" class="btn" id="license-choose">Choose</button>
         <input type="file" id="license-file" accept=".txt,.key" hidden></div></div>
     <div class="field top"><label for="license-text">Text</label>
@@ -417,29 +412,16 @@ dialog.addEventListener("click", (e) => {
 });
 $("#license-settings").addEventListener("click", () => openForm(true));
 $("#license-cancel").addEventListener("click", () => openForm(false));
-$("#license-choose").addEventListener("click", () => $("#license-file").click());
-$("#license-file").addEventListener("change", (e) => takeFile(e.target.files[0]));
 $("#license-text").addEventListener("input", () => {
   given = null;
   drawForm();
 });
 // A file dropped anywhere on the form
-$("#license-form").addEventListener("dragover", (e) => {
-  e.preventDefault();
-  $("#license-drop").classList.add("over");
-});
-$("#license-form").addEventListener("dragleave", (e) => {
-  if (!e.currentTarget.contains(e.relatedTarget)) $("#license-drop").classList.remove("over");
-});
-$("#license-form").addEventListener("drop", (e) => {
-  e.preventDefault();
-  $("#license-drop").classList.remove("over");
-  takeFile(e.dataTransfer.files[0]);
-});
+fileDrop($("#license-form"), $("#license-drop"), takeFile);
 $("#license-form").addEventListener("submit", (e) => e.preventDefault());
 $("#license-save-slot").addEventListener("click", (e) => {
   const button = e.target.closest("#license-save");
-  if (button && !button.disabled) saveLicense();
+  if (button) saveLicense();
 });
 // The core's settings, at the field that holds the license: this dialog makes way for the editor
 $("#license-env").addEventListener("click", () => {
@@ -496,4 +478,4 @@ store.subscribe((state) => {
   if (dialog.open) renderState();
 });
 
-export const License = { load, show, chip, pill, summary };
+export const License = { load, show, chip, pill, summary, invites };

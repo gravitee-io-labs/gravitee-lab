@@ -31,11 +31,12 @@ LINES = 2000    # lines of a message that are read
 LINE = 2000     # characters of a line that are read
 BOTS = r"(?:copilot[\w-]*|devin-ai-integration|claude|gemini-code-assist|cursor|codex|openai[\w-]*|sweep-ai)"
 
-# The addresses of tools that write commits or put themselves in them, in lower case
+# The addresses of tools that write commits or put themselves in them, in lower case. A GitHub login with `[bot]` is an app's,
+# which no person can take; `copilot` is the one tool that commits as a user account
 ADDRESSES = re.compile(
     r"noreply@anthropic\.com|cursoragent@cursor\.com|noreply@cursor\.(?:com|sh)|noreply@openai\.com|codex@openai\.com|"
     r"noreply@aider\.chat|copilot@github\.com|"
-    r"(?:\d{1,12}\+)?" + BOTS + r"(?:\[bot\])?@users\.noreply\.github\.com")
+    r"(?:\d{1,12}\+)?(?:copilot|" + BOTS + r"\[bot\])@users\.noreply\.github\.com")
 # The credit forms of a name: the tool and what it calls itself (a first name alone is none), and the bots of the AI agents
 NAMES = re.compile(
     r"claude code|claude (?:opus|sonnet|haiku)[\w .-]{0,40}|github copilot|copilot swe agent|cursor agent|openai codex|chatgpt|"

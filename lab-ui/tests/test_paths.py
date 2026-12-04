@@ -39,7 +39,8 @@ class SeedApis(Case):
 
 
 class Records(Case):
-    """A file written whole reaches the disk before it takes its name; a record of this machine that does not read is kept aside."""
+    """A file written whole reaches the disk before it takes its name; a record of this machine is written with its folder, and
+    one that does not read is kept aside under a name of its own; the times records keep."""
 
     def setUp(self):
         self.folder(paths)
@@ -68,6 +69,27 @@ class Records(Case):
         self.file.write_text("[" * 100000, encoding="utf-8")   # too deep for json: no RecursionError leaves the reader
         self.assertIsNone(paths.read_record(self.file))
         self.assertEqual(len(list(self.file.parent.glob("kiosk.json.bad-*"))), 2)
+
+    def test_a_time_is_written_in_utc_as_iso_and_compact(self):
+        at = 1792229400   # 2026-10-17T09:30:00Z
+        self.assertEqual((paths.utc(at), paths.stamp(at)), ("2026-10-17T09:30:00Z", "20261017T093000Z"))
+        self.assertRegex(paths.utc(), r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+
+    def test_a_file_kept_aside_takes_the_first_free_name(self):
+        with unittest.mock.patch.object(paths, "stamp", return_value="20261017T093000Z"):
+            names = []
+            for _ in range(3):
+                names.append(paths.aside_name(self.file).name)
+                self.file.with_name(names[-1]).touch()
+        self.assertEqual(names, ["kiosk.json.bad-20261017T093000Z", "kiosk.json.bad-20261017T093000Z-1",
+                                 "kiosk.json.bad-20261017T093000Z-2"])
+
+    def test_a_record_is_written_with_its_folder_sorted_and_read_back(self):
+        file = self.root / ".lab" / "new" / "kiosk.json"
+        paths.write_record(file, {"b": [2], "a": 1}, mode=0o600)
+        self.assertEqual(file.read_text(encoding="utf-8"), '{\n  "a": 1,\n  "b": [\n    2\n  ]\n}\n')
+        self.assertEqual(file.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(paths.read_record(file), {"a": 1, "b": [2]})
 
     def test_an_empty_record_holds_nothing_to_keep(self):
         self.file.write_text("", encoding="utf-8")
@@ -309,6 +331,15 @@ class InCatalogs(OnDisk):
                 self.assertEqual(paths.unit_folder(kind, uid), folder)
                 self.assertEqual(paths.unit_of(file), (kind, uid))
 
+    def test_the_file_of_a_unit_in_its_catalog_is_its_file_in_the_project_less_the_catalog_folder(self):
+        for kind, name, file in (("addon", "kazoo", "addons/kazoo/compose.yml"),
+                                 ("setup", "kookaburra-flow", "setups/kookaburra-flow.yml"),
+                                 ("playground", "acme-bakery", "playgrounds/acme-bakery/compose.yml"),
+                                 ("addon", "local", "addons/local/compose.yml")):
+            with self.subTest(kind=kind, name=name):
+                self.assertEqual(paths.in_catalog(kind, name), file)
+                self.assertEqual(paths.unit_file(kind, f"local/{name}"), f".lab/catalogs/local/{file}")
+
     def test_the_default_namespace_is_read_when_asked(self):
         self.default("demos")
         self.assertEqual(paths.unit_file("addon", "kazoo"), ".lab/catalogs/demos/addons/kazoo/compose.yml")
@@ -402,6 +433,7 @@ class Names(OnDisk):
                 ("local/local", "local", "local", False), ("local", "gravitee", "local", True)):
             with self.subTest(uid=uid):
                 self.assertEqual(paths.split_ref(uid), (ns, name))
+                self.assertEqual(paths.unit_id(ns, name), uid)
                 self.assertEqual(paths.origin(uid), ns)
                 self.assertEqual(paths.is_default(uid), default)
 
@@ -732,6 +764,43 @@ class Contained(Case):
         self.assertTrue(paths.contained(secret, self.state))
         self.assertFalse(paths.contained(secret, unit))
         self.assertFalse(paths.contained(secret, "unit"))
+
+
+class Under(Case):
+    """By name alone: nothing is resolved, so a link is never followed."""
+
+    def test_the_root_and_what_is_below_it_are_under_it(self):
+        for path, root in (("/a/b", "/a/b"), ("/a/b/c", "/a/b"), ("/a/b/c/d", "/a/b"), ("/a/b/c", "/a/b/"),
+                           ("/a/b", "/"), ("/", "/")):
+            with self.subTest(path=path, root=root):
+                self.assertTrue(paths.under(path, root))
+
+    def test_a_sibling_that_shares_the_prefix_is_not(self):
+        for path, root in (("/a/bc", "/a/b"), ("/a/bc/d", "/a/b/"), ("/a", "/a/b"), ("/a/b/../c", "/a/c")):
+            with self.subTest(path=path, root=root):
+                self.assertFalse(paths.under(path, root))
+
+    def test_a_blank_path_or_root_is_under_nothing(self):
+        for path, root in (("", "/a"), ("/a", ""), (None, "/a"), ("/a", None), ("", "")):
+            with self.subTest(path=path, root=root):
+                self.assertIs(paths.under(path, root), False)
+
+
+class Unrooted(Case):
+
+    def setUp(self):
+        self.folder(paths)
+
+    def test_the_project_folder_is_taken_off_every_path(self):
+        text = f"cannot read {self.root}/.lab/on.yml: it names {self.root}/docker-compose.yml"
+        self.assertEqual(paths.unrooted(text), "cannot read .lab/on.yml: it names docker-compose.yml")
+
+    def test_a_folder_beside_the_project_and_any_other_path_stay(self):
+        text = f"{self.root}-old/x and /etc/hosts"
+        self.assertEqual(paths.unrooted(text), text)
+
+    def test_what_is_not_text_is_taken_as_its_text(self):
+        self.assertEqual(paths.unrooted(OSError(f"{self.root}/x")), "x")
 
 
 class WriteAtomic(Case):

@@ -409,6 +409,14 @@ class Digests(Case):
     def digest(self, entries):
         return store.unit_digests(store.selected(entries)[0])
 
+    def test_the_unit_a_path_belongs_to_is_kind_and_name_and_a_path_of_no_unit_is_none(self):
+        for path, key in (("addons/echo/compose.yml", "addon:echo"), ("addons/echo/deeper/file.txt", "addon:echo"),
+                          ("playgrounds/shop/seed/apim/apis/shop.json", "playground:shop"), ("setups/pair.yml", "setup:pair"),
+                          ("catalog.yml", None), ("README.md", None), ("addons/README.md", None), ("setups/pair.md", None),
+                          ("docs/addons/echo/compose.yml", None), ("setups/", None), ("", None)):
+            with self.subTest(path=path):
+                self.assertEqual(store.unit_key(path), key)
+
     def test_a_digest_is_the_sha256_of_the_sorted_lines_of_the_files_of_the_unit(self):
         found = self.digest(GOOD)
         lines = sorted(f"{e.mode} {e.oid} {e.path}\n" for e in KEPT if e.path.startswith("addons/echo/"))
@@ -470,7 +478,8 @@ class Progress(Case):
     def test_other_lines_are_not_the_download(self):
         for line in ("Resolving deltas:  50% (5/10)", "remote: Counting objects:  50% (1/2)", "remote: Compressing objects: 100%",
                      "From file:///x", " * [new branch]      main       -> refs/lab/tip", "", "Receiving objects: lots",
-                     "fatal: could not read Username"):
+                     "fatal: could not read Username", "remote: Receiving objects: 5% (1/2), ... bytes",
+                     "remote: Receiving objects: 50% (1/2), 900 MiB | 1.00 MiB/s", "remote: Unpacking objects: 999% (1/2)"):
             self.assertIsNone(store.parse_progress(line), line)
 
     def test_a_download_reports_a_fraction_that_only_grows_across_chunks_of_any_size(self):

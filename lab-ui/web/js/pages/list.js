@@ -11,13 +11,13 @@ import { toast, effectsDialog, openMenu, GAP, openButton, Pager, emptyHtml, pain
 import { CategoryFilter } from "../components/combo.js";
 import { runJob, runAction, busy, showOutput } from "../activity/jobs.js";
 import { selectLogs, hasLogs } from "./logs.js";
-import { stopPlayground, pluginNames, shareEntry, deleteEntry, exportable, exportEntry, standaloneEntry, movable, moveEntry, copyable, copyEntry, reasonsOf, maybeComing } from "./playground.js";
-import { MACHINE, THIS_MACHINE, registered, chosenPlace, barred, startPlayground, deployTo, keepItemPlace, goes, whyNot, placesOf } from "../platform/places.js";
+import { stopPlayground, pluginNames, itemEntries, deleteEntry, reasonsOf, maybeComing } from "./playground.js";
+import { MACHINE, THIS_MACHINE, registered, chosenPlace, barred, startPlayground, deployTo, keepItemPlace, goes, whyNot, placesOf, fixPlace } from "../platform/places.js";
 import { openFile, openSettings } from "../dialogs/editor.js";
 import { openCreate } from "../dialogs/create.js";
 import { openImport } from "../dialogs/catalog.js";
 import { License } from "../dialogs/license.js";
-import { KINDS, openCreateGateway, openCloudToken } from "../dialogs/platform.js";
+import { KINDS } from "../dialogs/platform.js";
 
 // The categories and the catalogs have their own filter
 const NO_FILTER = { q: "", running: false, starred: false };
@@ -93,13 +93,7 @@ export function startWarning(x) {
 }
 
 // The form that takes what the place lacks, in its environment
-export function fix(x, what) {
-  const place = unready(x);
-  if (!place) return;
-  const form = { platform: place.platform, environmentId: place.environment.id, done: () => store.refreshPlaces() };
-  if (what === "gateway") openCreateGateway(form);
-  else openCloudToken({ ...form, replacing: place.token.state !== "unset" });
-}
+export const fix = (x, what) => fixPlace(unready(x), what, () => store.refreshPlaces());
 
 // The state of an item, in the one component of every state: its dot and its word, as the Containers page says a line's state. What
 // is on its way says how far it is under its word; what is off or stopped is a muted word; nothing while what runs is not known. The
@@ -138,9 +132,10 @@ export function actOn(x, action = x.action) {
 // --- Detail: what an item is, what it runs or brings, what uses it ------------------
 
 // The add-ons that come with an item: those an add-on needs, the members of a setup, the add-ons a playground
-// includes itself (those of its setups are under each setup)
+// includes itself (those of its setups are under each setup). A playground's includes can name an add-on of a catalog that is
+// not added, which the state does not list: its note says what is missing.
 const brought = (x) => (x.kind === "playground" ? x.includes : (x.needs || x.members).map(({ id }) => id))
-  .map((id) => store.item("addon", id));
+  .map((id) => store.item("addon", id)).filter(Boolean);
 
 // What uses an item: the playgrounds that include a setup, the setups and the playgrounds that bring an add-on
 function users(x) {
@@ -195,7 +190,7 @@ function serviceRow(name, aligned) {
   const service = store.service(name);
   const note = service.note ? noteHtml(service) : "";
   return `<div class="panel-row">${named(service.state, esc(service.label), [service.label, service.description].filter(Boolean).join("\n"), dockerDown() ? "" : service.state.label, null, note)}
-    ${serviceCells(service)}
+    ${serviceCells(name)}
     <span class="panel-actions">${serviceOpen(name)}${aligned ? GAP + GAP : ""}</span></div>`;
 }
 
@@ -257,7 +252,8 @@ const sourceName = (id) => (id === LOCAL ? "Personal" : id === IMPORTED ? "Impor
 
 // The picker lists the first catalog, then the others as they were added, then this machine
 function sourceOrder(entries) {
-  const rank = (id) => (id === firstId() ? -1 : id === LOCAL ? Infinity : added().findIndex((c) => c.id === id) >= 0 ? added().findIndex((c) => c.id === id) : added().length);
+  const ids = added().map((c) => c.id), first = firstId();
+  const rank = (id) => (id === first ? -1 : id === LOCAL ? Infinity : ids.includes(id) ? ids.indexOf(id) : ids.length);
   return entries.sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
 }
 
@@ -282,14 +278,14 @@ function list(kind, title, noun) {
   // meanwhile is kept instead.
   let before = null;
 
-  function actions(x) {
+  // `stuck`: the row's start warning (startWarning)
+  function actions(x, stuck) {
     // A playground's row opens its page, in every state. An add-on or a setup with a running container opens its consoles
     const open = kind === "playground" ? `<a class="btn" href="#/playgrounds/${esc(x.id)}" aria-label="Open ${esc(x.name)}">Open</a>`
       : x.up ? openButton(x.links, `${kind}:${x.id}`, { text: true }) : "";
+    // The warning has its slot just before the Start, kept when it is empty, so that every row's buttons stand in the same places.
     // Add-ons and playgrounds have settings, setups none: a row without keeps the slot of the key, as it keeps the
     // menu's when that has nothing to offer
-    // The warning has its slot just before the Start, kept when it is empty, so that every row's buttons stand in the same places
-    const stuck = startWarning(x);
     return `${open}<span class="warn-slot">${stuck ? stuck.html : ""}</span>${itemButton(x)}
       <span class="row-icons">${fileButtons(x, kind !== "setup")}
         ${more(x).length ? `<button class="icon-btn" data-more data-tip="More" aria-label="${esc(`More for ${x.name}`)}" aria-haspopup="true">${icon("more")}</button>` : GAP}</span>`;
@@ -302,7 +298,7 @@ function list(kind, title, noun) {
   // stops or turns off: noteBadge), as the Dashboard says them; and its actions, beside the State they change. The toggle is named for
   // the item and says whether its detail is open (drawRows).
   function row(x) {
-    const from = sourceName(sourceOf(x));
+    const from = sourceName(sourceOf(x)), stuck = startWarning(x);
     return `<button type="button" class="s-toggle" data-toggle aria-label="${esc(x.name)}" aria-controls="detail-${esc(x.id.replace(/\W/g, "-"))}" aria-keyshortcuts="S">${icon("chevron")}</button>
       <span class="list-main">
         <strong class="list-name" data-tip="${esc(x.name)}" data-tip-cut>${esc(x.name)}</strong>
@@ -310,8 +306,8 @@ function list(kind, title, noun) {
         <span class="list-sub"><span class="list-desc" data-tip="${esc(x.description)}" data-tip-cut>${esc(x.description)}</span></span></span>
       <span class="list-col col-from" data-tip="${esc(from)}" data-tip-cut>${esc(from)}</span>
       <span class="list-col col-cat" data-tip="${esc(x.category)}" data-tip-cut>${esc(x.category)}</span>
-      <span class="list-state">${itemState(x)}${startWarning(x)?.own ? "" : noteBadge(x)}</span>
-      <span class="list-actions">${actions(x)}</span>`;
+      <span class="list-state">${itemState(x)}${stuck?.own ? "" : noteBadge(x)}</span>
+      <span class="list-actions">${actions(x, stuck)}</span>`;
   }
 
   // The items the filters keep, in the server's order: by name
@@ -483,14 +479,7 @@ function list(kind, title, noun) {
       kind === "setup" && x.personal && { label: "Edit", onSelect: () => openCreate({ kind, mode: "edit", setup: x }) },
       kind === "setup" && { label: "Duplicate", onSelect: () => openCreate({ kind, mode: "duplicate", setup: x }) },
       // What is of this machine is shared to a catalog, as a copy, or deleted unless something holds it: the server says what
-      exportable(x) && exportEntry(x),
-      // Any playground, for Docker Compose alone
-      x.kind === "playground" && standaloneEntry(x),
-      // An imported item becomes the person's own
-      movable(x) && moveEntry(x),
-      // The person's own version of an item of a catalog
-      copyable(x) && copyEntry(x),
-      x.personal && shareEntry(x),
+      ...itemEntries(x),
       // The same item in a catalog, as the server finds it: its copy is dropped for the catalog's, once neither runs
       x.personal && x.twin && twin(x),
       ...runOn(x),
@@ -565,7 +554,7 @@ function list(kind, title, noun) {
         return;
       }
       if ((!button || "toggle" in button.dataset) && on(".list-row") && !on("a")) return toggle(id);
-      if (!button || button.disabled || button.ariaDisabled === "true") return;
+      if (!button) return;   // one that cannot be used is no click (the document's handler in ui.js)
       const data = button.dataset, x = store.item(kind, id);
       if ("new" in data) { if (store.state) openCreate({ kind, mode: "new" }); }   // its form is drawn from the state
       else if ("import" in data) openImport();

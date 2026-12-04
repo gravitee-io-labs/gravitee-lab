@@ -52,7 +52,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
 from ... import paths
-from .. import gitx, report, settings, tree as trees
+from .. import gitx, release as releases, report, settings, tree as trees
 from ..report import ERROR, Problem
 from ..rules import catalog_meta, commits, images as image_rules, say
 from . import (Unavailable, Usage, build, conclude, docker_ready, entry, json_line, load, parsed, parser, plan as planning, problem,
@@ -68,9 +68,11 @@ LIMIT = 1800         # seconds the plan waits for it
 RUNS = 30            # successful runs read, newest first
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
-VERSION = re.compile(r"(\d{1,6})\.(\d{1,6})\.(\d{1,6})")
 TAG = re.compile(r"refs/tags/(v[^\s]{1,100})")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
+# What a record holds, which release-notes reads back
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+IMAGE = re.compile(r"[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+")
 LICENSE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]{0,63}")
 HOST = "ghcr.io"
 SOURCE = "org.opencontainers.image.source"
@@ -114,6 +116,12 @@ def check_repository(text: str) -> str:
     if not isinstance(text, str) or not REPOSITORY.fullmatch(text) or ".." in text:
         raise Usage("--repository is OWNER/REPO")
     return text
+
+
+def repository_of(prefix: str) -> Optional[str]:
+    """OWNER/REPO of an `images` prefix `ghcr.io/OWNER/REPO`, or None for another shape."""
+    rest = prefix[len(HOST) + 1:] if prefix.startswith(HOST + "/") else ""
+    return rest if REPOSITORY.fullmatch(rest) else None
 
 
 def git(root: str, *args: str, timeout: float = 120) -> gitx.Result:
@@ -282,16 +290,11 @@ def collect(root: str, prefix: str, lab=None) -> Collected:
     for spec in specs:
         repository = image_rules.repository(spec.image)
         name = f"{prefix}/{last_part(spec.image)}".lower()
-        if not repository or repository != name:
+        if not repository or repository != name or not NAME.fullmatch(name[len(prefix) + 1:]):
             unit = spec.unit.partition(":")[2]
             problems.append(Problem("IM02", ERROR, spec.path, 0, say(
                 image_rules.MORE["IM02"][0], service=spec.service, image=report.printable(spec.image), prefix=prefix, unit=unit,
                 app=build.app_of(spec.context) or last_part(spec.image))))
-            continue
-        if not NAME.fullmatch(name[len(prefix) + 1:]):
-            problems.append(Problem("IM02", ERROR, spec.path, 0, say(
-                image_rules.MORE["IM02"][0], service=spec.service, image=report.printable(spec.image), prefix=prefix,
-                unit=spec.unit.partition(":")[2], app="app")))
             continue
         found.setdefault(name, Image(name, spec.unit, spec.service, spec.path, spec.context, spec.dockerfile,
                                      tuple(f"{key}={spec.args[key]}" for key in sorted(spec.args)), spec.target,
@@ -335,10 +338,10 @@ def platforms_of(tree) -> Tuple[List[str], List[Problem]]:
 
 
 def tag_gates(root: str, meta: dict, ref: Ref, sha: str) -> List[Problem]:
-    """PB01, PB02 and PB05 for a tag: what needs no network."""
+    """PB01 and PB02 for a tag: what needs no network (PB05 is `prefix_gate`)."""
     problems: List[Problem] = []
     have = meta.get("version", "")
-    if have != ref.version or not VERSION.fullmatch(ref.version):
+    if have != ref.version or not releases.VERSION.fullmatch(ref.version):
         problems.append(problem("PB01", "catalog.yml", a=report.printable(have or "none"), b=report.printable(ref.version)))
     on_main = is_ancestor(root, sha, "origin/main")
     if on_main is not True:
@@ -508,7 +511,7 @@ def inspect(reference: str, runner: Optional[Callable]) -> Optional[Info]:
     code, out, said = run_docker(["docker", "buildx", "imagetools", "inspect", "--format", "{{json .}}", reference], timeout=120,
                                  runner=runner)
     if code != 0:
-        if re.search(r"not found|manifest unknown|name unknown|no such manifest|404|denied|unauthorized", said or "", re.I):
+        if re.search(r"not found|manifest unknown|name unknown|no such manifest|denied|unauthorized", said or "", re.I):
             return None
         raise Unavailable(f"the registry could not be asked about {report.printable(reference)}: "
                           + (" ".join(report.printable(line) for line in tail(said or out, 2)) or f"exit {code}"))
@@ -517,7 +520,7 @@ def inspect(reference: str, runner: Optional[Callable]) -> Optional[Info]:
     except (ValueError, RecursionError):
         raise Unavailable(f"the registry's answer about {report.printable(reference)} is not JSON") from None
     digest = dig(data, "manifest", "digest")
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise Unavailable(f"the registry's answer about {report.printable(reference)} holds no digest")
     return Info(digest, revision_in(data))
 
@@ -576,11 +579,6 @@ def records_text(records: Sequence[Record]) -> str:
                       ensure_ascii=True) + "\n"
 
 
-def write_text(file: str, text: str) -> None:
-    """A file written whole through a copy beside it, so that nothing reads half of it. A link at the name is replaced, not followed."""
-    paths.write_atomic(Path(os.path.abspath(file)), text)
-
-
 @entry
 def main(argv, out, err, **seams) -> int:
     """`ci publish`. Exit 1 for PB04, PB06 or a build that failed, 2 when the stage cannot run."""
@@ -601,12 +599,12 @@ def main(argv, out, err, **seams) -> int:
     prefix = meta.get("images", "")
     if not prefix and wanted:
         raise Usage("catalog.yml names no registry in images, so there is nothing to publish to")
-    owner = prefix[len(HOST) + 1:] if prefix.startswith(HOST + "/") else ""
+    owner = repository_of(prefix) or ""
     problems: List[Problem] = []
-    if prefix and (not prefix.startswith(HOST + "/") or not REPOSITORY.fullmatch(prefix[len(HOST) + 1:])):
+    if prefix and not owner:
         problems.append(problem("PB05", "catalog.yml", x=report.printable(prefix), y=f"{HOST}/<owner>/<repository>"))
     if ref.kind == "tag":
-        if not VERSION.fullmatch(ref.version):
+        if not releases.VERSION.fullmatch(ref.version):
             raise Usage(f"{report.printable(ref.ref)} is not a version tag: vX.Y.Z")
     platforms, standard = platforms_of(tree)
     problems += standard
@@ -634,7 +632,7 @@ def main(argv, out, err, **seams) -> int:
         docker_ready(runner)
         outcome = publish_all(chosen, ref, sha, url, license_, platforms, runner, seams.get("sleep") or time.sleep, out)
         records = outcome.records
-    write_text(args.records, records_text(records))
+    paths.write_atomic(Path(os.path.abspath(args.records)), records_text(records))
     if args.github_output:
         write_outputs({"records": json_line([{"digest": each.digest, "name": each.name} for each in
                                              sorted(records, key=lambda one: one.name)])})
@@ -656,7 +654,7 @@ def named(text: str) -> List[str]:
     if not isinstance(items, list) or len(items) > MAX_IMAGES or not all(isinstance(each, str) for each in items):
         raise Usage("--images must be a JSON list of image names")
     for each in items:
-        if not re.fullmatch(r"[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+", each) or len(each) > 255:
+        if not IMAGE.fullmatch(each) or len(each) > 255:
             raise Usage(f"--images names {report.printable(each)[:60]}, which is not an image name without a tag")
     return list(dict.fromkeys(items))
 

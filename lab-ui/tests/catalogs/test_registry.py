@@ -275,6 +275,7 @@ class ConfigRead(Disk):
         self.config(git_entry("second"), git_entry("acme-hub"), git_entry("fixture"))
         self.assertEqual(registry.precedence(), ["fixture", "local", "second", "acme-hub"])
         rows = registry.inputs()
+        self.assertEqual(list(rows), registry.precedence())
         self.assertEqual([(ns, rows[ns]["listed"], rows[ns]["host"]) for ns in ("fixture", "second", "acme-hub")],
                          [("fixture", True, "listed"), ("second", True, "listed"), ("acme-hub", False, "no")])
         self.lockfile(**{ns: lock_entry() for ns in ("fixture", "second", "acme-hub")})
@@ -311,6 +312,18 @@ class ConfigWrite(Disk):
     def test_the_schema_is_always_the_one_this_lab_writes(self):
         registry.write_config({"schema": 7, "catalogs": []})
         self.assertEqual(json.loads((self.root / ".lab/catalogs.json").read_text(encoding="utf-8"))["schema"], 1)
+
+    def test_a_change_of_the_entries_on_a_first_run_starts_from_an_empty_list(self):
+        seen = []
+        registry.change_entries(lambda entries: seen.append(list(entries)) or [*entries, git_entry("acme-hub")])
+        self.assertEqual(seen, [[]])
+        self.assertEqual(registry.read_config(), {"schema": 1, "catalogs": [git_entry("acme-hub")]})
+
+    def test_a_change_of_the_entries_gets_those_of_the_file_and_keeps_the_rest_of_it(self):
+        self.config(git_entry("acme-hub"), git_entry("other-hub"), newer={"kept": True})
+        registry.change_entries(lambda entries: [dict(one, auto=False) if one["id"] == "other-hub" else one for one in entries])
+        self.assertEqual(registry.read_config(), {"schema": 1, "newer": {"kept": True},
+                                                  "catalogs": [git_entry("acme-hub"), git_entry("other-hub", auto=False)]})
 
     def test_a_listed_catalog_is_not_written_with_an_allowance(self):
         self.default("fixture")
@@ -417,7 +430,9 @@ class LockRead(Disk):
 
     def test_a_lock_that_cannot_be_read_is_empty_and_the_problem_says_why(self):
         cases = {"empty": b"", "not json": b"{", "a list": b"[]", "newer": b'{"schema": 3, "catalogs": {}}',
-                 "catalogs a list": b'{"schema": 1, "catalogs": []}', "not text": b"\xff\xfe"}
+                 "catalogs a list": b'{"schema": 1, "catalogs": []}', "not text": b"\xff\xfe",
+                 "schema text": b'{"schema": "1", "catalogs": {}}', "schema zero": b'{"schema": 0, "catalogs": {}}',
+                 "schema true": b'{"schema": true, "catalogs": {}}'}
         for label, data in cases.items():
             with self.subTest(label):
                 self.raw(".lab/catalogs.lock", data)
@@ -493,7 +508,9 @@ class LockRead(Disk):
     def test_a_record_that_is_not_one_is_left_out_and_said(self):
         self.lockfile(**{"acme-hub": lock_entry(), "Bad": lock_entry(), "other-hub": "x", "third-hub": None})
         self.assertEqual(list(registry.read_lock()["catalogs"]), ["acme-hub"])
-        self.assertIn("records installed catalogs", registry.config_problem())
+        self.assertEqual(registry.lock_of("acme-hub"), lock_entry())
+        self.assertIn("3 of the records", registry.config_problem())
+        self.assertNotIn("every catalog", registry.config_problem())
 
     def test_the_keys_of_a_newer_lab_are_kept(self):
         self.lockfile(**{"acme-hub": lock_entry(update=True, extra={"a": 1})})
@@ -1104,7 +1121,7 @@ class Addresses(Disk):
     def test_no_credential_is_ever_shown(self):
         for text in ("https://user:secret@github.com/a/b.git", "ssh://git:secret@github.com/a/b.git",
                      "see https://user:secret@github.com/a/b", "weird://user:secret@host/x", "ftp://secret@host/x",
-                     "https://secret@[::1]:99/x"):
+                     "https://secret@[::1]:99/x", "ada:secret@github.com:acme/x.git", "ada:secret x@github.com:acme/x.git"):
             with self.subTest(text):
                 self.assertNotIn("secret", registry.display_address(text))
 
@@ -1318,6 +1335,7 @@ class Scanner(Disk):
     catalogs:
       partner: {name: Partner fixture, url: "https://example.invalid/partner.git", min: 1.0.0}
       other: {name: 'A, B', url: https://example.invalid/o.git}
+      third: {name: Ada's demos, url: https://example.invalid/t.git}
 """)
         self.assertEqual(found["id"], "hub-one")
         self.assertEqual(found["name"], "It's a hub")
@@ -1325,7 +1343,9 @@ class Scanner(Disk):
         self.assertEqual((found["version"], found["lab"]), ("3.2.1", 4))
         self.assertEqual(found["requires_catalogs"], {
             "partner": {"name": "Partner fixture", "url": "https://example.invalid/partner.git", "min": "1.0.0"},
-            "other": {"name": "A, B", "url": "https://example.invalid/o.git", "min": None}})
+            "other": {"name": "A, B", "url": "https://example.invalid/o.git", "min": None},
+            "third": {"name": "Ada's demos", "url": "https://example.invalid/t.git", "min": None}})
+        self.assertEqual(self.scan("x-gravitee-catalog:\n  name: 'It''s # x'\n")["name"], "It's # x")
 
     def test_the_real_fixtures(self):
         for ns in ("fixture", "partner", "lab-new", "lab-old", "hostile"):
@@ -1391,6 +1411,9 @@ class Scanner(Disk):
     def test_the_block_on_one_line_quoted_keys_and_flows_inside_flows(self):
         found = self.scan("x-gravitee-catalog: {schema: 1, id: acme-hub, name: Acme Hub, version: 1.4.0, lab: 2}\n")
         self.assertEqual(found, {"id": "acme-hub", "name": "Acme Hub", "version": "1.4.0", "lab": 2, "requires_catalogs": {}})
+        found = self.scan("x-gravitee-catalog: {id: acme-hub, name: Ada's hub, version: 1.0.0}\n")
+        self.assertEqual(found, {"id": "acme-hub", "name": "Ada's hub", "version": "1.0.0", "requires_catalogs": {}})
+        self.assertEqual(registry._flow('{a: "x\\"y", b: c}'), {"a": 'x"y', "b": "c"})
         found = self.scan("services: {}\n\"x-gravitee-catalog\":\n  schema: 1\n  'id': acme-hub\n  \"lab\": 2\n  \"name\": Q\n")
         self.assertEqual((found["id"], found["lab"], found["name"]), ("acme-hub", 2, "Q"))
         found = self.scan("x-gravitee-catalog:\n  id: acme-hub\n  requires: {catalogs: {gravitee: {name: G, "
@@ -1937,7 +1960,8 @@ class Privacy(Disk):
                            ("https://user:to k@example.invalid/acme/hub", "https://example.invalid/acme/hub"),
                            ("https://user\u00a0name:tok@example.invalid/acme/hub", "https://example.invalid/acme/hub"),
                            ("HTTP://a b@example.invalid/x.git", "HTTP://example.invalid/x.git"),
-                           ("ssh://u:p w@example.invalid/x", "ssh://u@example.invalid/x")):
+                           ("ssh://u:p w@example.invalid/x", "ssh://u@example.invalid/x"),
+                           ("ada:tok@example.invalid:acme/hub.git", "ada@example.invalid:acme/hub.git")):
             with self.subTest(url):
                 self.config(git_entry("acme-hub", url=url))
                 self.assertEqual(registry.entries()[0]["url"], clean)

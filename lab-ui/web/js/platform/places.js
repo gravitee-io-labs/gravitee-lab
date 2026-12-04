@@ -5,12 +5,13 @@
 // is the default of every playground, kept in this browser; without one, where API Management runs (This machine, or its
 // environment in the Cloud, `state.core`): `chosenPlace` is the one function that decides it. The Start of a
 // playground on a place is here too, because its page and its row in the list share it: a remote place is always confirmed
-// first, in a dialog that names it.
+// first, in a dialog that names it. So is what a seed created in each place, which a start that stops a playground offers to delete,
+// as that playground's Stop does.
 
 import { api, store, recall, remember } from "../core.js";
-import { toast, confirmPlan } from "../components/ui.js";
+import { toast, confirmPlan, effectsDialog, planRows, accepted } from "../components/ui.js";
 import { busy, runAction, runJob } from "../activity/jobs.js";
-import { confirmStart } from "../pages/playground.js";
+import { openCreateGateway, openCloudToken } from "../dialogs/platform.js";
 
 export const MACHINE = "machine";
 export const THIS_MACHINE = { kind: "platform", id: MACHINE, name: "This machine" };
@@ -25,7 +26,7 @@ export const goes = (item, place) => !whyNot(item, place);
 
 // A place by its id. A platform that cannot be used (still being read, refusing its Account Token, not answering) is one place
 // of its own id: it answers for the places it had, with its reason.
-export const entry = (places, id) => places.find((p) => p.id === id || (p.state === "unusable" && id.startsWith(`${p.id}/`)));
+const entry = (places, id) => places.find((p) => p.id === id || (p.state === "unusable" && id.startsWith(`${p.id}/`)));
 
 // --- The place chosen ------------------------------------------------------------------------
 
@@ -33,33 +34,27 @@ export const entry = (places, id) => places.find((p) => p.id === id || (p.state 
 // every playground set to it. What the browser keeps; where it keeps nothing (a private window, storage blocked), what was chosen
 // since the page loaded.
 const KEY = "deploy";
-let held = null;
-const kept = () => recall(KEY) ?? held;
-// The place proposed first: the one kept, else where API Management runs
-const proposed = () => kept() ?? store.state?.core?.place ?? null;
-
 // An add-on or a setup is on the place chosen for it, which is its own: it runs on one platform or the other whatever the others
-// do. Kept as the place of a playground is, under a key of its own; without one, where API Management runs.
-const own = (item) => `deploy:${item.kind}:${item.id}`;
-const ownHeld = new Map();
-const proposedFor = (item) => (item.kind === "playground" ? proposed() : recall(own(item)) ?? ownHeld.get(own(item)) ?? store.state?.core?.place ?? null);
-
-export function keepPlace(id) {
-  remember(KEY, id);
-  held = recall(KEY) === id ? null : id;
+// do. Kept as the place of a playground is, under a key of its own.
+const keyOf = (item) => (item.kind === "playground" ? KEY : `deploy:${item.kind}:${item.id}`);
+const held = new Map();   // by key, what was chosen that the browser did not keep
+function keep(key, id) {
+  remember(key, id);
+  if (recall(key) === id) held.delete(key);
+  else held.set(key, id);
 }
+// The place proposed first: the one kept, else where API Management runs
+const proposedFor = (item) => recall(keyOf(item)) ?? held.get(keyOf(item)) ?? store.state?.core?.place ?? null;
+
+export const keepPlace = (id) => keep(KEY, id);
 
 // An add-on or a setup chosen a place: This machine too, which is a choice of its own (the key holds "machine")
-export function keepItemPlace(item, id) {
-  remember(own(item), id);
-  if (recall(own(item)) === id) ownHeld.delete(own(item));
-  else ownHeld.set(own(item), id);
-}
+export const keepItemPlace = (item, id) => keep(keyOf(item), id);
 
 // Where API Management runs, chosen again, is the default of every playground from then on: the place kept is forgotten
 export function forgetPlace() {
   remember(KEY, null);
-  held = null;
+  held.delete(KEY);
 }
 
 // The place a playground is on: the one proposed (kept, else where API Management runs), as the places say it, while the playground can go there;
@@ -97,7 +92,77 @@ export function recordName({ place, environment }) {
   return `${environment} (${store.platforms.find((p) => p.id === id)?.name ?? id})`;
 }
 
+// The form that takes what a place lacks (`what`: gateway or token), in its environment, among the environments of its platform as
+// the places list them (none is asked of the platform); `done` runs once it is kept
+export function fixPlace(place, what, done) {
+  if (!place?.environment) return;   // a platform that cannot be used has none to answer for
+  const form = { platform: place.platform, environmentId: place.environment.id, done,
+    environments: store.places.filter((p) => p.platform.id === place.platform.id).map((p) => p.environment) };
+  return what === "gateway" ? openCreateGateway(form) : openCloudToken({ ...form, replacing: place.token?.state !== "unset" });
+}
+
+// --- What a seed created ---------------------------------------------------------------------
+
+// What its seed created in Gravitee, as a person counts it: "3 APIs", "1 Application"
+export const seeded = (item) => item.created.map((c) => `${c.count} ${c.count === 1 ? c.what.replace(/ies$/, "y").replace(/s$/, "") : c.what}`);
+
+// What the seed recorded in each place, This machine first: [{id, name, what}], `what` as seeded() counts it. A place
+// without a record is not listed.
+export function records(item) {
+  const local = seeded(item);
+  return [...(local.length ? [{ id: MACHINE, name: THIS_MACHINE.name, what: local }] : []),
+    ...(item.deployed || []).filter((d) => d.created.length).map((d) => ({ id: d.place, name: recordName(d), what: seeded(d) }))];
+}
+export const at = (record) => `${record.what.join(", ")} in ${record.name}`;
+
+// Why what a remote place holds cannot be deleted now: the playground is off (the seed runs only then), an entry of the on
+// file cannot be read (Compose finds the seed in the files it names), or the place cannot be reached; "" when it can
+const TOKENS = { unset: "No Cloud Token", expired: "Cloud Token expired", refused: "Cloud Token refused" };
+export function unreachable(item, record) {
+  if (!item.on) return `${item.name} is off`;
+  if (store.state?.unread) return store.state.unread;
+  const place = entry(store.places, record.id);
+  if (!place) return store.placesRead ? "Account not connected" : "Loading";
+  return place.state === "unusable" ? place.reason : TOKENS[place.token?.state] || "";
+}
+
+// The choice of what a playground created in Gravitee when it stops (its own Stop, or the start of another that stops it): kept,
+// or deleted from This machine and from every place that holds a record. `dialog` is the dialog of the action, whose steps it
+// shares between the two. Null when there is nothing to choose: nothing was created, or the seed cannot delete it.
+export function keepOrDelete(item, dialog) {
+  const found = records(item), remove = item.stop.delete, remote = found.some((r) => r.id !== MACHINE);
+  if (!found.length || !remove) return null;
+  const why = found.map((r) => (r.id === MACHINE ? !remove.enabled && remove.reason : unreachable(item, r))).find(Boolean) || "";
+  const rows = (word, tone) => (remote ? found.map((r) => ({ label: word, items: [at(r)], tone })) : [{ label: word, items: found[0].what, tone }]);
+  return { steps: planRows({ ...dialog, keeps: (dialog.keeps || []).filter((row) => row.kind !== "data") }),
+    options: [{ value: false, label: "Keep what it created", rows: remote ? rows("Stays") : [] },
+      { value: true, label: "Delete what it created", disabled: !!why, reason: why, rows: rows("Deletes", "danger") }] };
+}
+
 // --- Start on a place -----------------------------------------------------------------------
+
+// What a start asks first. On images it was not tested with, and not older than it asks (then its own plan switches them), the server
+// offers the start that goes to those it was tested with (`offer`, its dialog): its steps, as when it must switch, with a second button
+// that starts on the images as they are. When it stops a playground that created something in Gravitee, what to do with it, as that
+// one's Stop asks. Resolves with {accept, remove, switch?} once confirmed, null when canceled, and undefined when there is nothing to
+// ask beyond the plan's own dialog.
+async function confirmStart(item, label, dialog, { offer } = {}) {
+  let plan = dialog, more = {};
+  if (offer) {
+    const switching = await effectsDialog({ title: `${label} ${item.name}`, options: [{ value: true, rows: planRows(offer) }],
+      action: () => `Switch and ${label.toLowerCase()}`, danger: () => !!offer.goes_back?.length,
+      other: { label: `${label} without switching`, value: false } });
+    if (switching === null) return null;
+    if (switching) [plan, more] = [offer, { switch: true }];
+  }
+  const leaving = (plan?.keeps || []).find((row) => row.kind === "data");
+  const gone = leaving && store.item("playground", leaving.id);
+  const choice = gone && keepOrDelete(gone, plan);
+  if (!choice) return offer ? { accept: accepted(plan || {}), remove: false, ...more } : undefined;
+  const deletes = await effectsDialog({ title: `${label} ${item.name}`, steps: choice.steps, options: choice.options,
+    action: (chosen) => (chosen ? `${label} and delete` : label), danger: (chosen) => chosen });
+  return deletes === null ? null : { accept: accepted(plan), remove: deletes, ...more };
+}
 
 // Start, Deploy or Re-seed on a remote place always ask first, the place named in the last step ("Deploys to"): what else the action
 // does is said with it, as the checks of that place say it, read now. The job is the same for all three, `route` being the one that

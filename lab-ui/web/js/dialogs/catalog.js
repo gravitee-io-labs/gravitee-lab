@@ -7,11 +7,10 @@
 // also where the two actions of the content status live (Try again, Add the listed catalog), for every page that draws it: one click
 // handler, so that none of the four places has a copy of it.
 
-import { $, $$, esc, icon, setHTML, loading, api, store, router, copyButton, catalogRows } from "../core.js";
-import { toast, tipHtml, actionButton, paintActions, progressBar, effectsDialog } from "../components/ui.js";
+import { $, $$, esc, icon, setHTML, loading, api, store, router, copyButton, catalogRows, base64 } from "../core.js";
+import { toast, tipHtml, actionButton, paintActions, progressBar, effectsDialog, fileDrop } from "../components/ui.js";
 import { busy } from "../activity/jobs.js";
 import { field, formDialog } from "./form.js";
-import { base64 } from "./license.js";
 import { agentLinks, agentFolder, forAgent } from "../components/agent.js";
 
 export const NO_GIT = "Git is not installed";
@@ -101,9 +100,11 @@ const usesRow = (uses) => ({ label: "Uses this machine", items: uses.length
 // that keeps it judged. What cannot run cannot go to Personal: Imported is then the one choice
 let dest = "personal";
 const toPersonal = (p) => !!p.imported && dest === "personal";
-// What would run in Personal, judged by nothing, that takes more of this machine: going there is the person's allowance
+// What would run in Personal, judged by nothing, that takes more of this machine: going there is the person's allowance, so its button
+// is in the danger tone and the keyboard starts on Cancel, as for every allowance
 const allowsPersonal = (p) => toPersonal(p) && (p.rows?.uses_machine || []).length > 0;
-const importButton = (p) => actionButton({ key: `catalog-op:${p.catalog.id}`, verb: "import", label: allowsPersonal(p) ? "Allow and import" : "Import" });
+const importButton = (p) => actionButton({ key: `catalog-op:${p.catalog.id}`, verb: "import", label: allowsPersonal(p) ? "Allow and import" : "Import",
+  cls: allowsPersonal(p) ? "danger" : "" });
 function destinationHtml(p) {
   const blocked = (p.blocked || []).length > 0;
   const option = (value, label, why = "") => `<button type="button" role="radio" data-dest="${value}" aria-checked="${dest === value}"${
@@ -359,6 +360,17 @@ function reading(name) {
   slot("primary", waiting("Reading", "Reading the catalog"));
 }
 
+// The preview has come: its rows, its one button, and the keyboard on the choice when there is one, else on the button, but on Cancel when
+// the button is an allowance
+function previewed(preview, verb, button, host) {
+  rowsEl.removeAttribute("aria-busy");
+  shown = { kind: "add", preview, host };
+  effectsScreen(`${verb} ${preview.catalog?.name ?? ""}`.trim());
+  drawRows();
+  slot("primary", button);
+  ($$("input", choiceEl).find((el) => el.checked) || $(allowsPersonal(preview) ? "[data-cancel]" : "#catalog-primary button", dialog))?.focus();
+}
+
 async function read(text, branch, direct, host = false) {
   const mine = ++seq;
   asked = { text, branch };
@@ -367,13 +379,7 @@ async function read(text, branch, direct, host = false) {
   try {
     const preview = await api("/api/catalogs/check", branch ? { address: text, branch } : { address: text });
     if (mine !== seq) return;
-    rowsEl.removeAttribute("aria-busy");
-    shown = { kind: "add", preview, host };
-    effectsScreen(`Add ${preview.catalog?.name ?? ""}`.trim());
-    drawRows();
-    slot("secondary", "");
-    slot("primary", actionButton({ key: `catalog-op:${preview.catalog.id}`, verb: "add", label: "Add" }));
-    ($$("input", choiceEl).find((el) => el.checked) || $("#catalog-primary button", dialog))?.focus();
+    previewed(preview, "Add", actionButton({ key: `catalog-op:${preview.catalog.id}`, verb: "add", label: "Add" }), host);
   } catch (err) {
     if (mine !== seq) return;
     // A known address that cannot be read leaves the person on the address, which they can mend, with the refusal in the server's words
@@ -486,13 +492,7 @@ async function importFile(file) {
     const preview = { ...await api("/api/catalogs/import", { data: base64(new Uint8Array(await file.arrayBuffer())) }), file: file.name };
     if (mine !== seq) return;
     dest = (preview.blocked || []).length ? "imported" : "personal";
-    rowsEl.removeAttribute("aria-busy");
-    shown = { kind: "add", preview, host: false };
-    effectsScreen(`Import ${preview.catalog?.name ?? ""}`.trim());
-    drawRows();
-    slot("secondary", "");
-    slot("primary", importButton(preview));
-    ($$("input", choiceEl).find((el) => el.checked) || $("#catalog-primary button", dialog))?.focus();
+    previewed(preview, "Import", importButton(preview), false);
   } catch (err) {
     if (mine !== seq) return;
     fileScreen();
@@ -518,25 +518,11 @@ export function openImport() {
   $("#catalog-choose", dialog).focus();
 }
 
-$("#catalog-choose", dialog).addEventListener("click", () => $("#catalog-file-input", dialog).click());
-$("#catalog-file-input", dialog).addEventListener("change", (e) => importFile(e.target.files[0]));
 // A file dropped anywhere on the file screen
-screens.file.addEventListener("dragover", (e) => {
-  e.preventDefault();
-  $("#catalog-drop", dialog).classList.add("over");
-});
-screens.file.addEventListener("dragleave", (e) => {
-  if (!e.currentTarget.contains(e.relatedTarget)) $("#catalog-drop", dialog).classList.remove("over");
-});
-screens.file.addEventListener("drop", (e) => {
-  e.preventDefault();
-  $("#catalog-drop", dialog).classList.remove("over");
-  importFile(e.dataTransfer.files[0]);
-});
+fileDrop(screens.file, $("#catalog-drop", dialog), importFile);
 
 // --- Update and Go back ---
 
-// A listed catalog whose plan has nothing to decide is updated at once: no history change, no growth, nothing Blocked, held or broken
 // What applies a plan: its ticket, and, for an update, the confirmation of a history that changed. Going back sends no confirmation: the server
 // takes an undo as confirmed, and the dialog asks nothing more of it than of an update with nothing to decide (a neutral button, Enter).
 const applying = (route, p) => (route === "update" && p.rewritten ? { ticket: p.ticket, confirm_history: true } : { ticket: p.ticket });
@@ -916,10 +902,10 @@ function drawNew() {
 
 const openForm = formDialog("catalog-new", NEW_FIELDS, { key: "new:catalog", verb: "create", label: "Create" },
   () => api("/api/catalogs/new", { name: $("#catalog-new-name").value.trim() }),
-  async (answer) => {
+  async (answer, stay) => {
     toast("Created");
     await store.refresh();
-    reveal(answer.catalog.id);
+    if (stay) reveal(answer.catalog.id);
   }, () => ($("#catalog-new-name").value.trim() ? "" : "Enter a name"));
 
 $("#catalog-task").addEventListener("input", drawNew);

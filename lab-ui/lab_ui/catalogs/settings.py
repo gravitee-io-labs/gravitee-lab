@@ -32,6 +32,9 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple
 from urllib.parse import quote
 
+from . import gitx
+from .report import spelled
+from .resolve import as_dict, as_list
 from .standard import LEVEL
 
 ACTIONS_APP_ID = 15368            # the integration id of GitHub Actions: only a workflow can pass the required check
@@ -303,14 +306,6 @@ class Reads:
 
 # ---------------------------------------------------------------- small helpers
 
-def as_dict(value) -> dict:
-    return value if isinstance(value, dict) else {}
-
-
-def as_list(value) -> list:
-    return value if isinstance(value, list) else []
-
-
 def is_int(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
@@ -426,6 +421,11 @@ def plain(value):
     return value if value is None or isinstance(value, (str, int, float, bool)) else _canon(value)
 
 
+def _actor(value) -> tuple:
+    """(actor type, actor id, bypass mode) of an entry of a ruleset's bypass list."""
+    return tuple(plain(as_dict(value).get(key)) for key in ("actor_type", "actor_id", "bypass_mode"))
+
+
 def _unmet(kind: str, want: dict, instances: List[dict]) -> List[str]:
     """What of `want` the live parameters of a rule do not meet, as `key=value`. A rule can be in several rulesets and all
     of them apply, so the strictest value of each key counts."""
@@ -539,25 +539,33 @@ class _Audit:
 
     def ruleset_fix(self, key: str):
         """The request that makes the template's ruleset `key` the one in force: the replacement of the ruleset of its name
-        when there is one, else its creation. The rulesets of main and of the tags come with their history (COMPANIONS): a deploy
-        key passes the first, never the second."""
-        found = [self._ruleset_request(self.templates[key])]
+        when there is one (with a sole maintainer's bypass of main kept), else its creation. The rulesets of main and of the
+        tags come with their history (COMPANIONS): a deploy key passes the first, never the second."""
+        found = [self._ruleset_request(key)]
         if key in COMPANIONS:
             found += self._companion(key)
         return found
 
     def _companion(self, key: str) -> list:
         """The request that creates the history ruleset of `key`, when the repository does not have it."""
-        body = self.templates[COMPANIONS[key]]
-        have = any(item["name"] == body["name"] and item["target"] == body["target"] and item["source"] == "Repository"
-                   for item in self.rulesets())
-        return [] if have else [self._ruleset_request(body)]
+        found = self._ruleset_request(COMPANIONS[key])
+        return [found] if found["method"] == "POST" else []
 
-    def _ruleset_request(self, body):
+    def _ruleset_request(self, key: str):
+        body = self.templates[key]
         for item in self.rulesets():
             if item["name"] == body["name"] and item["target"] == body["target"] and item["source"] == "Repository":
+                if key == "main" and self._sole_maintainer(item["id"]):
+                    sole = dict(zip(("actor_type", "actor_id", "bypass_mode"), SOLE_MAINTAINER))
+                    body = {**body, "bypass_actors": [*body["bypass_actors"], sole]}
                 return request("PUT", f"repos/{self.repo}/rulesets/{item['id']}", body, ruleset=body["name"])
         return request("POST", f"repos/{self.repo}/rulesets", body, ruleset=body["name"])
+
+    def _sole_maintainer(self, number: int) -> bool:
+        """Whether the bypass of a ruleset is a sole maintainer's (rules.bypass warns): the one way they have to merge, which a
+        replacement keeps."""
+        live = {_actor(a) for a in as_list(as_dict(self.detail(number).body).get("bypass_actors"))}
+        return live - {DEPLOY_TUPLE} == {SOLE_MAINTAINER}
 
     def rulesets(self) -> list:
         """[{id, name, target, enforcement, source}] of the rulesets that apply to the repository, the organization's
@@ -909,7 +917,7 @@ class _Audit:
             if self.secret_state.endswith("in no store"):
                 return self.add("lab.key", NA, now="the Lab is public: no key reads it")
             return self.add("lab.key", MANUAL, now=self.secret_state,
-                            fix="A public Lab needs no key: remove LAB_DEPLOY_KEY from both stores and the deploy key "
+                            fix=f"A public Lab needs no key: remove {LAB_SECRET} from both stores and the deploy key "
                                 "from the Lab repository")
         self.add("lab.key", MANUAL, now=self.secret_state, fix="\n".join([
             "d=$(mktemp -d)", f"ssh-keygen -t ed25519 -N '' -C \"lab-read-{self.repo}\" -f \"$d/key\"",
@@ -1047,8 +1055,7 @@ class _Audit:
             if reply.code != 200 or "bypass_actors" not in body:
                 hidden = hidden or (HIDDEN_BYPASS if reply.code == 200 else refusal(reply))
                 continue
-            actors += [tuple(plain(as_dict(a).get(key)) for key in ("actor_type", "actor_id", "bypass_mode"))
-                       for a in as_list(body["bypass_actors"])]
+            actors += [_actor(a) for a in as_list(body["bypass_actors"])]
         if hidden or not ids:
             return self.add("rules.bypass", MANUAL, now=hidden or "GitHub did not say which ruleset the rules come from")
         actors = sorted(set(actors) - {DEPLOY_TUPLE}, key=repr)   # a deploy key pushes what versions.yml recorded
@@ -1095,6 +1102,8 @@ class _Audit:
         the rulesets that no deploy key passes keep main and the tags from being deleted or rewritten, and the repository has
         one deploy key that writes, at most."""
         listing = self.rulesets()
+        if not listing and self.listing_reply.code != 200:
+            return self.refused_or("rules.deploy_key", self.listing_reply, NO_RULES)
         details = {}
         for item in listing:
             if item["enforcement"] == "active" and item["source"] == "Repository":
@@ -1225,15 +1234,14 @@ class _Audit:
         if alerts.code == 404:
             problems.append("alerts disabled")
             requests.append(request("PUT", f"repos/{repo}/vulnerability-alerts"))
-        elif alerts.code != 200:
-            return self.unreadable("security.dependabot", alerts)
         if updates.code == 404 or (updates.code == 200 and as_dict(updates.body).get("enabled") is not True):
             problems.append("security updates disabled")
             requests.append(request("PUT", f"repos/{repo}/automated-security-fixes"))
-        elif updates.code != 200:
-            return self.unreadable("security.dependabot", updates)
-        if problems:
+        unread = next((reply for reply in (alerts, updates) if reply.code not in (200, 404)), None)
+        if problems:   # what is known to be off is fixed, whatever the other reply
             self.add("security.dependabot", FAIL, now=", ".join(problems), fix=requests)
+        elif unread is not None:
+            self.unreadable("security.dependabot", unread)
         else:
             self.add("security.dependabot", OK)
         if self.visibility != "public":
@@ -1270,8 +1278,7 @@ class _Audit:
             return self.unreadable("people.write", reply)
         logins = sorted({item["login"] for item in map(as_dict, items) if isinstance(item.get("login"), str)
                          and as_dict(item.get("permissions")).get("push", True) is not False})
-        shown = ", ".join(clean(login, 40) for login in logins[:20]) + \
-            (f" and {len(logins) - 20} more" if len(logins) > 20 else "")
+        shown = spelled((clean(login, 40) for login in logins), 20)
         # A second writer is a second publisher unless something stops a branch from publishing: rulesets, and for the
         # internal catalog the rule of the protected paths in particular
         closed = self.protected_paths_ok if self.profile == "internal" else not self.no_rulesets
@@ -1427,14 +1434,12 @@ def render_applied(applied: List[Applied]) -> str:
 # ---------------------------------------------------------------- the command line
 
 def _default_git(args, cwd=None):
-    from . import gitx
     return gitx.run(args, cwd=cwd, timeout=20)
 
 
 def repo_of_address(text: str) -> str:
     """OWNER/REPO of an address of github.com (https, ssh or the scp form), else Unusable with one line. The address is
     never shown: it could hold a credential."""
-    from . import gitx
     try:
         address = gitx.parse_address(text)
     except gitx.CatalogError as error:
@@ -1502,7 +1507,7 @@ def main(argv: Optional[List[str]] = None, runner: Optional[Callable] = None, gi
         options = {"as": args.visibility, "effective_only": args.effective_only}
         runner = runner or Gh()
         if args.fleet is not None:
-            from . import fleet
+            from . import fleet   # here and not above: fleet imports this module
             rows = fleet.audit_fleet(args.fleet, runner, options)
             print(fleet.render_audit(rows), file=out)
             return fleet.exit_code(rows)

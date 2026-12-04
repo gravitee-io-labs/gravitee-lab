@@ -22,9 +22,8 @@ from ... import paths
 from .. import store
 from ..report import ERROR, WARNING, Problem
 from ..tree import REGULAR
-from .secrets import flow_items, flow_key
-from . import TEXT_LIMIT, Context, basename, garbled, is_binary, line_of, newlines, outline, problem, read_limit, scalar, \
-    table, text_of, unit_of
+from . import TEXT_LIMIT, Context, basename, flow_items, flow_key, garbled, is_binary, is_seed, line_of, newlines, outline, \
+    problem, read_limit, scalar, table, text_of, unit_of
 
 RULES = table([
     ("ST01", ERROR, "Symbolic link (git mode 120000)",
@@ -187,6 +186,13 @@ def _size(count: int, unit: str) -> str:
     return f"{count // (1024 * 1024)} MB" if unit == "bytes" else f"{count} {unit}"
 
 
+def _file_problem(code: str, entry) -> Problem:
+    """A store code about one file: ST09 with its size and its limit in KB, any other on its path alone."""
+    if code == "ST09":
+        return problem(RULES, code, entry.path, n=-(-entry.size // 1024), m=read_limit(entry.path) // 1024)
+    return problem(RULES, code, entry.path)
+
+
 def _from_store(entries) -> List[Problem]:
     """The findings that are `store.rejections`' and `store.overflows`'."""
     listing = [store.Entry(each.mode, "0" * 40, each.size, each.path) for each in entries]
@@ -201,10 +207,8 @@ def _from_store(entries) -> List[Problem]:
                 continue
             unit_codes.add((code, where))
             found.append(problem(RULES, code, where))
-        elif code == "ST09":
-            found.append(problem(RULES, code, entry.path, n=-(-entry.size // 1024), m=read_limit(entry.path) // 1024))
         else:
-            found.append(problem(RULES, code, entry.path))
+            found.append(_file_problem(code, entry))
     for over in store.overflows(listing):
         where = _scope_folder(over.scope) if over.scope else ""
         label = where or "The catalog"
@@ -224,10 +228,7 @@ def _outside(entries, skip: Set[str]) -> List[Problem]:
         code = store.refusal(store.Entry(entry.mode, "0" * 40, entry.size, entry.path))
         if code is None or code == "ST07":
             continue
-        if code == "ST09":
-            found.append(problem(RULES, code, entry.path, n=-(-entry.size // 1024), m=read_limit(entry.path) // 1024))
-        else:
-            found.append(problem(RULES, code, entry.path))
+        found.append(_file_problem(code, entry))
     return found
 
 
@@ -289,9 +290,6 @@ def _contents(tree, entries, ctx: Context) -> List[Problem]:
             continue
         if not small:
             continue
-        # A NUL byte is no reason to leave a file unread (GitHub shows no diff for it, a build or a guide still reads it): the
-        # text is read without its NULs. Only a file that is mostly not UTF-8 (an image, a font) is spared ST11, for random
-        # bytes spell invisible characters by chance, and ST12, a rule about line endings, has nothing to say of it
         text = text_of(data)
         binary = is_binary(data)
         if not text.isascii() and not (binary and garbled(text)):
@@ -327,7 +325,7 @@ def _files(entries, ctx: Context) -> List[Problem]:
             found.append(problem(RULES, "ST21", path))
         if runs_on_reader(path):
             found.append(problem(RULES, "ST22", path))
-        if unit_of(path) is not None and "seed" in path.split("/")[:-1] and entry.mode in REGULAR \
+        if is_seed(path) and entry.mode in REGULAR \
                 and (path.lower().endswith(CODE_SUFFIXES) or entry.mode == "100755"):
             found.append(problem(RULES, "ST20", path))
     return found
@@ -364,7 +362,7 @@ def _named(tree, entries) -> List[Problem]:
         if unit is None or entry.mode not in REGULAR or entry.size > TEXT_LIMIT:
             continue
         kind, folder = unit
-        if entry.path != (f"setups/{folder}.yml" if kind == "setup" else f"{kind}s/{folder}/compose.yml"):
+        if entry.path != paths.in_catalog(kind, folder):
             continue
         if not _UNIT_NAME.fullmatch(folder):
             continue

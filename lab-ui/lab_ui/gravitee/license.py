@@ -30,7 +30,7 @@ MODEL_FACTS = ("tier_known", "tier_packs", "extra_packs", "packs", "extra_featur
 # The statuses of a license that Enterprise services can start with
 USABLE = ("valid", "expiring")
 
-# Words of a pack's id that are written in capitals, as the License dialog writes them; a product's id is too
+# Words of a pack's or a tier's id that are written in capitals; a product's id is too
 ACRONYMS = ("mfa", "oem")
 
 # What the license last read allows, the digest of the license it was read from, and the packs of the license model by
@@ -277,7 +277,8 @@ def info(project):
     """The license of the core .env: who it is for, until when, and the features it gives. Without a product image
     to read the license model from, what is counted with it (MODEL_FACTS) is None, `model_error` says why ("Docker is
     not reachable", "Not known until <image> is pulled") and `pull` names the image to pull, when that is what it
-    takes. The packs of the model are kept by name for named(), read without a license too."""
+    takes. `names` holds how a person reads each pack of the model and the tier ("Enterprise MFA factor"), for a
+    license that can be read. The packs of the model are kept by name for named(), read without a license too."""
     digest = _saved(project)
     result = _read(project)
     # A Gravitee employee gets no invitation to a license or a Cloud account: said by GRAVITEE_EMPLOYEE in the .env, which nothing else shows
@@ -290,19 +291,27 @@ def info(project):
         except Unknown:
             model = None
     _known["packs"] = _named_packs(model, project) if model else None
+    if result.get("readable"):
+        result["names"] = _names(project, [*(model["packs"] if model else ()), *filter(None, [result.get("tier")])])
     return result
 
 
-def _title(pack, capitals):
-    """A pack's id as the License dialog writes it: "enterprise-mfa-factor" reads "Enterprise MFA factor"."""
-    words = pack.split("-")
+def _title(id_, capitals):
+    """A pack's or a tier's id as a person reads it: "enterprise-mfa-factor" reads "Enterprise MFA factor"."""
+    words = id_.split("-")
     return " ".join(word.upper() if word in capitals else word.capitalize() if not i else word
                     for i, word in enumerate(words))
 
 
-def _named_packs(model, project):
+def _names(project, ids):
+    """{id: name} of these pack or tier ids: acronyms and products' ids in capitals."""
     capitals = {*ACRONYMS, *project["products"]}
-    return {_title(pack, capitals): set(features) for pack, features in model["packs"].items()}
+    return {id_: _title(id_, capitals) for id_ in ids}
+
+
+def _named_packs(model, project):
+    names = _names(project, model["packs"])
+    return {names[pack]: set(features) for pack, features in model["packs"].items()}
 
 
 def named(features):

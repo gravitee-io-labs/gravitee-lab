@@ -323,9 +323,9 @@ Every rule that `catalog.py check` and the stages of `catalog.py ci` can print, 
 
 ### WF02
 
-*Error.* Every `uses:` is `./...` or `owner/repo[/path]@&lt;40 hex>`.
+*Error.* Every `uses:` is `./[&lt;checkout>/].github/actions/...` (or `.github/workflows/...`) or `owner/repo[/path]@&lt;40 hex>`.
 
-- **Message**: {file}:{line}: {action} is not pinned to a full commit. Pin it as owner/repo@&lt;40 hex> # tag; Dependabot proposes the next one.
+- **Message**: {file}:{line}: {action} is not pinned to a full commit. Pin it as owner/repo@&lt;40 hex> # tag; Dependabot proposes the next one. A local action lives under .github/actions/, where the rules read it.
 
 ### WF03
 
@@ -507,7 +507,7 @@ Every rule that `catalog.py check` and the stages of `catalog.py ci` can print, 
 
 *Error.* The file lacks the line * or the line /.github/, a line names no owner, or an owner is not @user or @organization/team (ASCII only).
 
-- **Message**: .github/CODEOWNERS: {path} has no owner. Fix: add the line: {path} {maintainers}
+- **Message**: .github/CODEOWNERS: {pattern} has no owner. Fix: add the line: {pattern} {maintainers}
   .github/CODEOWNERS: {value} is not a GitHub name. Fix: write @name or @organization/team.
 
 ## Images

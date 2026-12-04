@@ -218,6 +218,12 @@ class Asking(Case):
         self.assertFalse({"Cookie", "Authorization", "Proxy-Authorization", "Referer"} & set(headers))
         self.assertEqual(self.net.resolved, [("docs.acme.org", 8080)])
 
+    def test_an_address_with_letters_that_are_not_ascii_is_asked_encoded_as_a_browser_does(self):
+        self.server.routes["/wiki/Caf%C3%A9"] = (200, {}, 0)
+        self.assertEqual(self.fetch("http://docs.acme.org/wiki/Café"), links.Answer(200))
+        self.assertEqual(self.fetch("http://docs.acme.org/wiki/Caf%C3%A9"), links.Answer(200))
+        self.assertEqual(self.server.methods("/wiki/Caf%C3%A9"), ["HEAD", "HEAD"])
+
     def test_a_missing_page_is_404_after_a_get_confirms_it(self):
         self.server.routes["/gone"] = (404, {}, 0)
         self.assertEqual(self.fetch("http://docs.acme.org/gone"), links.Answer(404))

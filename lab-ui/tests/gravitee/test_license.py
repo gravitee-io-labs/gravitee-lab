@@ -177,10 +177,17 @@ class License(Case):
         self.assertEqual(license.named(["apim-policy-data-cache", "apim-en-entrypoint-webhook"]), ["Enterprise"])
         self.assertEqual(license.named(["apim-reporter-tcp", "unknown-feature", "am-policy-authzen"]),
                          ["Enterprise features", "Observability", "unknown-feature"])
-        # As the License dialog writes them: acronyms and products' ids in capitals
-        self.assertEqual([license._title(pack, {"mfa", "oem", "apim"}) for pack in
-                          ("enterprise-mfa-factor", "oem", "apim-gateway-packs")],
-                         ["Enterprise MFA factor", "OEM", "APIM gateway packs"])
+        # With a license, info() names every pack of the model, the license's or not, and its tier for the page, as a
+        # row says them: acronyms and products' ids in capitals
+        raw = license.MAGIC + feature(2, "tier", b"universe") + feature(2, "packs", b"oem")
+        model = {"packs": {"enterprise-mfa-factor": ["mfa-sms"], "oem": ["white-label"], "apim-gateway-packs": ["tcp"]},
+                 "tiers": {"universe": ["apim-gateway-packs"]}}
+        with mock.patch.object(envfiles, "read", return_value={"GRAVITEE_LICENSE": base64.b64encode(raw).decode()}), \
+                mock.patch.object(license, "_model", return_value=model):
+            found = license.info(PROJECT)
+        self.assertEqual(found["names"], {"enterprise-mfa-factor": "Enterprise MFA factor", "oem": "OEM",
+                                          "apim-gateway-packs": "APIM gateway packs", "universe": "Universe"})
+        self.assertEqual(license.named(["mfa-sms"]), ["Enterprise MFA factor"])
         # Docker gone: the ids again
         with mock.patch.object(envfiles, "read", return_value={}), \
                 mock.patch.object(license, "_model", side_effect=license.Unknown("Docker is not reachable")):
@@ -204,6 +211,7 @@ class License(Case):
                          {"present": True, "readable": True, "expired": True, "company": "ACME", "tier": "universe"})
         self.assertEqual({key: found[key] for key in license.MODEL_FACTS}, dict.fromkeys(license.MODEL_FACTS))
         self.assertEqual((found["model_error"], found["pull"]), ("No product image carries a license model", None))
+        self.assertEqual(found["names"], {"universe": "Universe"})   # no pack known, its tier still named
 
     def status(self, value, valid=True, expires=None):
         """What status() says of a license in .env: decoded as given, its signature as `valid` says."""

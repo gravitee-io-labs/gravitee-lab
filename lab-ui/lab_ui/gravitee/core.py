@@ -1,13 +1,11 @@
 """Where API Management runs, as this machine keeps it in .lab/core.json, out of git: This machine, the default (the
-platform of docker-compose.yml, as it always was), or one environment of a registered Gravitee Cloud account, given as a
+platform of docker-compose.yml), or one environment of a registered Gravitee Cloud account, given as a
 place ('<platform id>/<environment id>', places.py), whose hybrid gateway runs here. Only API Management can run in the
 Cloud: its group of the platform is the one whose product is the scope of the gateways the Lab creates there
 (`group`), and the rest of the platform stays on this machine. The choice is the place the page proposes first for what
 it deploys, and what the Dashboard's Start all and Stop all act on. Choosing it starts and stops nothing. A Cloud choice
 is an environment the Lab is linked to (it keeps its Cloud Token or a hybrid gateway of it); one kept whose platform or
 environment is gone is This machine."""
-
-import json
 
 from . import cloud, places, platforms
 from ..library import layers, model
@@ -33,10 +31,7 @@ def _stored():
 
 
 def _write(place, environment=""):
-    target = paths.ROOT / FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    body = {"place": place, "chosen": True, **({"environment": environment} if environment else {})}
-    paths.write_atomic(target, json.dumps(body, indent=2) + "\n")
+    paths.write_record(paths.ROOT / FILE, {"place": place, "chosen": True, **({"environment": environment} if environment else {})})
 
 
 def group(project):

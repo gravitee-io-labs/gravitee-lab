@@ -18,7 +18,6 @@ from tests import Case
 from tests.fakedocker import FakeDocker, option
 from tests.catalogs.ci.test_build import Disk
 
-REPO = Path(__file__).resolve().parents[3]
 NODE = "node:24-alpine@sha256:" + "ab" * 32
 HARDENING = ("--pull never --network none --cap-drop ALL --security-opt no-new-privileges --pids-limit 512 --memory 2g --cpus 2 "
              "--read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m").split()
@@ -75,23 +74,10 @@ class Commands(Case):
             "docker", "run", "--rm", *HARDENING, "-v", "/work/app:/app:ro", "-w", "/app", NODE, "node", "--test",
             "--test-timeout=60000", "--test-reporter=dot", "tests/js/*.test.mjs"])
 
-    def test_the_node_image_is_the_pin_of_the_makefile(self):
-        found = re.search(r"^NODE_IMAGE \?= (\S+)$", (REPO / "Makefile").read_text(encoding="utf-8"), re.M)
-        self.assertEqual(apptests.node_image({}), found.group(1))
+    def test_the_node_image_is_the_pin_and_the_environment_may_choose_another_as_make_does(self):
         self.assertRegex(apptests.node_image({}), r"^node:\d+-alpine@sha256:[0-9a-f]{64}$")
-
-    def test_the_environment_may_choose_another_as_make_does(self):
+        self.assertEqual(apptests.node_image({"NODE_IMAGE": ""}), apptests.NODE_IMAGE)
         self.assertEqual(apptests.node_image({"NODE_IMAGE": "node:99"}), "node:99")
-
-    def test_no_pin_is_a_refusal_not_a_guess(self):
-        file = self.folder() / "Makefile"
-        with self.assertRaises(apptests.Missing):
-            apptests.node_image({}, file)
-        file.write_text("PYTHON ?= python3\n")
-        with self.assertRaises(apptests.Missing):
-            apptests.node_image({}, file)
-        file.write_text("NODE_IMAGE ?= node:1@sha256:abc\n")
-        self.assertEqual(apptests.node_image({}, file), "node:1@sha256:abc")
 
 
 class Files(Case):
@@ -340,6 +326,8 @@ class Stage(Disk):
         self.assertRegex(text, r"\| `web` \| playground:bank \| failed \|  \| 3 failed \| \d+ s \|")
         self.assertRegex(text, r"\| `api` \| playground:bank \|  \|  \| no tests \|  \|")
         self.assertIn("FAILED (failures=2, errors=1, skipped=1)", text)
+        self.assertIn("✗ web  3 failed", self.out.getvalue())
+        self.assertIn("- api  no tests", self.out.getvalue())
 
     RATE = "Error response from daemon: toomanyrequests: You have reached your unauthenticated pull rate limit.\n"
 
@@ -383,12 +371,6 @@ class Stage(Disk):
         self.fake.when("pull", "-q", code=1, stderr=self.RATE)
         self.assertEqual(self.stage({"bakery-web": self.service(context=context)}), 0)
         self.assertEqual(self.fake.commands("pull"), [])
-
-    def test_a_makefile_with_no_node_pin_is_exit_2_here_too(self):
-        context = self.with_tests("web", js=True)
-        self.patch(apptests, "node_image", mock.Mock(side_effect=apptests.Missing("the Makefile of the Lab pins no NODE_IMAGE")))
-        self.assertEqual(self.stage({"bakery-web": self.service(context=context)}), 2)
-        self.assertIn("pins no NODE_IMAGE", self.err.getvalue())
 
     def test_every_run_has_a_name_and_a_run_that_passes_its_limit_is_removed_by_it(self):
         context = self.with_tests("web", js=True)

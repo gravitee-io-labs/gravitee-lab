@@ -40,7 +40,7 @@ const page = installDom({
     if (check) {
       const found = typeof server.checks[check[1]] === "function" ? server.checks[check[1]]() : server.checks[check[1]];
       if (found instanceof Error) throw found;
-      return reply(await found);
+      return found?.error ? reply(found, 500) : reply(await found);
     }
     return reply({});
   },
@@ -1010,6 +1010,27 @@ test("Connect account opens the wizard of the Gravitee Cloud page; the row shows
   step2.querySelector("[data-cancel]").click();
   assert.ok(!wizard.hasAttribute("open"), "Skip for now closes it, and the account stays");
   assert.equal(said(cloudRow()), "Gravitee Cloud No gateway");
+  // Once its environment is set up the account is read again as the page reads it: a platform that fails then is said not to answer
+  await open();
+  cloudRow().querySelector("[data-connect]").click();
+  page.doc.querySelector("#platform-token").value = "a-token";
+  page.doc.querySelector("#platform-account").value = PLATFORM.account.id;
+  form.dispatchEvent(new Ev("input"));
+  server.checks = { "cloud-eu": check([]) };
+  form.dispatchEvent(new Ev("submit"));
+  await flush();
+  mock.timers.tick(600);
+  await flush();
+  store.cloud.at.delete("cloud-eu");
+  server.checks = { "cloud-eu": { error: "Gravitee Cloud does not answer" } };
+  page.doc.querySelector("#use-token").value = "a-cloud-token";
+  step2.dispatchEvent(new Ev("submit"));
+  await flush();
+  mock.timers.tick(600);
+  await flush();
+  assert.ok(store.cloud.at.has("cloud-eu"), "the read is the one the pages share");
+  assert.deepEqual([store.cloud.checks.get("cloud-eu").state, store.cloud.checks.get("cloud-eu").message], ["unreachable", "Gravitee Cloud does not answer"]);
+  assert.equal(said(cloudRow()), "Gravitee Cloud Unreachable Check again");
   dashboardPage.hide();
 });
 
@@ -1365,7 +1386,7 @@ test("Resources unfolded is one row: the load, the memory, what Docker stores, a
 });
 
 // The popover of a label: what it says, one line for each container, and the memory's what is left of Docker's
-const weigh = (id) => tipOf(block(id).querySelector(".dash-weigh .tip-btn"));
+const weigh = (id) => tipOf(block(id).querySelector("[data-top] .tip-btn"));
 const sample = (more) => ({ cpu_percent: 4.1, memory_used: 4.9 * 2 ** 30, containers: 3, at: 5, ...more });
 
 test("the label of the load names the containers that weigh most, the heaviest first, and what is left of Docker's memory", async () => {
@@ -1374,7 +1395,7 @@ test("the label of the load names the containers that weigh most, the heaviest f
   stream().send(sample({ top: [{ name: "gio-redis", cpu: 0.1, memory: 100 * 2 ** 20 }, { name: "gio-elasticsearch", cpu: 2, memory: 1.3 * 2 ** 30 }, { name: "gio-gateway", cpu: 9, memory: 800 * 2 ** 20 }] }));
   assert.deepEqual(weigh("memory"), ["Heaviest containers", "gio-elasticsearch 1.3 GB", "gio-gateway 800 MB", "gio-redis 100 MB", "2.8 GB left in Docker"]);
   assert.deepEqual(weigh("cpu"), ["Heaviest containers", "gio-gateway 9.0%", "gio-elasticsearch 2.0%", "gio-redis 0.1%"], "the CPU's by what each uses of the cores");
-  assert.equal(block("memory").querySelector(".dash-weigh .tip-btn").tag, "button", "a stop of the keyboard");
+  assert.equal(block("memory").querySelector("[data-top] .tip-btn").tag, "button", "a stop of the keyboard");
   stream().send(sample({ top: [] }));
   assert.equal(weigh("cpu")[0], "Nothing runs");
   dashboardPage.hide();

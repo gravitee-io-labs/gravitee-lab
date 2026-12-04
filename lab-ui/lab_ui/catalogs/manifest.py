@@ -39,7 +39,7 @@ LEGACY_NOTE = "# For older Gravitee Labs: written by catalog.py"   # the comment
 # The versions of a catalog whose files `searched` reads to find one this Lab understands, and the seconds it spends on them: a real
 # history has its newest readable version among the first few, and a catalog this Lab cannot read is said once the budget is spent
 READS, READ_SECONDS = 20, 10.0
-UNITS = ("addons", "setups", "playgrounds")   # what holds the units: a version of them is a version of the catalog
+UNITS = tuple(bare.AREAS)   # what holds the units: a version of them is a version of the catalog
 BLOCK = "x-gravitee-catalog"
 FILE = registry.CATALOG_FILE
 # What a catalog.yml may weigh before it is not read: the store filter keeps the file under this, and a folder is looked
@@ -132,6 +132,7 @@ def searched(levels: list, contract: int, contract_min: int, readable) -> tuple:
 
 
 NEWER = "This catalog needs a newer Gravitee Lab. Run make update, then add it again."
+NOT_READY = "The catalog is not ready for this version of the Lab. Try again later."   # lab_old of a catalog the engine lists
 
 
 def compat_error(level, contract: int, contract_min: int, listed: bool = False) -> Optional[CatalogError]:
@@ -144,7 +145,7 @@ def compat_error(level, contract: int, contract_min: int, listed: bool = False) 
     if state == "new":
         return CatalogError("lab_new", NEWER, 400)
     if state == "old" and listed:
-        return CatalogError("lab_old", "The catalog is not ready for this version of the Lab. Try again later.", 400)
+        return CatalogError("lab_old", NOT_READY, 400)
     if state == "old":
         return CatalogError("lab_old", "Written for an older Gravitee Lab. Ask its owners to update it.", 400)
     return None
@@ -163,13 +164,13 @@ def not_understood(found: Iterable) -> CatalogError:
     return CatalogError("lab_new", NEWER, 400, unknown=[understood.name(item) for item in found])
 
 
-def no_commit(levels: list, contract: int, contract_min: int, listed: bool = False, searched: int = 0) -> CatalogError:
+def no_commit(levels: list, contract: int, contract_min: int, listed: bool = False, looked: int = 0) -> CatalogError:
     """The refusal when `searched` found no commit (the one rule): `no_readable_version` when the tip needs a newer Lab, by its
     legacy `lab` or by what its files use (so does every version), `lab_old` when the catalog is older than this Lab reads,
-    or there is nothing to choose from. `listed` words `lab_old` for a catalog the engine lists. `searched`: the versions read
+    or there is nothing to choose from. `listed` words `lab_old` for a catalog the engine lists. `looked`: the versions read
     when the budget of `searched` ran out, so that the line says what was looked at and no more."""
-    if searched:
-        return CatalogError("no_readable_version", f"This Lab found no version of this catalog it reads among the newest {searched}. "
+    if looked:
+        return CatalogError("no_readable_version", f"This Lab found no version of this catalog it reads among the newest {looked}. "
                             "Fix: update Gravitee Lab (make update), then add it again.", 400)
     level = levels[0][1] if levels else 0
     if level is None or compat(level, contract, contract_min) != "old":   # None: its files need a newer Lab (`searched`)
@@ -246,7 +247,7 @@ def _optional(meta, problems, lenient=False):
             problems.append(f"{key} must be a list of kind:name, such as addon:echo, at most {LIST_LIMIT}")
 
 
-def _chain_end(mapping, name):
+def chain_end(mapping, name):
     """Where a name ends when it is renamed again and again (a to b, then b to c), or None when the renames lead back to a name
     they passed (a cycle)."""
     seen = set()
@@ -271,7 +272,7 @@ def _merged(pairs):
     items made one, whose settings would meet in one folder. Sorted, each pair once."""
     ends = {}
     for old in sorted(pairs):
-        ends.setdefault(_chain_end(pairs, old), []).append(old)
+        ends.setdefault(chain_end(pairs, old), []).append(old)
     return [(one, other) for names in ends.values() for at, one in enumerate(names) for other in names[at + 1:]
             if other not in _chain(pairs, one) and one not in _chain(pairs, other)]
 
@@ -304,12 +305,12 @@ def _renamed(renamed, problems, odd=frozenset()):
                 problems.append(f"{where}: {old} is renamed to itself")
             elif part == "items" and old.partition(":")[0] != new.partition(":")[0]:
                 problems.append(f"{where}: {old} cannot become {new}, an item of another kind")
-        looping = sorted(old for old, new in pairs.items() if old != new and _chain_end(pairs, old) is None)
+        looping = sorted(old for old, new in pairs.items() if old != new and chain_end(pairs, old) is None)
         if looping:
             problems.append(f"{where}: {looping[0]} is renamed in a circle")
             continue
         for first, second in _merged(pairs):
-            problems.append(f"{where}: {first} and {second} are both renamed to {_chain_end(pairs, first)}: two names become one "
+            problems.append(f"{where}: {first} and {second} are both renamed to {chain_end(pairs, first)}: two names become one "
                             "only when one was renamed to the other before")
 
 
@@ -352,6 +353,14 @@ def _address_ok(value) -> bool:
         return False
 
 
+def name_refused(name: str, borrowed: Iterable[str] = ()) -> bool:
+    """Whether a catalog cannot be called `name`: it reads as a seal the Lab never gives (`RESERVED_NAMES`), or it is the name
+    of a listed catalog that this one is not (`borrowed`). Case and look-alikes do not matter."""
+    shown = registry.shown(name, NAME_LIMIT).lower()
+    taken = {registry.shown(one, NAME_LIMIT).lower() for one in borrowed if isinstance(one, str)}
+    return bool(shown) and (shown in RESERVED_NAMES or shown in taken)
+
+
 def validate_catalog(meta: dict, borrowed: Iterable[str] = (), lenient: bool = False) -> List[str]:
     """The problems of the mapping under `x-gravitee-catalog`, each a short phrase that follows "catalog.yml: "; [] for a
     valid one. `borrowed`: the names of the listed catalogs that this one is not,
@@ -362,9 +371,7 @@ def validate_catalog(meta: dict, borrowed: Iterable[str] = (), lenient: bool = F
         return [f"{BLOCK} must be a mapping"]
     problems = []
     _required(meta, problems)
-    shown = registry.shown(meta["name"], NAME_LIMIT).lower() if _text(meta.get("name")) else ""
-    taken = {registry.shown(one, NAME_LIMIT).lower() for one in borrowed if isinstance(one, str)}
-    if shown and (shown in RESERVED_NAMES or shown in taken):
+    if _text(meta.get("name")) and name_refused(meta["name"], borrowed):
         problems.append(f"name cannot be {registry.shown(meta['name'], NAME_LIMIT)}")
     _optional(meta, problems, lenient)
     _required_catalogs(meta.get("requires"), problems)
@@ -534,6 +541,29 @@ _LEGACY_LINE = re.compile(r"(?P<head>[ \t]+[\"']?(?P<key>schema|lab)[\"']?[ \t]*
 _BLOCK_LINE = re.compile(r"[\"']?x-gravitee-catalog[\"']?:[ \t]*(?:#.*)?\r?")
 
 
+def block_lines(lines: List[str]):
+    """(start, end, indent, entries) of the x-gravitee-catalog block of `lines` (a text split at each "\\n"): the line of its
+    key, the line after the block, the indentation of its entries (None when it has none) and the lines of its top-level
+    entries, those at the smallest indentation seen so far; None when the text has no such block. A key may be quoted, as
+    YAML allows."""
+    start = next((at for at, line in enumerate(lines) if _BLOCK_LINE.fullmatch(line)), None)
+    if start is None:
+        return None
+    end, indent, entries = len(lines), None, []
+    for at in range(start + 1, len(lines)):
+        line = lines[at]
+        if not line.strip(" \t\r") or line.lstrip(" \t").startswith("#"):
+            continue
+        if not line.startswith((" ", "\t")):
+            end = at   # the next top-level key: the block is over
+            break
+        here = len(line) - len(line.lstrip(" \t"))
+        indent = here if indent is None else min(indent, here)
+        if here == indent:
+            entries.append(at)
+    return start, end, indent, entries
+
+
 def with_legacy(text: str, lab: Optional[int]) -> str:
     """The text of a catalog.yml with the fields that older Gravitee Labs read made true: `schema: 1`, and `lab: <lab>`
     when `lab` is given (the true minimum, `check.needed_lab`), else the `lab` it has, or 1. A line that is there keeps its
@@ -541,28 +571,19 @@ def with_legacy(text: str, lab: Optional[int]) -> str:
     says who writes it (LEGACY_NOTE): `schema` first, `lab` after `version`. Everything else stays as it was, line ends too.
     A text with no block in the usual shape is answered as it is: the check says what is wrong with it."""
     lines = text.split("\n")
-    start = next((at for at, line in enumerate(lines) if _BLOCK_LINE.fullmatch(line)), None)
-    if start is None:
+    block = block_lines(lines)
+    if block is None or block[2] is None:
         return text
-    end, indent, found = len(lines), None, {}
-    for at in range(start + 1, len(lines)):
-        line = lines[at]
-        if not line.strip(" \t\r") or line.lstrip(" \t").startswith("#"):
-            continue
-        if not line.startswith((" ", "\t")):
-            end = at
-            break
-        here = len(line) - len(line.lstrip(" \t"))
-        indent = here if indent is None else min(indent, here)
-        match = _LEGACY_LINE.fullmatch(line)
-        if match and here == indent and match.group("key") not in found:
+    start, end, indent, entries = block
+    found = {}
+    for at in entries:
+        match = _LEGACY_LINE.fullmatch(lines[at])
+        if match and match.group("key") not in found:
             found[match.group("key")] = (at, match)
-    if indent is None:
-        return text
     have = found.get("lab")
     if lab is None:
         written = have[1].group("value").strip().strip("\"'") if have else ""
-        lab = int(written) if written.isdigit() else 1
+        lab = int(written) if re.fullmatch(r"[0-9]+", written) else 1   # isdigit takes ², which int refuses
     wanted = {"schema": SCHEMA, "lab": lab}
     for key, (at, match) in found.items():
         lines[at] = f"{match.group('head')}{wanted[key]}{match.group('tail')}"
@@ -571,7 +592,7 @@ def with_legacy(text: str, lab: Optional[int]) -> str:
     if "lab" not in found:
         after = next((at for at in range(end - 1, start, -1) if re.match(rf"{pad}[\"']?version[\"']?[ \t]*:", lines[at])), None)
         place = after + 1 if after is not None else end
-        while place > start + 1 and place == end and not lines[place - 1].strip():
+        while after is None and place > start + 1 and not lines[place - 1].strip():
             place -= 1   # before the blank lines that end the block
         lines.insert(place, f"{pad}lab: {lab}   {LEGACY_NOTE}{end_of_line}")
     if "schema" not in found:
@@ -709,7 +730,7 @@ def build_index(ns: str) -> dict:
     meta = read_catalog(f"{paths.CATALOGS_DIR}/{ns}/{FILE}")
     units = []
     for kind in paths.KINDS:
-        for uid, unit in sorted((loaded.get(f"{kind}s") or {}).items()):
+        for uid, unit in (loaded.get(f"{kind}s") or {}).items():
             if paths.origin(uid) == ns:
                 units.append(_index_unit(ns, kind, uid, unit, project))
     units.sort(key=lambda one: (one["kind"], one["id"]))

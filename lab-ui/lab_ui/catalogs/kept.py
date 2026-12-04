@@ -16,12 +16,10 @@ lock of the catalogs.
 """
 
 import contextlib
-import json
 import os
 import re
 import secrets
 import shutil
-import time
 from pathlib import Path
 
 from .. import paths
@@ -31,6 +29,7 @@ KEPT_DIR = f"{paths.LAB_DIR}/kept-settings"
 RECORD = f"{paths.LAB_DIR}/imports.json"   # {imported: {id: digest of its file}, kept: {key: [{folder, digest}]}}
 LOCAL = "local"   # the key of what a new version of an item of Personal replaced
 KINDS = {".env": "Settings", "secrets": "Secrets", ".state": "State"}   # each, as the page says it
+FOLDER = re.compile(r"(.+)-[0-9a-f]{8}")   # <key>-<token>, as keep names a folder
 
 
 def record():
@@ -42,8 +41,7 @@ def record():
 
 
 def write_record(found):
-    (paths.ROOT / RECORD).parent.mkdir(parents=True, exist_ok=True)
-    paths.write_atomic(paths.ROOT / RECORD, json.dumps(found, indent=2, sort_keys=True) + "\n")
+    paths.write_record(paths.ROOT / RECORD, found)
 
 
 def _lines(found, key):
@@ -113,7 +111,10 @@ def carry(source: Path, target: Path, within: Path):
         os.rename(source, target)
         return True
     try:
-        (shutil.copytree if source.is_dir() and not source.is_symlink() else shutil.copy2)(source, target)
+        if source.is_dir() and not source.is_symlink():
+            shutil.copytree(source, target, symlinks=True)   # a link is copied as a link, as a rename keeps it
+        else:
+            shutil.copy2(source, target, follow_symlinks=False)
     except OSError:
         if target.is_dir() and not target.is_symlink():
             shutil.rmtree(target, ignore_errors=True)
@@ -179,34 +180,35 @@ def listed():
         entries = list(base.iterdir()) if base.is_dir() else []
     except OSError:
         return []
+    known = record() if entries else {}   # read once, and not at all on the poll of a Lab that keeps nothing
     for folder in entries:
-        found = re.fullmatch(r"(.+)-[0-9a-f]{8}", folder.name)
+        match = FOLDER.fullmatch(folder.name)
         try:   # what goes while it is read, or cannot be read, is no row: the state is still answered
-            if folder.is_symlink() or not folder.is_dir() or not found:
+            if folder.is_symlink() or not folder.is_dir() or not match:
                 continue
             at = folder.stat().st_mtime
             settings = settings_of(folder)
         except OSError:
             continue
-        line = next((one for one in _lines(record(), found.group(1)) if one.get("folder") == folder.name), {})
+        line = next((one for one in _lines(known, match.group(1)) if one.get("folder") == folder.name), {})
         names, title = line.get("names"), line.get("title")
         names = names if isinstance(names, dict) else {}
         items = {}
         for rel, name in settings:
             items.setdefault(rel, []).append(KINDS[name])
-        mine = found.group(1) == LOCAL
-        rows.append({"folder": folder.name, "personal": mine, "from": "Personal" if mine else str(title or found.group(1)),
+        mine = match.group(1) == LOCAL
+        rows.append({"folder": folder.name, "personal": mine, "from": "Personal" if mine else str(title or match.group(1)),
                      "items": [{"name": str(names.get(rel) or rel.rsplit("/", 1)[-1]), "kinds": kinds} for rel, kinds in sorted(items.items())],
-                     "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)), "_at": at})
+                     "at": paths.utc(at), "_at": at})
     return [{key: value for key, value in row.items() if key != "_at"} for row in sorted(rows, key=lambda row: -row["_at"])]
 
 
 def remove(name):
     """The kept settings in the folder `name` deleted, at the person's word, with their line in the record."""
-    found = re.fullmatch(r"(.+)-[0-9a-f]{8}", name) if isinstance(name, str) and "/" not in name else None
-    folder = paths.ROOT / KEPT_DIR / name if found else None
+    match = FOLDER.fullmatch(name) if isinstance(name, str) and "/" not in name else None
+    folder = paths.ROOT / KEPT_DIR / name if match else None
     if folder is None or not folder.is_dir() or folder.is_symlink():
         raise paths.NotFound("No such kept settings")
-    forget(found.group(1), folder)
+    forget(match.group(1), folder)
     return {"warning": "Some files were created by Docker and could not be deleted. Remove the folder "
                        f"{KEPT_DIR}/{name} with administrator rights."} if os.path.lexists(folder) else {}

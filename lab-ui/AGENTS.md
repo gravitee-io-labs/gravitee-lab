@@ -51,8 +51,9 @@ cd lab-ui/tests/web/js && WRITE_MAIN=1 node --test lists.test.mjs
   modules and CSS: no build step, no framework, no new dependency.
 - **Files are UTF-8 with LF line ends**, and the paths written in project files are POSIX (`posixpath`). A file is replaced
   whole with `paths.write_atomic`.
-- **One responsibility per module**, said in its docstring. Small functions. `model.py` and `project.build()` are pure,
-  so they are tested without Docker.
+- **One responsibility per module**, said in its docstring. Small functions. `model.py` and `project.build()` take what was
+  read as their arguments, but for the few reads their docstrings name; their tests patch `compose.same_image` and have no
+  `.lab/tested.json`, the reads that would ask Docker, so they run without Docker.
 - **Imports go one way**: `paths.py` and `products.py`, then `docker/`, then `library/` and `gravitee/` with the
   catalogs they read, then `server/`. A module imports from its own stage or one before it, at the top of its file: a
   function that imports what imports its module hides a cycle. The few imports a function makes say why in
@@ -61,9 +62,10 @@ cd lab-ui/tests/web/js && WRITE_MAIN=1 node --test lists.test.mjs
 - **The Compose files hold the product knowledge**: `x-gravitee` blocks, labels, `include`, `image:` lines, mounts. No
   list of products, add-ons or images in `lab_ui/` or `web/`. The explicit exceptions each have one place: what the engine
   knows itself is in `lab_ui/products.py` (the folders of a seed and the product each fills, which is the seeder's layout;
-  the scopes of a Cloud gateway; the gateway's image; the Azure registries; the tag suffixes of registries, `VARIANTS`,
-  which `js/core.js` copies for every page and a test keeps equal; a test also holds that no other module names them),
-  and the acronyms of license packs are in `js/dialogs/license.js` (`ACRONYMS`).
+  the scopes of a Cloud gateway; the gateway's image; the Alert Engine's service and its link settings; the Azure
+  registries; the tag suffixes of registries, `VARIANTS`, which `js/core.js` copies for every page and a test keeps equal;
+  a test also holds that no other module names them), and the acronyms of license packs are in
+  `lab_ui/gravitee/license.py` (`ACRONYMS`).
 - **The server computes, the page draws.** `/api/state` carries the state, note and action of every item, in the order
   they are shown.
 - **Errors are never swallowed.** A file that does not load is reported in `problems` and the others still load. A failed
@@ -120,8 +122,9 @@ loads it.
 playground do not show. [Commands](../AGENTS.md#commands) lists what verifies a change.
 
 - `python3 lab-ui/server.py --no-open` does not open a browser. `--check` and `--list` are `make check` and `make urls`.
-- `python3 -m unittest discover -s lab-ui/tests -t lab-ui` runs the Lab UI's tests alone. The page's rules need Node
-  ([Set up your machine](../CONTRIBUTING.md#set-up-your-machine)) and are skipped without it: a skip did not pass.
+- `python3 lab-ui/tests/run.py` runs the Lab UI's tests alone, in parallel (`python3 lab-ui/tests/run.py tests.web.test_page` for one
+  module). The page's rules need Node ([Set up your machine](../CONTRIBUTING.md#set-up-your-machine)) and are skipped without it: a
+  skip did not pass.
 - `make check` needs the Docker CLI with Compose 5 or later, not a running daemon. `lab_ui/library/check.py` holds what it covers: the
   core file, the skills and their stubs, and the `CLAUDE.md` next to each `AGENTS.md`. What a catalog holds is `catalog.py check`'s.
 - A change in `lab_ui/` needs a restart of `make ui`. The page's files are read at each load.

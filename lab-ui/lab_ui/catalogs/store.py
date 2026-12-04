@@ -1,12 +1,11 @@
 """The bare git store of a catalog (`.lab/cache/git/<ns>.git`) and the pure filter of what is installed from it. A store
-holds objects, the ref `refs/lab/tip`, the release tags of the remote as `refs/lab/releases/v*`, and the
-file a fetch locks (`lab-fetch.flock`); it has
-no working tree, no hooks and no automatic garbage collection, and is disposable (a fetch makes it again). `rejections`
-is as a pure function of a listing: it decides, from modes, names and sizes alone, which files of a
-repository are never written to disk, and names the rule (ST01 to ST15 of the catalog standard) that refuses each.
-`selected` is defined by it: what is installed, and how many files were refused. A catalog's CI reports the same list as
-errors. Every command goes through `gitx` and names its store with `--git-dir`, so that a store that is missing or
-damaged is an error and never a search for a repository in a parent folder."""
+holds objects, the ref `refs/lab/tip`, the release tags of the remote as `refs/lab/releases/v*`, and the file a fetch
+locks (`lab-fetch.flock`); it has no working tree, no hooks and no automatic garbage collection, and is disposable (a
+fetch makes it again). `rejections` is a pure function of a listing: it decides, from modes, names and sizes alone, which
+files of a repository are never written to disk, and names the rule (ST01 to ST15 of the catalog standard) that refuses
+each. `selected` is defined by it: what is installed, and how many files were refused. A catalog's CI reports the same
+list as errors. Every command goes through `gitx` and names its store with `--git-dir`, so that a store that is missing
+or damaged is an error and never a search for a repository in a parent folder."""
 
 import contextlib
 import fcntl
@@ -18,6 +17,7 @@ import time
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
+from ..paths import in_catalog
 from . import gitx
 from .gitx import CatalogError, fail
 from .registry import shown
@@ -64,7 +64,7 @@ RELEASES = "refs/lab/releases/"
 _RELEASE = re.compile(r"v([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})")
 _RECORD = re.compile(rb"(\d{6}) (?:blob|commit|tree) ([0-9a-f]{40}) +(-|\d+)\t(.*)", re.S)
 _PROGRESS = re.compile(r"(?:Receiving|Unpacking) objects:\s+(\d+)%")
-_RECEIVED = re.compile(r"\),\s+([\d.]+)\s+(bytes|KiB|MiB|GiB|TiB)")
+_RECEIVED = re.compile(r"\),\s+(\d+(?:\.\d+)?)\s+(bytes|KiB|MiB|GiB|TiB)")
 _UNITS = {"bytes": 1, "KiB": 1024, "MiB": MIB, "GiB": 1024 * MIB, "TiB": 1024 * 1024 * MIB}
 
 
@@ -180,8 +180,8 @@ def size(store) -> int:
 def parse_progress(line: str) -> Optional[Tuple[float, Optional[int]]]:
     """(fraction, bytes received) of a line of git's progress, or None when it is not the download's line. `Receiving
     objects` (a large pack) and `Unpacking objects` (a small one) are the download; the bytes are known once git
-    reports them."""
-    found = _PROGRESS.search(line)
+    reports them. Only git's own line counts, at the start: a line of the remote (`remote: ...`) is text it chose."""
+    found = _PROGRESS.match(line)
     if not found:
         return None
     received = _RECEIVED.search(line[found.end():])
@@ -284,30 +284,41 @@ def _fetch(address, source, store, stall, cap, progress):
         init(store)
     else:
         clean(store)
+    try:
+        fetch_refs(address, store, [f"+{source}:refs/lab/tip", f"+refs/tags/v*:{RELEASES}v*"], stall, cap, progress, prune=True)
+        tip = resolve(store, "refs/lab/tip")
+        if tip is None:
+            raise fail("git_failed", address)
+    except BaseException:
+        if fresh:
+            shutil.rmtree(store, ignore_errors=True)
+        raise
+    return tip
+
+
+def fetch_refs(address: gitx.Address, store, refspecs: List[str], stall: float = 30, cap: float = 600,
+               progress: Optional[Callable[[float], None]] = None, prune: bool = False) -> None:
+    """Fetches `refspecs` of `address` into the bare `store`, the one way the Lab fetches a repository it does not trust: every
+    object checked (fsck), no hook, no file system monitor, no tag and no submodule; `prune` removes the references the remote
+    no longer has. It fails with the classified error after `stall` seconds without a byte or `cap` seconds in all, and with
+    `too_large` as soon as the download or the store passes STORE_LIMIT; the store is then removed. `progress(fraction)` is
+    given the fraction of the download, growing, and 1.0 at the end."""
     download = _Download(progress)
     args = ["--git-dir", str(store), "-c", "transfer.fsckObjects=true", "-c", "fetch.fsckObjects=true",
             "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false",
-            "fetch", "--progress", "--no-tags", "--prune", "--no-recurse-submodules", "--",
-            address.url, f"+{source}:refs/lab/tip", f"+refs/tags/v*:{RELEASES}v*"]
+            "fetch", "--progress", "--no-tags", *(["--prune"] if prune else []), "--no-recurse-submodules", "--",
+            address.url, *refspecs]
     try:
         result = gitx.stream(args, env=gitx.address_env(address), stall=stall, cap=cap, on_stderr=download.feed)
         if result.code != 0:
             raise gitx.classify(result.err, address)
-        tip = resolve(store, "refs/lab/tip")
-        if tip is None:
-            raise fail("git_failed", address)
         if size(store) > STORE_LIMIT:
             raise _TooBig()
     except _TooBig:
         shutil.rmtree(store, ignore_errors=True)
         raise fail("too_large", address) from None
-    except BaseException:
-        if fresh:
-            shutil.rmtree(store, ignore_errors=True)
-        raise
     if progress and download.fraction < 1.0:
         progress(1.0)
-    return tip
 
 
 def resolve(store, name: str) -> Optional[str]:
@@ -357,7 +368,7 @@ def listing(store, commit: str) -> List[Entry]:
 # ---------------------------------------------------------------- the filter
 
 class Overflow(NamedTuple):
-    """A limit of that a listing passes (ST10). `scope`: the unit (`addon:echo`), or "" for the whole
+    """A limit that a listing passes (ST10). `scope`: the unit (`addon:echo`), or "" for the whole
     catalog; `measure`: `files`, `bytes` or `units`; `found`: what the listing holds; `limit`: what it may."""
     scope: str
     measure: str
@@ -376,8 +387,14 @@ def _unit_of(parts):
     return None
 
 
+def unit_key(path: str) -> Optional[str]:
+    """`kind:name` of the unit a path of a catalog belongs to, None for catalog.yml and what belongs to no unit."""
+    unit = _unit_of(path.split("/"))
+    return f"{unit[0]}:{unit[1]}" if unit else None
+
+
 def _why(entry, parts):
-    """The code of the first rule that refuses a file whatever the unit it is in (), or None. The order is
+    """The code of the first rule that refuses a file whatever unit it is in, or None. The order is
     the rule's: its mode, the depth and the length of its path, each name in it from the top, the name of the file and
     its size. `.git` is counted with the folders of a machine (ST06): a repository does not hold one."""
     if entry.mode not in REGULAR:
@@ -444,10 +461,11 @@ def _judge(entries):
             codes[position] = "ST13"
         else:
             distinct.append((position, unit))
-    heads = {_head(unit) for position, unit in distinct if unit is not None and entries[position].path == _head(unit)}
+    heads = {in_catalog(*unit) for position, unit in distinct
+             if unit is not None and entries[position].path == in_catalog(*unit)}
     kept = []
     for position, unit in distinct:
-        if unit is not None and _head(unit) not in heads:
+        if unit is not None and in_catalog(*unit) not in heads:
             codes[position] = "ST15"   # a unit without its compose.yml
         else:
             kept.append((position, unit))
@@ -502,28 +520,17 @@ def rejections(entries: Iterable[Entry]) -> List[Tuple[Entry, str]]:
 
 
 def overflows(entries: Iterable[Entry]) -> List[Overflow]:
-    """The limits (: ST10) that the installable files of a listing pass, each with what the listing holds
+    """The limits (ST10) that the installable files of a listing pass, each with what the listing holds
     and what it may: what a message about a unit or a catalog that is too large says. Empty for a listing that fits."""
     return _judge(list(entries))[2]
 
 
 def selected(entries: Iterable[Entry]) -> Tuple[List[Entry], int]:
-    """(kept, ignored): the files of a listing that are installed, in the order given, and the number of files in the
-    installable places of a catalog that are not. It is `rejections` read the other way: `ignored` is the number of
-    refused files, `kept` are those that nothing refuses. Pure: it reads nothing and writes nothing.
-
-    Installed: `catalog.yml` at the root and the files of the units below `addons/`, `setups/` and `playgrounds/`
-    (a unit is complete or absent). Never installed, counted: a link, a submodule, any file whose mode is not
-    `100644` or `100755`; `.env` and `.env.*` (except `.env.example`), `secrets/` and `.state/` at any depth, `.git`;
-    keys, certificates and requests (`.key .pem .p12 .pfx .jks .keystore .crt .csr .srl`); the instructions of AI
-    agents (`AGENTS.md CLAUDE.md GEMINI.md`, `.claude/ .agents/ .gemini/ .cursor* .windsurf*`,
-    `.github/copilot-instructions.md`) in a unit or elsewhere than as a guide of a kind folder; a segment outside
-    `[A-Za-z0-9._+-]`, a `.` or `..`, an empty one; a path of more than 8 components or 200 characters; a unit folder
-    outside `[a-z0-9-]+`; a file over 1 MB (`.yml .yaml .md .json`) or 2 MB; a unit without its `compose.yml`, a setup
-    that is not `setups/<name>.yml`, a file directly in `addons/`, `setups/` or `playgrounds/` that is none of the guides
-    (GUIDES; LISTINGS); and, because a Mac would write the second over the first, every file whose path, or the path of a
-    folder above it, differs from another's only by case. The rest of the top level (`README.md`, `Makefile`, `.github/`)
-    is not installed and not counted. A catalog over the limits of this module is `too_large`, not a quiet subset."""
+    """(kept, ignored): the files of a listing that are installed, in the order given, and the number of files refused. It
+    is `rejections` read the other way, and `rejections` names the rules: `kept` are `catalog.yml` and the files of the
+    complete units below `addons/`, `setups/` and `playgrounds/` that it does not refuse, `ignored` is the number it
+    refuses. A listing over a limit of this module (ST10, `overflows`) is
+    `too_large`, not a quiet subset. Pure: it reads nothing and writes nothing."""
     entries = list(entries)
     codes, kept, over = _judge(entries)
     if over:
@@ -550,34 +557,16 @@ def _case_twins(entries):
     return {slot for slot, keys in enumerate(steps) if not twins.isdisjoint(keys)}
 
 
-def _head(unit):
-    """The file that makes a unit a unit: the setup's own file, the compose.yml of an add-on or playground."""
-    kind, name = unit
-    return f"setups/{name}.yml" if kind == "setup" else f"{FOLDERS[kind]}/{name}/compose.yml"
-
-
-def by_unit(kept: Iterable[Entry]) -> Dict[str, List[Entry]]:
-    """The installable files of a listing grouped by unit, `"addon:name"` to its entries, in the order given. A file
-    that belongs to no unit (`catalog.yml`) is left out."""
-    units = {}
-    for entry in kept:
-        unit = _unit_of(entry.path.split("/"))
-        if unit is not None:
-            units.setdefault(f"{unit[0]}:{unit[1]}", []).append(entry)
-    return units
-
-
 def changed_parts(changed: Iterable[str]) -> Dict[str, List[str]]:
     """What changed in each unit among the paths `changed`, `"addon:name"` to the first parts of those paths inside the unit's
     folder, sorted: a file by its name, a folder by its name and a slash (`README.md`, `seed/`); a setup, which is one file, by its
     name. A path that belongs to no unit (`catalog.yml`) is left out."""
     found = {}
     for path in changed:
-        parts = path.split("/")
-        unit = _unit_of(parts)
-        if unit is not None:
-            part = parts[1] if unit[0] == "setup" else parts[2] + ("/" if len(parts) > 3 else "")
-            found.setdefault(f"{unit[0]}:{unit[1]}", set()).add(part)
+        parts, key = path.split("/"), unit_key(path)
+        if key is not None:
+            part = parts[1] if key.startswith("setup:") else parts[2] + ("/" if len(parts) > 3 else "")
+            found.setdefault(key, set()).add(part)
     return {key: sorted(parts) for key, parts in found.items()}
 
 
@@ -588,8 +577,13 @@ def unit_digests(kept: Iterable[Entry]) -> Dict[str, str]:
     are the same files in the same places with the same modes. `"@catalog"` is the object id of `catalog.yml`, when
     kept."""
     kept = list(kept)
+    units = {}
+    for entry in kept:
+        key = unit_key(entry.path)
+        if key is not None:
+            units.setdefault(key, []).append(entry)
     digests = {}
-    for unit, files in by_unit(kept).items():
+    for unit, files in units.items():
         lines = sorted(f"{e.mode} {e.oid} {e.path}\n" for e in files)
         digests[unit] = "sha256:" + hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
     for entry in kept:
@@ -683,14 +677,12 @@ def changes(store, tip: str, paths: Iterable[str], limit: int = 50, since: Optio
 def read(store, commit: str, path: str, limit: int = MIB) -> Optional[bytes]:
     """The content of a regular file at a commit, or None when the commit has no such file, it is a link, a submodule or
     a folder, or it is over `limit` bytes. Never raises for a file that is not there."""
-    found = _run(store, "ls-tree", "-z", "--long", _rev(commit), "--", _pathspec(path))
-    if found.code != 0:
-        gitx.require_ok(found)
+    found = _git(store, "ls-tree", "-z", "--long", _rev(commit), "--", _pathspec(path))
     records = [record for record in found.out.split(b"\0") if record]
     if len(records) != 1:
         return None
     match = _RECORD.fullmatch(records[0])
-    if not match or match.group(1) not in (b"100644", b"100755") or match.group(4).decode("utf-8", "surrogateescape") != path:
+    if not match or match.group(1).decode() not in REGULAR or match.group(4).decode("utf-8", "surrogateescape") != path:
         return None
     if int(match.group(3)) > limit:
         return None

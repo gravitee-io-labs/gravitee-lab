@@ -1,5 +1,6 @@
-"""resolve: the closure of a unit, who claims a name first and who loses a clash, the audience, what a unit needs from other
-catalogs, the add-on that runs the gateway of a platform, and the same item twice."""
+"""resolve: the closure of a unit, its reach in a loaded project and its name, who claims a name first and who loses a
+clash, the audience, what a unit needs from other catalogs, the add-on that runs the gateway of a platform, and the same
+item twice."""
 
 import unittest
 
@@ -59,6 +60,17 @@ class Closure(Case):
     def test_ids_of_two_kinds_are_two_units(self):
         units = {"playground": {"bank": {"includes": ["bank"]}}, "addon": {"bank": {}}}
         self.assertEqual(resolve.closure(units, "playground", "bank"), [("playground", "bank"), ("addon", "bank")])
+
+    def test_the_reach_of_a_loaded_project_is_the_item_first_and_only_the_units_it_has(self):
+        found = {"playgrounds": {"@acme/bank": {"includes": ["kazoo", "gone"], "setups": ["pair"]}},
+                 "setups": {"pair": {}}, "addons": {"kazoo": {}}}
+        self.assertEqual(resolve.reach(found, "playground", "@acme/bank"),
+                         [("playground", "@acme/bank"), ("setup", "pair"), ("addon", "kazoo")])
+
+    def test_a_unit_is_named_by_its_name_else_by_the_last_part_of_its_id(self):
+        units = resolve.units({"addons": {"@acme/kazoo": {"name": "Kazoo"}, "@acme/jade": {}}, "setups": {}, "playgrounds": {}})
+        self.assertEqual([resolve.name_of(units, ("addon", one)) for one in ("@acme/kazoo", "@acme/jade", "@acme/gone")],
+                         ["Kazoo", "jade", "gone"])
 
 
 class Precedence(Case):

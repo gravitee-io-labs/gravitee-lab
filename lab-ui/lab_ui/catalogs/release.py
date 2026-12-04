@@ -30,8 +30,8 @@ from .report import printable
 CATALOG = "catalog.yml"
 VERSION = re.compile(r"(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})")
 TAG = re.compile("v" + VERSION.pattern)
-BLOCK = re.compile(r"x-gravitee-catalog:[ \t]*(?:#.*)?\r?")
-LINE = re.compile(r"(?P<head>[ \t]+version:[ \t]*)(?P<quote>[\"']?)(?P<number>[0-9]+\.[0-9]+\.[0-9]+)(?P=quote)(?P<tail>[ \t]*(?:#.*)?\r?)")
+LINE = re.compile(r"(?P<head>[ \t]+[\"']?version[\"']?[ \t]*:[ \t]*)(?P<quote>[\"']?)"
+                  r"(?P<number>[0-9]+\.[0-9]+\.[0-9]+)(?P=quote)(?P<tail>[ \t]*(?:#.*)?\r?)")
 SHOWN = 200
 
 
@@ -47,23 +47,12 @@ def numbers(text: str) -> Tuple[int, int, int]:
 def edit_version(text: str, version: str) -> Tuple[str, str]:
     """(the catalog.yml text with `version:` of its `x-gravitee-catalog` block set, the version it had). Only that line changes:
     the comments, the other lines and the line ends stay as they are. A file with no such line, or with two, is an error."""
+    from . import manifest   # here and not above: the reader of catalog.yml, which the rest of this command does without
     lines = text.split("\n")
-    start = next((i for i, line in enumerate(lines) if BLOCK.fullmatch(line)), None)
-    if start is None:
+    block = manifest.block_lines(lines)
+    if block is None:
         raise ReleaseError("catalog.yml has no x-gravitee-catalog block. Fix: it is not a catalog file.")
-    indent = None
-    found: List[int] = []
-    for i in range(start + 1, len(lines)):
-        line = lines[i]
-        stripped = line.strip(" \t\r")
-        if not stripped or stripped.startswith("#"):
-            continue
-        if not line.startswith((" ", "\t")):
-            break   # the next top-level key: the block is over
-        here = len(line) - len(line.lstrip(" \t"))
-        indent = here if indent is None else min(indent, here)
-        if here == indent and LINE.fullmatch(line):
-            found.append(i)
+    found = [at for at in block[3] if LINE.fullmatch(lines[at])]
     if len(found) != 1:
         raise ReleaseError("catalog.yml has no single version line to change. Fix: write version: X.Y.Z in the x-gravitee-catalog "
                            "block, once.")
@@ -97,11 +86,17 @@ def _fail(result, what: str) -> ReleaseError:
 
 
 def _fetch(root) -> None:
-    """The state of `origin`: its main and its tags, read now. A tag that differs from a local one is not overwritten."""
+    """The state of `origin`: its main and its tags, read now. A local tag that differs from origin's is not overwritten: the
+    release stops and names it."""
     if _run(root, "remote", "get-url", "origin").code != 0:
         raise ReleaseError("This repository has no origin. Fix: git remote add origin ADDRESS.")
-    result = _run(root, "fetch", "--quiet", "--tags", "origin", "+refs/heads/main:refs/remotes/origin/main", timeout=300)
+    # Not --quiet: git says why it refused only without it
+    result = _run(root, "fetch", "--tags", "origin", "+refs/heads/main:refs/remotes/origin/main", timeout=300)
     if result.code != 0:
+        tags = " ".join(re.findall(r"\[rejected\][ \t]+(\S+).*would clobber existing tag",
+                                     printable(result.err, keep=("\n",))))[:SHOWN]
+        if tags:
+            raise ReleaseError(f"The tag {tags} here differs from origin's. Fix: git tag -d {tags}, then run again.")
         raise _fail(result, "origin could not be read")
 
 
@@ -142,13 +137,16 @@ def default_gh(argv: List[str], cwd) -> Tuple[int, str, str]:
 
 def release(root, version: str, tag: bool = False, pr: bool = False, *, gh: Optional[Callable] = None) -> List[str]:
     """Prepares the release of `version` (a branch `release/VERSION` with the bump, one commit), or with `tag` makes the tag
-    `vVERSION` on `origin/main`. Answers the lines to print. Raises ReleaseError for what it refuses; pushes nothing.
-    `gh(argv, cwd) -> (code, out, err)` is the seam for `--pr`."""
+    `vVERSION` on `origin/main`. Answers the lines to print. Raises ReleaseError for what it refuses; pushes nothing but the
+    release branch, and that only with `pr`. `gh(argv, cwd) -> (code, out, err)` is the seam for `--pr`."""
     root = _repository(root)
     if not VERSION.fullmatch(version or ""):
         raise ReleaseError("VERSION is three numbers, for example 1.5.0.")
     _fetch(root)
-    return _tag(root, version) if tag else _prepare(root, version, pr, gh or default_gh)
+    tip = _out(_run(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}"))
+    if not tip:
+        raise ReleaseError("origin has no main branch. Fix: push main first.")
+    return _tag(root, version, tip) if tag else _prepare(root, version, tip, pr, gh or default_gh)
 
 
 def _branch(root) -> str:
@@ -158,16 +156,13 @@ def _branch(root) -> str:
     return _out(result)
 
 
-def _prepare(root: Path, version: str, pr: bool, gh: Callable) -> List[str]:
+def _prepare(root: Path, version: str, tip: str, pr: bool, gh: Callable) -> List[str]:
     status = _run(root, "status", "--porcelain", "-z")
     if status.code != 0:
         raise _fail(status, "git could not read the tree")
     if status.out:
         raise ReleaseError("The tree is not clean. Fix: commit or stash your changes, then run again.")
     here = _branch(root)
-    tip = _out(_run(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}"))
-    if not tip:
-        raise ReleaseError("origin has no main branch. Fix: push main first.")
     if here == "main":
         if _out(_run(root, "rev-parse", "--verify", "refs/heads/main^{commit}")) != tip:
             raise ReleaseError("main is not at origin/main. Fix: git pull --ff-only (or push what main has that origin lacks), "
@@ -200,10 +195,10 @@ def _prepare(root: Path, version: str, pr: bool, gh: Callable) -> List[str]:
             raise _fail(added, "git add failed")
         done = _run(root, "commit", "--quiet", "-m", f"Release {version}")
         if done.code != 0:
-            text_ = done.err + done.out.decode("utf-8", "replace")
-            if any(each in text_ for each in gitx.NO_IDENTITY):
+            said = done.err + done.out.decode("utf-8", "replace")
+            if any(each in said for each in gitx.NO_IDENTITY):
                 raise ReleaseError("git has no name and email for you. Fix: git config user.name and user.email, then run again.")
-            raise ReleaseError("git commit failed: " + printable(text_).strip()[:SHOWN])
+            raise ReleaseError("git commit failed: " + printable(said).strip()[:SHOWN])
     except BaseException:
         _run(root, "reset", "--quiet", "--hard", "HEAD")
         _run(root, "switch", "--quiet", here)
@@ -233,10 +228,7 @@ def _prepare(root: Path, version: str, pr: bool, gh: Callable) -> List[str]:
     return lines
 
 
-def _tag(root: Path, version: str) -> List[str]:
-    tip = _out(_run(root, "rev-parse", "--verify", "--quiet", "refs/remotes/origin/main^{commit}"))
-    if not tip:
-        raise ReleaseError("origin has no main branch. Fix: push main first.")
+def _tag(root: Path, version: str, tip: str) -> List[str]:
     shown = _run(root, "cat-file", "blob", f"{tip}:{CATALOG}")
     if shown.code != 0:
         raise ReleaseError("origin/main has no catalog.yml. Fix: it is not a catalog.")
@@ -276,11 +268,8 @@ def main(argv: Optional[List[str]] = None, gh: Optional[Callable] = None) -> int
         if args.tag and args.pr:
             raise ReleaseError("--pr opens the pull request of the first step and --tag is the second: use one.")
         lines = release(args.dir, args.version, tag=args.tag, pr=args.pr, gh=gh)
-    except ReleaseError as error:
+    except (ReleaseError, gitx.CatalogError, OSError) as error:
         print(printable(str(error)), file=sys.stderr)
-        return 2
-    except (gitx.CatalogError, OSError) as error:
-        print(printable(getattr(error, "message", None) or str(error)), file=sys.stderr)
         return 2
     print(printable("\n".join(lines), keep=("\n",)))
     return 0

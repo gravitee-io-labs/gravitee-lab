@@ -17,7 +17,7 @@ from unittest import mock
 from lab_ui.library import check, files, moves, project
 from lab_ui.docker import compose, envfiles
 from lab_ui import paths
-from lab_ui.catalogs import contribute, gitx, manifest, registry, understood
+from lab_ui.catalogs import contribute, gitx, manifest, registry, renames, understood
 from lab_ui.catalogs.registry import CatalogError
 
 from .. import Case, fixtures, gitfixture
@@ -169,11 +169,23 @@ class Vouched(Seam):
         self.assertEqual(written, 'x-gravitee:\n  tested:\n    - APIM_VERSION: "4.12.0"\n      AM_VERSION: "4.12.7"\n  category: Demo\n')
         self.assertIsNone(contribute._declared(text, {}))
 
-    def test_a_set_the_file_declares_is_kept_as_it_is(self):
+    def test_a_set_the_file_declares_is_kept_as_it_is_and_an_empty_one_is_replaced_by_the_run(self):
         text = "x-gravitee:\n  tested:\n    - APIM_VERSION: \"4.11.0\"\nservices: {}\n"
         copy = contribute.Copy({"playgrounds/bank/compose.yml": ("100644", text.encode())}, text, text, [])
         self.write(".lab/tested.json", json.dumps({"local/bank": [{"versions": {"APIM_VERSION": "4.12.0"}, "images": {}, "at": "x"}]}))
         self.assertEqual(contribute._vouched({"playgrounds": {"local/bank": {"tested": [{"APIM_VERSION": "4.11.0"}]}}}, "local/bank", copy), copy)
+        for said in ("[]", "", '"4.12"'):
+            text = f"x-gravitee:\n  tested: {said}\n  category: Demo\n"
+            copy = contribute.Copy({"playgrounds/bank/compose.yml": ("100644", text.encode())}, text, text, [])
+            found = contribute._vouched({"playgrounds": {"local/bank": {"tested": []}}}, "local/bank", copy)
+            self.assertEqual(found.text, 'x-gravitee:\n  tested:\n    - APIM_VERSION: "4.12.0"\n  category: Demo\n')
+            self.assertEqual(found.problems, [])
+        app = b"services: {}\n"   # the compose file of an app, listed before the playground's own: never the one written
+        copy = contribute.Copy({"playgrounds/bank/apps/web/compose.yml": ("100644", app),
+                                "playgrounds/bank/compose.yml": ("100644", text.encode())}, text, text, [])
+        found = contribute._vouched({"playgrounds": {"local/bank": {"tested": []}}}, "local/bank", copy)
+        self.assertEqual(found.files["playgrounds/bank/apps/web/compose.yml"][1], app)
+        self.assertEqual(found.files["playgrounds/bank/compose.yml"][1], found.text.encode())
 
     def test_a_file_with_no_x_gravitee_block_is_told_to_declare_it(self):
         text = "services: {}\n"
@@ -1013,6 +1025,12 @@ class Published(Seam):
         self.assertEqual(contribute._pull_request(gitlab, "lab/bank-20261016"),
                          "https://gitlab.com/acme/lab-hub/-/merge_requests/new?merge_request[source_branch]=lab%2Fbank-20261016")
         self.assertIsNone(contribute._pull_request(other, "lab/bank-20261016"))
+        # A catalog that follows another branch than the default one: the pull request goes into that branch
+        self.assertEqual(contribute._pull_request(github, "lab/bank-20261016", "develop"),
+                         "https://github.com/acme/lab-hub/compare/develop...lab/bank-20261016?expand=1")
+        self.assertEqual(contribute._pull_request(gitlab, "lab/bank-20261016", "release/2.x"),
+                         "https://gitlab.com/acme/lab-hub/-/merge_requests/new?merge_request[source_branch]=lab%2Fbank-20261016"
+                         "&merge_request[target_branch]=release%2F2.x")
 
     def test_a_host_that_refuses_the_branch_is_push_rejected_and_nothing_is_left(self):
         remote = self.remote("fixture")
@@ -1204,7 +1222,12 @@ class Copied(Seam):
         answer = self.share("local/demo", "lab-new", "playground", True)
         self.assertEqual(answer["renames"], [{"from": "TEAM_NOTES_LEVEL", "to": "LAB_NEW_NOTES_LEVEL"}],
                          "a setting that names no item is left as it is")
+        text = "services:\n  notes-app:\n    environment: {A: \"${TEAM_NOTES_LEVEL}\", B: \"${LAB_NEW_NOTES_URL}\"}\n"
+        self.assertEqual(contribute._renames([("addon", "notes", contribute.Copy({}, text, text, []))], "lab--new"),
+                         {"TEAM_NOTES_LEVEL": "LAB_NEW_NOTES_LEVEL"}, "the prefix T20 gives the catalog: dashes are one underscore")
+        (self.root / renames.SHARED).write_text("not json")   # an edit gone wrong: kept aside, not overwritten
         self.share("local/demo", "lab-new", "playground")
+        self.assertEqual(len(list(self.root.glob(renames.SHARED + ".bad-*"))), 1)
         copied = (self.target / "addons/notes/compose.yml").read_text()
         self.assertIn("${LAB_NEW_NOTES_LEVEL:-info}", copied)
         self.assertIn("${OLLAMA_URL:-x}", copied)
@@ -1212,7 +1235,10 @@ class Copied(Seam):
         env.write_text("TEAM_NOTES_LEVEL=debug\nOTHER=1\n")
         contribute._rename_settings("addon", "@lab-new/notes")
         self.assertEqual(env.read_text(), "LAB_NEW_NOTES_LEVEL=debug\nOTHER=1\n", "the person's value, under the new name")
-        self.assertNotIn("addon:@lab-new/notes", json.loads((self.root / contribute.RENAMES).read_text()))
+        self.assertNotIn("addon:@lab-new/notes", json.loads((self.root / renames.SHARED).read_text()))
+        (self.root / renames.SHARED).write_text("[]")
+        contribute._rename_settings("addon", "@lab-new/notes")   # not an object: nothing to rename
+        self.assertEqual(env.read_text(), "LAB_NEW_NOTES_LEVEL=debug\nOTHER=1\n")
 
     def test_a_rename_changes_what_reads_the_setting_not_the_names_a_container_and_its_seed_are_given(self):
         compose_text = ("x-gravitee: {kind: playground, name: Kc}\nservices:\n  kc-app:\n    image: busybox:1.36\n"

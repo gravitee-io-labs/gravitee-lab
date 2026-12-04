@@ -27,6 +27,7 @@ from lab_ui.docker import compose, envfiles
 from lab_ui.gravitee import license
 from lab_ui import paths
 from lab_ui.catalogs import defaults, gitx, registry
+from lab_ui.catalogs import tree as trees
 from lab_ui.catalogs import store as bare
 from lab_ui.catalogs import firstrun as phases   # the real one: a test replaces it while the command runs
 
@@ -336,6 +337,13 @@ class Shadowing(Tool):
         self.assertEqual(entry["shadows"]["url"], self.installed.remote.url)
         self.assertIs(registry.lock_of(PARTNER).get("shadowed"), True)
         self.assertEqual(registry.inputs()[PARTNER]["state"], "linked")
+
+    def test_the_working_copy_takes_the_allowance_asked_for_as_it_stands_in(self):
+        code, out, err = self.run_tool("link", str(self.author()), "--allow-machine")
+        self.assertEqual((code, out, err), (0, "Linked partner. Edit it in place; stop with catalog.py unlink partner\n", ""))
+        [entry] = self.config()["catalogs"]
+        self.assertEqual((entry.get("host"), entry["shadows"]["url"]), (True, self.installed.remote.url))
+        self.assertEqual(registry.inputs()[PARTNER]["host"], "allowed")
 
     def test_the_machine_files_of_the_install_move_into_the_working_copy(self):
         base = self.link_of(PARTNER)
@@ -880,6 +888,19 @@ class Linked(Tool):
         self.assertIsNone(self.config(), "and it was not linked")
 
 
+class Refused(Tool):
+    """A folder the check refuses to list is a verdict on the catalog, with or without --online."""
+
+    def test_an_online_check_of_a_folder_too_deep_to_read_says_the_refusal_and_is_no_fault_of_the_tool(self):
+        folder = self.author(files={"a/b/c/f.txt": "x"})
+        self.patch(trees, "MAX_DEPTH", 2)
+        self.patch(check, "compose_missing", lambda: "Docker Compose is not installed")   # the items are not what this is about
+        code, out, err = self.run_tool("check", str(folder), "--online")
+        self.assertEqual(code, 1, "a refusal is a verdict on the catalog, not a fault of the tool")
+        self.assertIn("nests folders deeper than the check reads", out)
+        self.assertNotIn("fault of the tool", err)
+
+
 class Explain(Tool):
     """explain CODE: the long form of a rule code."""
 
@@ -970,7 +991,7 @@ class Delegated(Tool):
 
 
 MANAGED = REPO / "lab-ui" / "templates" / "catalog" / "managed"
-CALL = re.compile(r"python3 -I (?:\$\(CATALOG_PY\)|\S*catalog\.py) (?P<rest>.*)")
+CALL = re.compile(r"python3 -I (?:\"\$\(CATALOG_PY\)\"|\S*catalog\.py) (?P<rest>.*)")
 STOPS = re.compile(r"\s*(?:;|&&|\|\||\||>|<|\))")
 
 
@@ -1005,6 +1026,8 @@ class Managed(Tool):
 
     def test_there_are_calls_to_look_at(self):
         self.assertGreater(len(managed_calls()), 20)
+        # Every target of standard.mk is looked at: a spelling of the call that CALL misses would drop them unseen
+        self.assertEqual(len([call for call in managed_calls() if call[0] == ".catalog/standard.mk"]), 8)
 
     def test_every_call_is_to_a_command_the_tool_has_with_options_it_reads(self):
         own = {name for name in catalog.parser()._subparsers._group_actions[0].choices} - set(catalog.DELEGATED)

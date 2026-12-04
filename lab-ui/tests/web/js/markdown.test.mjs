@@ -56,8 +56,9 @@ test("an action link becomes a button with its play icon and the text of the lin
   assert.equal(button.dataset.action, "leak-a-token");
   assert.equal(button.type, "button", "it submits nothing");
   assert.equal(button.className, "guide-action", "in a sentence, drawn as a link of the text");
-  assert.equal(button.disabled, true);
-  assert.ok(button.title, "and it says why: here nothing runs");
+  assert.equal(button.getAttribute("aria-disabled"), "true", "it stays reachable, to say why");
+  assert.equal(button.dataset.why, "Not available here", "and it says why: here nothing runs");
+  assert.equal(button.hasAttribute("title"), false, "never the browser's title");
   assert.ok(button.firstChild.matches("svg"), "its icon, then its text");
   assert.equal(button.querySelector("svg use").getAttribute("href"), "#i-play");
   assert.equal(button.querySelector("span").innerHTML, "Leak <strong>a</strong> token", "the text of the link as it was written, its emphasis too");
@@ -107,12 +108,13 @@ test("a link that is none, or has nothing to click, stays a text: never a button
   assert.equal(out.textContent, "a not b  c   d");
 });
 
-test("the sanitizer is told what a guide cannot carry: a form, a style, and a data-* of its own, which only the buttons made after it have", async () => {
+test("the sanitizer is told what a guide cannot carry: a form, a style, a data-* of its own, which only the buttons made after it have, and an id or a name of its own", async () => {
   configs = [];
   await render("<p>x</p>");
   assert.deepEqual(configs.at(-1).FORBID_TAGS, ["form", "style"]);
   for (const attr of ["style", "formaction"]) assert.ok(configs.at(-1).FORBID_ATTR.includes(attr), attr);
   assert.equal(configs.at(-1).ALLOW_DATA_ATTR, false);
+  assert.equal(configs.at(-1).SANITIZE_NAMED_PROPS, true, "a guide's id never takes the place of one of the page's");
   const out = await render('<p><a href="action:leak-a-token">x</a></p>');
   assert.equal(out.querySelector("button").dataset.action, "leak-a-token", "the button is given its data-action after the sanitizer");
 });
@@ -320,8 +322,9 @@ test("a block to run becomes a block with a Run button, disabled until a page en
   assert.equal(out.querySelectorAll("button").length, 1, "one button: the plain block has none");
   assert.equal(button.className, "btn guide-run");
   assert.equal(button.type, "button");
-  assert.equal(button.disabled, true);
-  assert.ok(button.title, "and it says why: here nothing runs");
+  assert.equal(button.getAttribute("aria-disabled"), "true", "it stays reachable, to say why");
+  assert.equal(button.dataset.why, "Not available here", "and it says why: here nothing runs");
+  assert.equal(button.hasAttribute("title"), false, "never the browser's title");
   assert.equal(button.querySelector("svg use").getAttribute("href"), "#i-play");
   assert.equal(button.textContent, "Run");
   const wrap = button.closest(".guide-code");

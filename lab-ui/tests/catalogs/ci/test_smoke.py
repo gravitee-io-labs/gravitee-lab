@@ -38,7 +38,7 @@ def service(**more):
 def unit(kind="playground", name="bank", services=None, own=None, folder="", **more):
     """A loaded unit: its resolved services and the names of those it defines itself (all of them by default)."""
     services = services if services is not None else {"web": service()}
-    file = ci.unit_path(kind, name)
+    file = paths.in_catalog(kind, name)
     return ci.Loaded(kind, name, file, folder, {"services": services}, tuple(services if own is None else own), (), None,
                      **more)
 
@@ -251,6 +251,24 @@ class Stage(Case):
         self.assertEqual(self.slept, [smoke.SETTLE])   # (the services are looked at again once they are up)
         self.assertEqual(self.fake.calls()[-1].cwd, str(self.project))
 
+    def test_a_service_that_builds_and_has_no_image_starts_from_the_image_the_build_made(self):
+        self.fake.when(*PS, stdout=ps_lines("bakery-web", "bakery-mcp"))
+        bank = unit(services={"bakery-web": {"build": {"context": "/x"}, "pull_policy": "build"}, "bakery-mcp": service()})
+        self.assertEqual(self.run_stage(bank), 0, self.err.getvalue() + self.out.getvalue())
+        steps = [word for call in self.fake.calls() for word in ("tag", "up", "down", "rm") if word in call.argv]
+        self.assertEqual(steps, ["tag", "up", "down", "rm"])
+        self.assertEqual(self.fake.commands("image", "tag"),
+                         [["image", "tag", "lab-ci/playground-bank-bakery-web:ci", "catalog-smoke-playground-bank-bakery-web"]])
+        self.assertEqual(self.fake.commands("image", "rm"), [["image", "rm", "catalog-smoke-playground-bank-bakery-web"]])
+
+    def test_a_service_that_builds_and_whose_image_was_not_built_is_no_verdict_on_the_unit(self):
+        self.fake.when("image", "tag", code=1, stderr="Error response from daemon: No such image: lab-ci/playground-bank-web:ci")
+        code = self.run_stage(unit(services={"web": {"build": {"context": "/x"}}}))
+        self.assertEqual(code, 2)
+        self.assertIn("build it first (catalog.py ci build)", self.err.getvalue())
+        self.assertEqual(self.fake.commands(*UP), [])
+        self.assertEqual(len(self.fake.commands(*DOWN)), 1)
+
     def test_the_services_of_a_unit_start_wave_by_wave_in_the_order_of_their_dependencies(self):
         self.fake.when(*PS, stdout=ps_lines("db", "web"))
         web = unit(services={"web": service(depends_on={"db": {"condition": "service_healthy"}}), "db": service()})
@@ -340,6 +358,13 @@ class Stage(Case):
         self.assertIn("build it first (catalog.py ci build)", self.err.getvalue())
         self.assertEqual(len(self.fake.commands(*DOWN)), 1)
 
+    def test_a_folder_with_no_id_this_machine_can_use_is_not_started(self):
+        with mock.patch.object(ci, "LOADER", loader(unit(services={"bakery-mcp": service()}))):
+            code = smoke.main([str(self.catalog), "--units", '["playground:bank"]'], self.out, self.err, sleep=self.slept.append)
+        self.assertEqual(code, 2)
+        self.assertIn("catalog.yml gives no id this machine can use, so its units were not started", self.err.getvalue())
+        self.assertEqual(self.fake.commands(*UP), [])
+
     def test_a_docker_that_does_not_run_is_said_and_nothing_is_started(self):
         self.fake.when("version", code=1, stderr="Cannot connect to the Docker daemon at unix:///var/run/docker.sock. Is the docker daemon running?")
         self.assertEqual(self.run_stage(unit(services={"bakery-mcp": service()})), 2)
@@ -411,6 +436,10 @@ class Stage(Case):
         made = smoke.make_state(unit(folder=str(folder)), [".state/inside", ".state"])
         self.assertEqual(made, [])
         self.assertEqual(list(elsewhere.iterdir()), [])
+        (folder / ".state").unlink()
+        (folder / ".state").write_text("x\n", encoding="utf-8")   # (a file is left as it is too)
+        self.assertEqual(smoke.make_state(unit(folder=str(folder)), [".state/inside"]), [])
+        self.assertTrue((folder / ".state").is_file())
 
     def test_no_secret_and_no_variable_of_the_runner_reaches_docker(self):
         self.fake.when(*PS, stdout=ps_lines("bakery-mcp"))

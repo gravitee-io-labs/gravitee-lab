@@ -147,10 +147,19 @@ class Manifests(Cluster):
             k8s.seed()
 
     def test_a_namespaced_manifest_needs_its_namespace(self):
-        self.seed_files({"k8s/01.yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: lab-credentials}\n"})
-        self.answer(self.cluster)
-        with self.assertRaisesRegex(common.SeedError, "needs metadata.namespace"):
-            k8s.seed()
+        for meta in ("{name: lab-credentials}", "{name: lab-credentials, annotations: {gravitee-lab/generate: key}}"):
+            with self.subTest(meta):
+                self.seed_files({"k8s/01.yaml": f"apiVersion: v1\nkind: Secret\nmetadata: {meta}\n"})
+                self.answer(self.cluster)
+                with self.assertRaisesRegex(common.SeedError, "Secret lab-credentials: a Secret needs metadata.namespace"):
+                    k8s.seed()
+
+    def test_a_manifest_needs_api_version_kind_and_a_name(self):
+        for text in ("apiVersion: v1\nkind: Secret\nmetadata:\n", "apiVersion: v1\nkind: Secret\nmetadata: lab\n", "[a, b]\n"):
+            with self.subTest(text):
+                self.seed_files({"k8s/01.yaml": text})
+                with self.assertRaisesRegex(common.SeedError, "01.yaml: a manifest needs apiVersion, kind and metadata.name"):
+                    k8s.manifests()
 
 
 class Removal(Cluster):
@@ -193,11 +202,28 @@ class Removal(Cluster):
         k8s.remove(self.records())
         self.assertEqual(len(self.platform.sent("DELETE", base + "applications/shop")), 2)
 
-    def test_a_cluster_that_does_not_answer_leaves_what_it_holds(self):
-        self.answer({("GET", SERVER + "/readyz"): (503, "down")})
+    def test_a_cluster_that_does_not_answer_leaves_what_it_holds_and_its_records(self):
+        for case, kubeconfig in (("down", None), ("no kubeconfig", "/nowhere/kubeconfig.yaml")):
+            with self.subTest(case):
+                if kubeconfig:
+                    self.env(KUBECONFIG=kubeconfig)
+                self.answer({("GET", SERVER + "/readyz"): (503, "down")})
+                common.save_created(self.records())
+                k8s.remove(self.records())
+                self.assertEqual(self.platform.changes(), [])
+                self.assertEqual(common.created(), self.records())
+                self.assertIn("The cluster does not answer", self.output())
+
+    def test_a_kind_the_cluster_no_longer_knows_keeps_its_record_and_the_rest_goes(self):
+        no_operator = {("GET", SERVER + "/apis"): (200, {"groups": []}),
+                       ("GET", SERVER + "/apis/gravitee.io/v1alpha1"): (404, {})}
+        self.answer({**self.cluster, **self.lists(), **no_operator})
+        common.save_created(self.records())
         k8s.remove(self.records())
-        self.assertEqual(self.platform.changes(), [])
-        self.assertIn("The cluster does not answer", self.output())
+        self.assertEqual([route(call.url) for call in self.platform.calls if call.method == "DELETE"],
+                         ["/api/v1/namespaces/acme/secrets/lab-credentials", "/api/v1/namespaces/acme"])
+        self.assertEqual([x["name"] for x in common.created()], ["ManagementContext acme/lab"])
+        self.assertIn("ManagementContext acme/lab: the cluster has no ManagementContext", self.output())
 
 
 class Generated(Cluster):

@@ -49,12 +49,9 @@ PLAYGROUNDS = Path(__file__).resolve().parents[1] / "tests" / "fixtures" / "samp
 
 # The release the fake platform states unless a test says otherwise (`version`): the tests run the path of a release
 TESTED = "4.13.4"
-# What the platform answers at the start of a seed (versions.read) unless a test says otherwise: it is reachable, a gateway of
-# TESTED reports to API Management and Access Management ships its plugins of TESTED
-STATED = {("GET", "/management/v2/organizations/DEFAULT/environments/DEFAULT/apis"): (200, {"data": [], "pagination": {"pageCount": 1}}),
-          ("GET", "/management/organizations/DEFAULT/environments/DEFAULT/instances"):
-              (200, {"content": [{"version": f"{TESTED} (build: 1) revision#abc", "state": "STARTED"}]}),
-          ("GET", "/management/platform/plugins/reporters"): (200, [{"id": "mongodb", "version": TESTED}])}
+# What the platform answers at the start of a seed (versions.read) unless a test says otherwise: it is reachable, and the
+# version it states is added by `Seed.version`
+STATED = {("GET", "/management/v2/organizations/DEFAULT/environments/DEFAULT/apis"): (200, {"data": [], "pagination": {"pageCount": 1}})}
 
 
 # --- The platform -----------------------------------------------------------------------
@@ -180,7 +177,7 @@ class FakeRedis:
         pass
 
     def __init__(self, hashes=None):
-        self.data, self.calls = {key: value for key, value in (hashes or {}).items()}, []
+        self.data, self.calls = dict(hashes or {}), []
 
     def scan_iter(self, match="*", count=None):
         self.calls.append(("scan", match))
@@ -278,10 +275,11 @@ class Seed(unittest.TestCase):
         common.configure(count)
         os.environ["SEED_WORKERS"] = str(count)
 
-    def answer(self, routes, created=()):
-        """Adds routes to the platform, and sets what the seed had already created."""
+    def answer(self, routes, created=None):
+        """Adds routes to the platform, and, when `created` is given, sets what the seed had already created."""
         self.platform.add(routes)
-        common.save_created([{"label": "", **x} for x in created])
+        if created is not None:
+            common.save_created([{"label": "", **x} for x in created])
 
     def seed_files(self, files):
         """Writes seed files: {"aim/providers/ollama.yaml": text, ...}."""

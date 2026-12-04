@@ -12,9 +12,9 @@
 # the certificates the distribution trusts), and never deletes anything. Run it again at any time, also after a restart it
 # asks for.
 #
-# GRAVITEE_LAB_DISTRO names the distribution to use. GRAVITEE_LAB_BRANCH, GRAVITEE_LAB_DIR, GRAVITEE_LAB_REPOSITORY and
-# GRAVITEE_LAB_YES are install.sh's, and GRAVITEE_LAB_YES=1 answers yes here too. Written for Windows PowerShell 5.1, the
-# one every Windows has, in ASCII: it reads no other encoding without a byte order mark.
+# GRAVITEE_LAB_DISTRO names the distribution to use. The settings of install.sh (docs/installation.md) pass through to it,
+# and GRAVITEE_LAB_YES=1 answers yes here too. Written for Windows PowerShell 5.1, the one every Windows has, in ASCII: it
+# reads no other encoding without a byte order mark.
 
 & {
     # Each step reads the exit code of what it runs: with errors that stop, Windows PowerShell 5.1 stops at the first line a
@@ -94,7 +94,7 @@
     # What the person does outside this window for a step to go on (a window of Windows, a setting): a line that stays
     function Note($text) { Fold $text | ForEach-Object { Write-Host "  $_" -ForegroundColor DarkGray } }
     # The end: the step that failed with the last lines of its tool, what to do, and where to read more
-    function Halt($label, $text, $more, $said) {
+    function Halt($label, $text, $page, $said) {
         if ($label) { Mark $bad Red $label '' }
         $lines = @($said | ForEach-Object { "$_" } | Where-Object { $_.Trim() } | Select-Object -Last 6)
         if ($lines) {
@@ -103,7 +103,7 @@
         }
         Write-Host ''
         Fold $text | ForEach-Object { Write-Host $_ -ForegroundColor Red }
-        Write-Host "  Help: $(if ($more) { $more } else { $help })" -ForegroundColor DarkGray
+        Write-Host "  Help: $(if ($page) { $page } else { $help })" -ForegroundColor DarkGray
         Write-Host ''
     }
     # A stop for a step the person finishes outside, a restart or a sign-out: no failure, so the step's mark says it is done,
@@ -176,6 +176,9 @@
         $as = if ($user) { @('-u', $user) } else { @() }
         $null | & wsl.exe -d $distro @as -- sh -c "echo $encoded | base64 -d | sh"
     }
+    # A word for sh whatever it holds (a path or a setting with a space): in single quotes, each quote it holds closed,
+    # escaped and opened again
+    function Quoted([string]$word) { "'" + ($word -replace "'", "'\''") + "'" }
 
     # The distributions WSL has, by name, and the default one, from the registry: wsl.exe says which is the default in the
     # language of Windows
@@ -204,18 +207,18 @@
         return 'Ubuntu'
     }
 
+    function DesktopApp($cli) { Join-Path (Split-Path (Split-Path (Split-Path $cli))) 'Docker Desktop.exe' }
+
     # Docker Desktop's command for Windows, where it installs it or on the PATH; $null without Docker Desktop
     function DesktopCli {
         $installed = Join-Path $env:ProgramFiles 'Docker\Docker\resources\bin\docker.exe'
         if (Test-Path $installed) { return $installed }
         $onPath = Get-Command docker.exe -ErrorAction SilentlyContinue
-        if ($onPath -and (Test-Path (Join-Path (Split-Path (Split-Path (Split-Path $onPath.Source))) 'Docker Desktop.exe'))) {
+        if ($onPath -and (Test-Path (DesktopApp $onPath.Source))) {
             return $onPath.Source
         }
         return $null
     }
-
-    function DesktopApp($cli) { Join-Path (Split-Path (Split-Path (Split-Path $cli))) 'Docker Desktop.exe' }
 
     # Docker Desktop's settings, in the person's Roaming folder: among them, the distributions it serves
     $desktopSettings = Join-Path $env:APPDATA 'Docker\settings-store.json'
@@ -239,11 +242,17 @@
 
     function LinuxDocker { Linux 'docker info >/dev/null 2>&1' | Out-Null; return $LASTEXITCODE -eq 0 }
 
+    # The first user of the distribution, the one its setup makes; empty when it has none yet
+    function FirstUser { Linux 'getent passwd | awk -F: ''$3 >= 1000 && $3 < 65534 { print $1; exit }''' 'root' }
+
     # A program whose error output is not wanted: Windows PowerShell 5.1 shows it as its own red error even when it is
     # redirected, unless errors are silent while the program runs
     function Silently([scriptblock]$run) { $ErrorActionPreference = 'SilentlyContinue'; & $run }
 
     function WindowsDocker($cli) { Silently { & $cli info *> $null }; return $LASTEXITCODE -eq 0 }
+
+    # How many containers Docker Desktop runs now, which a restart of it stops
+    function Running($cli) { @(Silently { & $cli ps -q 2> $null }).Count }
 
     # Whether the distribution resolves the names of sites: without, apt and git wait minutes before they fail
     function Resolves { [bool](Linux 'timeout 20 getent hosts github.com >/dev/null && echo yes') }
@@ -335,7 +344,7 @@
         $done = Run $distro "Moving $distro to WSL 2" 'wsl.exe' @('--set-version', $distro, '2')
         if ($done.Code -ne 0) { return Halt $distro "$distro could not move to WSL 2: wsl.exe says why above." '' $done.Said }
     }
-    $user = Linux 'getent passwd | awk -F: ''$3 >= 1000 && $3 < 65534 { print $1; exit }''' 'root'
+    $user = FirstUser
     if (-not $user) {
         Note "$distro asks for a user name and a password for Linux. They are not your Windows ones: sudo asks for this password."
         if (Linux 'test -x /usr/lib/wsl/wsl-setup && echo yes' 'root') {
@@ -355,7 +364,7 @@
             & wsl.exe -d $distro -u root -- adduser '--gecos=' $name
             if ($LASTEXITCODE -eq 0) { Linux "usermod -aG sudo $name 2>/dev/null; printf '\n[user]\ndefault=$name\n' >> /etc/wsl.conf" 'root' | Out-Null }
         }
-        $user = Linux 'getent passwd | awk -F: ''$3 >= 1000 && $3 < 65534 { print $1; exit }''' 'root'
+        $user = FirstUser
         if (-not $user) { return Halt $distro "$distro has no Linux user yet. Run this command again to create one." }
     }
     # The user that /etc/wsl.conf names is the default one only once the distribution restarts, which would make Docker
@@ -409,7 +418,7 @@
         # Docker Desktop serves the distributions its settings name, and a new one serves no other: it is turned on in its
         # settings, read once Docker Desktop stops. A Docker Desktop that was here is the person's: asked first
         if (-not $served -and -not (Integrated $distro)) {
-            $running = @(Silently { & $cli ps -q 2> $null }).Count
+            $running = Running $cli
             if (-not $fresh) {
                 Warned 'Docker' "Docker Desktop does not serve $distro$(if ($running) { ", and turning it on stops the $running containers that run now" })"
                 if (-not (Yes "Turn on $distro in Docker Desktop's WSL integration? Docker Desktop restarts")) {
@@ -428,7 +437,7 @@
         # It served the distribution and lost it (a link of its integration is left), which it does each time the distribution
         # restarts: a restart of Docker Desktop serves it again
         if (-not $served -and (Linux 'test -L /usr/bin/docker && echo yes')) {
-            $running = @(Silently { & $cli ps -q 2> $null }).Count
+            $running = Running $cli
             if ($running) {
                 Warned 'Docker' "Docker Desktop must restart to reach $distro, which stops the $running containers that run now"
                 if (-not (Yes 'Restart Docker Desktop now?')) {
@@ -457,8 +466,9 @@
         return Halt 'Network' "$distro does not trust the certificate of the sites it reaches." $network
     }
 
-    # Where install.sh clones the lab, by its path: PowerShell 7 makes ~ the folder of Windows before wsl.exe reads it
-    $lab = Linux "echo $(if ($env:GRAVITEE_LAB_DIR) { $env:GRAVITEE_LAB_DIR } else { '$HOME/gravitee-lab' })"
+    # Where install.sh clones the lab, by its absolute path, as install.sh makes it: a relative folder is in the home folder
+    $dir = if ($env:GRAVITEE_LAB_DIR) { Quoted $env:GRAVITEE_LAB_DIR } else { '"$HOME/gravitee-lab"' }
+    $lab = Linux ('cd; lab=' + $dir + '; case $lab in /*) ;; *) lab=$PWD/$lab ;; esac; printf ''%s\n'' "$lab"')
 
     # Port 9000 held on Windows by another program: the browser would find that program in place of the Lab UI, which
     # listens in the distribution and reaches Windows through WSL's relay
@@ -473,7 +483,7 @@
     $plain = if ($fancy) { '' } else { 'env LC_CTYPE=C ' }
     $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'Gravitee Lab.lnk'))
     $link.TargetPath = Join-Path $env:SystemRoot 'System32\cmd.exe'
-    $link.Arguments = "/c title Gravitee Lab && wsl.exe -d $distro -- $plain$lab/bin/gravitee-lab || pause"
+    $link.Arguments = "/c title Gravitee Lab && wsl.exe -d $distro -- $plain$(Quoted "$lab/bin/gravitee-lab") || pause"
     $link.IconLocation = (Join-Path $env:SystemRoot 'System32\wsl.exe') + ',0'
     $link.Description = 'Opens the Gravitee Lab UI'
     $link.Save()
@@ -487,7 +497,7 @@
     }
     $file = Join-Path $env:TEMP 'gravitee-lab-install.sh'
     [IO.File]::WriteAllText($file, ($script -replace "`r", ''))
-    $path = Linux "wslpath -u '$file'"
+    $path = Linux "wslpath -u $(Quoted $file)"
     $settings = @()
     if (-not $fancy) { $settings += 'LC_CTYPE=C' }   # install.sh draws its marks as this console can, in plain ones then
     foreach ($name in 'GRAVITEE_LAB_BRANCH', 'GRAVITEE_LAB_DIR', 'GRAVITEE_LAB_REPOSITORY', 'GRAVITEE_LAB_YES', 'GRAVITEE_LAB_NO_START', 'NO_COLOR', 'CI') {
@@ -495,11 +505,11 @@
         if ($value) { $settings += "$name=$value" }
     }
     $homeDir = Linux 'echo $HOME'
-    $handOff = "exec env $($settings -join ' ') sh $path"
+    $handOff = "exec env $(($settings | ForEach-Object { Quoted $_ }) -join ' ') sh $(Quoted $path)"
     & wsl.exe -d $distro --cd $homeDir -- sh -c $handOff
     # A minimal distribution had no client to tell a certificate it does not trust before the clone: it has git now. A lab
     # that is there failed later, or its Lab UI was stopped: install.sh said what it had to
-    if ($LASTEXITCODE -ne 0 -and -not (Linux "test -d '$lab/.git' && echo yes") -and (Https) -eq 'certificate' -and (TrustWindowsRoot)) {
+    if ($LASTEXITCODE -ne 0 -and -not (Linux "test -d $(Quoted "$lab/.git") && echo yes") -and (Https) -eq 'certificate' -and (TrustWindowsRoot)) {
         & wsl.exe -d $distro --cd $homeDir -- sh -c $handOff
     }
 }

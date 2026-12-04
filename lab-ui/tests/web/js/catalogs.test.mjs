@@ -158,6 +158,7 @@ test("the imported playgrounds are one row, Imported, in Local: it counts them a
   assert.deepEqual(pairs(imports).map(([name]) => name), ["Contoso demo", "Contoso Rail"]);
   imports.querySelector('[data-member="contoso"] [data-member-more]').click();
   assert.deepEqual(names(menu()).filter(Boolean), ["Remove"], "an import has no address to copy");
+  assert.deepEqual(menu().children.map((el) => el.className.trim()), ["menu-item danger"], "no separator before its only entry");
   assert.deepEqual(pairs(holds), [["Playgrounds", "2"], ["Setups", "1"], ["Add-ons", "5"]]);
   page.doc.dispatchEvent(new Ev("keydown", { key: "Escape" }));
 });
@@ -548,6 +549,23 @@ test("the menu offers what the row needs: Repair when damaged, the allowance for
   assert.ok(menuOf("Acme Hub").some(([label]) => label === "Stop allowing use of this machine"));
 });
 
+test("Escape closes the menu of a row, and so does Tab from one of its entries: the keyboard goes back to its button", () => {
+  show([FIRST()]);
+  const more = cells(row("Gravitee public")).more, key = (name) => page.doc.dispatchEvent(new Ev("keydown", { key: name }));
+  click(more);
+  key("Escape");
+  assert.deepEqual([menu().hidden, page.doc.activeElement === more], [true, true]);
+  click(more);
+  menu().querySelector(".menu-item").focus();
+  key("Tab");
+  assert.deepEqual([menu().hidden, page.doc.activeElement === more], [true, true]);
+  click(more);
+  more.focus();
+  key("Tab");
+  assert.equal(menu().hidden, false, "Tab from outside it is no key of the menu");
+  closeMenu();
+});
+
 test("a catalog with no copy offers Try again in the place of Check again, and waits while it downloads", () => {
   show([GIT("unreachable", { commit: "" })]);
   assert.deepEqual(menuOf("Acme Hub").slice(0, 2), [["Try again", ""], ["Stop checking automatically", ""]]);
@@ -810,8 +828,11 @@ test("Import to Personal of what uses this machine is the person's allowance: th
   server.answers["/api/catalogs/import"] = IMPORTED({ rows: { uses_machine: [{ id: "@contoso/kiosk", name: "kiosk", service: "kiosk", what: ["runs privileged"], why: "Runs a service manager" }] } });
   await drop();
   assert.equal(face(primary()), "Allow and import");
+  assert.ok(primary().classList.contains("danger"), "the allowance is in the danger tone");
+  assert.equal(page.doc.activeElement, adding().querySelector("[data-cancel]"), "the keyboard starts on Cancel, so that Enter never grants it");
   click(adding().querySelector('[data-dest="imported"]'));
   assert.equal(face(primary()), "Import", "Imported asks with its own choice");
+  assert.equal(primary().classList.contains("danger"), false);
   click(adding().querySelector('[data-dest="personal"]'));
   assert.equal(face(primary()), "Allow and import");
   server.answers["/api/catalogs/import/personal"] = { items: [], playground: "local/contoso" };
@@ -1827,7 +1848,7 @@ test("Create sends the name, closes, and says Created; a refusal stays in the pr
   assert.deepEqual([creating().closest("dialog").hasAttribute("open"), toasts()], [false, ["Created"]]);
 });
 
-test("with a skill for it, New catalog is also the prompt that has an AI agent make the catalog: copyable lines, nothing to create", () => {
+test("with a skill for it, New catalog is also the prompt that has an AI agent make the catalog: copyable lines, nothing to create", async () => {
   show([FIRST()], { skills: { catalog: ".agents/skills/new-catalog/SKILL.md" }, root: "/work/lab" });
   click(section.querySelectorAll(".page-actions .btn")[0]);
   const dialog = creating().closest("dialog"), how = dialog.querySelectorAll("#catalog-new-how [data-how]");
@@ -1846,6 +1867,16 @@ test("with a skill for it, New catalog is also the prompt that has an AI agent m
   const go = dialog.querySelector("#catalog-new-go");
   assert.equal(go.hidden, false);
   assert.equal(go.querySelector("[data-copy]").getAttribute("data-copy"), prompt);
+  // Copy prompt says Copied for a moment, then its words again, even clicked twice in that moment
+  const copy = go.querySelector("[data-copy]");
+  globalThis.navigator.clipboard = { writeText: async () => {} };
+  for (let i = 0; i < 2; i += 1) {
+    press(copy);
+    await flush();
+  }
+  assert.deepEqual([text(copy), copy.classList.contains("done")], ["Copied", true]);
+  mock.timers.tick(1500);
+  assert.deepEqual([text(copy), copy.classList.contains("done")], ["Copy prompt", false]);
   const said = encodeURIComponent(prompt);
   assert.deepEqual(go.querySelectorAll("a").map((link) => link.getAttribute("href")), [
     `claude://code/new?q=${said}&folder=%2Fwork%2Flab`, `claude-cli://open?q=${said}&cwd=%2Fwork%2Flab`, `codex://new?prompt=${said}&path=%2Fwork%2Flab`,

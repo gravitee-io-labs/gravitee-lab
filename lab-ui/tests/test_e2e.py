@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import re
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
@@ -30,7 +31,8 @@ def lab_state(services, links=(), job=None, action=None, kind="playground", uid=
 
 
 class FakeLab:
-    """The Lab UI of the tests: its state is what `states` gives, the next one at each reading."""
+    """The Lab UI of the tests: its state is what `states` gives, the next one at each reading; a state that is an
+    exception is raised."""
 
     def __init__(self, *states, refuse=None):
         self.states, self.refuse, self.calls, self.reads = list(states), refuse, [], 0
@@ -39,7 +41,10 @@ class FakeLab:
         self.calls.append((method, path, body))
         if method == "GET":
             self.reads += 1
-            return self.states[min(self.reads - 1, len(self.states) - 1)]
+            found = self.states[min(self.reads - 1, len(self.states) - 1)]
+            if isinstance(found, Exception):
+                raise found
+            return found
         if self.refuse:
             raise RuntimeError(self.refuse)
         return {"id": JOB["id"]}
@@ -201,8 +206,11 @@ class Machine(Case):
                 self.assertIn("make reset", said)
 
     def test_docker_that_does_not_answer_is_said(self):
-        said, _ = self.asked((1, "", "Cannot connect\nIs the docker daemon running?"))
-        self.assertEqual(said, "Docker does not answer: Is the docker daemon running?")
+        for err, reason in (("Cannot connect\nIs the docker daemon running?\n\n", "Is the docker daemon running?"),
+                            ("\n", "no reason given")):
+            with self.subTest(err=err):
+                said, _ = self.asked((1, "", err))
+                self.assertEqual(said, f"Docker does not answer: {reason}")
 
 
 class Starting(Case):
@@ -259,6 +267,14 @@ class Starting(Case):
             run.start(30)
         self.assertGreaterEqual(run.clock(), 30)
         self.assertIn(("POST", f"/api/jobs/{JOB['id']}/cancel", None), lab.calls, "the job is canceled before anything is removed")
+
+    def test_a_start_whose_wait_breaks_any_other_way_is_canceled_too(self):
+        for error in (RuntimeError("KeyError: 'x'"), TimeoutError("timed out")):
+            with self.subTest(error=error):
+                lab = FakeLab(lab_state({"shop": UP}), error)
+                with self.assertRaises(type(error)):
+                    attempt(lab).start(60)
+                self.assertIn(("POST", f"/api/jobs/{JOB['id']}/cancel", None), lab.calls, "the job is canceled before anything is removed")
 
     def test_a_container_that_stays_in_an_issue_while_the_job_runs_is_the_job_s_to_end(self):
         # The core's database keeps restarting and Compose waits for it: the job ends itself (jobs.STUCK) and says which
@@ -364,6 +380,18 @@ class Consoles(Case):
                 with self.assertRaisesRegex(e2e.Failed, rf"Shop \(http://localhost:8130\) does not answer: {said}"):
                     run.consoles()
 
+    def test_an_https_console_is_asked_over_tls_on_its_own_default_port(self):
+        for url, kind in (("https://localhost/x", "HTTPSConnection"), ("http://localhost/x", "HTTPConnection")):
+            with self.subTest(url=url):
+                connection = self.patch(e2e.http.client, kind)
+                connection.return_value.getresponse.return_value.status = 302
+                self.assertEqual(e2e.Run(FakeLab(), "playground", "shop")._get(url), 302)
+                self.assertEqual(connection.call_args.args, ("localhost", None), "no port: the scheme's own")
+                connection.return_value.request.assert_called_once_with("GET", "/x")
+                if kind == "HTTPSConnection":   # a self-signed demo certificate is accepted
+                    context = connection.call_args.kwargs["context"]
+                    self.assertEqual((context.check_hostname, context.verify_mode), (False, ssl.CERT_NONE))
+
 
 class OnFile(Case):
 
@@ -444,7 +472,7 @@ class Saying(Case):
         self.assertIn("### playground:shop not tried", written)
         self.assertIn("::group::Log of api", said)
         self.assertIn("::endgroup::", said)
-        self.assertIn("::warning title=playground:shop not tried::Needs a license", said, "a run that was not tried is not a pass")
+        self.assertIn("::warning title=playground%3Ashop not tried::Needs a license", said, "a run that was not tried is not a pass")
 
     def test_what_a_unit_says_never_runs_a_workflow_command(self):
         """A log, a step's detail: a hostile unit writes what it likes, and on GitHub a line that begins `::` is a command."""
@@ -465,7 +493,7 @@ class Saying(Case):
                      "::set-output name=x::y 100%"):
             at = next(i for i, one in enumerate(said) if line in one)
             self.assertTrue(any(a < at < b for a, b in zip(opened, closed)), f"{line!r} is outside a block")
-        self.assertIn("::warning title=playground:shop not tried::Needs a license%0A::set-output name=x::y 100%25", said,
+        self.assertIn("::warning title=playground%3Ashop not tried::Needs a license%0A::set-output name=x::y 100%25", said,
                       "the message of the one command that is ours has no line break and no percent sign of its own")
         self.assertEqual(len([line for line in said if line.startswith("::warning")]), 1, "the one command that is ours")
 
@@ -504,7 +532,6 @@ class Saying(Case):
         lines = text.splitlines()
         at = lines.index("````")
         self.assertEqual(lines[at + 1:at + 6], ["x", "```", "## A heading of my own", "```", "````"])
-        self.assertEqual(e2e.escaped("a%b\r\nc"), "a%25b%0D%0Ac")
 
     def test_off_github_the_report_is_plain_text_and_writes_nothing(self):
         said = []
@@ -567,9 +594,11 @@ class Running(Case):
         self.assertEqual(self.removed, [True], "removed all the same")
 
     def test_what_the_server_or_docker_refuses_is_a_failure_too(self):
-        self.stub_run.return_value.start.side_effect = RuntimeError("Docker did not answer")
-        self.assertEqual(self.go(), e2e.FAILED)
-        self.assertEqual(e2e.report.call_args.args[3], "Docker did not answer")
+        for error in (RuntimeError("Docker did not answer"), TimeoutError("timed out")):   # a Lab UI that does not answer too
+            with self.subTest(error=error):
+                self.stub_run.return_value.start.side_effect = error
+                self.assertEqual(self.go(), e2e.FAILED)
+                self.assertEqual(e2e.report.call_args.args[3], str(error))
 
     def test_what_cannot_be_tried_here_is_two_and_is_said(self):
         self.stub_run.return_value.start.side_effect = e2e.Unable("Needs a license")

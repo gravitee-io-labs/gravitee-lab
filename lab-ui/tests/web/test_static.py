@@ -1,8 +1,8 @@
 """The page and the Lab UI as files, without running them: what a module imports exists and what it exports is
 imported, the routes the page calls exist, the sprite has the icons the page draws and nothing more, every class of
-the stylesheets is used and every class the page writes is styled, every script of a CDN is pinned and checked by its
-hash, nothing of the page needs a script or a style the policy of its address would refuse, and every module is valid
-JavaScript."""
+the stylesheets is used and every class the page writes is styled, every color of a rule is a token, Enter in a dialog of
+the page presses its action, every script of a CDN is pinned and checked by its hash, nothing of the page needs a script
+or a style the policy of its address would refuse, and every module is valid JavaScript."""
 
 import http.client
 import itertools
@@ -121,6 +121,13 @@ class Routes(Case):
             self.assertNotRegex(module.read_text(), r"/api/(?:playgrounds|addons|setups)/\$\{encodeURIComponent\(",
                                 f"{name(module)} writes the id of an item with encodeURIComponent in its path")
 
+    def test_only_the_store_asks_a_platform_for_its_check(self):
+        # store.cloud.read keeps the one record the pages and the dialogs say, and waits for a read that began before an action: a check
+        # asked anywhere else would be said by nothing else, or answer with what the platform held before
+        for module in MODULES:
+            if module != WEB / "js" / "core.js":
+                self.assertNotRegex(module.read_text(), r"/api/platforms/\$\{[^}]*\}/check", f"{name(module)} asks a platform for its check")
+
     def test_every_api_path_is_a_route(self):
         patterns = [pattern for _, pattern, _ in api.ROUTES]
         for module in MODULES:
@@ -175,6 +182,17 @@ class Tooltips(Case):
             self.assertEqual(re.findall(r"\stitle=", source), [], f"{name(file)} writes a title attribute")
             self.assertEqual(re.findall(r"(?<!document)\.title\s*=(?!=)", source), [], f"{name(file)} sets a title")
             self.assertEqual(re.findall(r"setAttribute\(\s*[\"']title", source), [], f"{name(file)} sets a title")
+
+
+class Dialogs(Case):
+
+    def test_enter_in_a_dialog_of_the_page_presses_its_action(self):
+        # Enter submits a form through its first submit button, hidden or not: any other button that is one would answer for it
+        dialogs = re.findall(r'<dialog id="([\w-]+)"[^>]*>\s*<form method="dialog">(.*?)</form>', INDEX, re.S)
+        self.assertTrue(dialogs, "the page's dialogs are found")
+        for dialog, form in dialogs:
+            submits = [button for button in re.findall(r"<button\b[^>]*>", form) if 'type="button"' not in button]
+            self.assertEqual([re.search(r'id="([\w-]+)"', button)[1] for button in submits], [f"{dialog}-ok"], dialog)
 
 
 # A version said in words ("API Management 4.12", "Gravitee 4.13.0"): what a platform runs changes with time, so a page reads it from
@@ -236,6 +254,21 @@ class Styles(Case):
                     head = ""
                 else:
                     head += char
+
+    def test_every_color_of_a_rule_is_a_token(self):
+        """A color is a token of base.css, which the dark theme redefines: a literal (#fff) stays as it is in the dark, where the
+        surface it sits on is not. A mask's shape and the shade of a hover toward black (color-mix) are no color of their own."""
+        for sheet in sorted((WEB / "css").glob("*.css")):
+            if sheet.name == "base.css":
+                continue
+            text = re.sub(r"/\*.*?\*/", "", sheet.read_text(), flags=re.S)
+            for block in re.findall(r"\{([^{}]*)\}", text):
+                for declaration in block.split(";"):
+                    prop, _, value = declaration.partition(":")
+                    if "mask" in prop:
+                        continue
+                    value = re.sub(r"url\([^)]*\)|color-mix\((?:[^()]|\([^()]*\))*\)", "", value)
+                    self.assertNotRegex(value, r"#[0-9a-fA-F]{3,8}\b", f"{name(sheet)} writes a color literal: {declaration.strip()}")
 
 
 class Libraries(Case):

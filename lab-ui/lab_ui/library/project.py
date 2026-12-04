@@ -31,18 +31,24 @@ from ..catalogs import manifest, registry, renames, resolve, trust, understood
 from ..products import AM, APIM, APIM_FEATURES, APIM_HERE, DEPLOYED, LOCAL_PRODUCTS, SEEDED, SEEDED_HERE
 from ..paths import CORE_FILE, ENV_FILE, KINDS, LAB_DIR, ROOT
 
-SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|LICENSE|_KEY|(?:^|_)PAT(?:_|$)")   # the word PAT: a personal access token, never a _PATH
+# The settings the form masks: these names (the word PAT: a personal access token, never a _PATH), and every name the catalog
+# check takes for a secret (trust.SECRET_NAME: PASSWD, PASSPHRASE, APIKEY), so a setting it guards is never shown in clear
+SECRET = re.compile(r"TOKEN|SECRET|PASSWORD|LICENSE|_KEY|(?:^|_)PAT(?:_|$)")
 LICENSE_KEY = "gravitee_license_key"   # where a Gravitee component reads its license, in its environment
 LICENSE_LABEL = "io.gravitee.license"   # `required` on a service that exits without a usable license
 CONSOLE_LABEL = re.compile(r"io\.gravitee\.console\.([a-z0-9-]+)\.(name|url|legacy|username|password)")
-CHAPTER = re.compile(r"^## \d+\.\s*(.+)$", re.M)   # the guide's numbered sections: "## 1. Semantic caching"
+# A step of a guide, "## 1. Semantic caching", and the line that opens or closes a fenced block, as the page reads them
+# (guidePages in js/pages/playground.js): a heading inside a block is code
+STEP = re.compile(r"## +([0-9]+)\.\s*(\S.*?)\s*$")
+FENCE = re.compile(r"\s*(?:```|~~~)")
 URL_PORT = re.compile(r"\w+://[^/:]+:(\d+)")
 BROUGHT = {"addon": "needs", "setup": "members", "playground": "addons"}   # where a unit lists what it brings
 GATEWAY_KEYS = ("platform", "service", "token")   # what an add-on says of the gateway it runs, each a text
+CONSOLE_KEYS = ("console", "as")   # the keys of a console written as a mapping: a persona's tab (gravitee/frames.py)
 # The lists of an x-gravitee block that the pages read, each as how it must be written and whether an entry is: a console is a
 # service, or {console, as} for its UI signed in as one of the accounts, a persona's tab (gravitee/frames.py)
 LISTED = {"consoles": ("a list of services, or of {console: a service, as: the username of one of its accounts}",
-                       lambda one: isinstance(one, str) or (isinstance(one, dict) and set(one) == {"console", "as"}
+                       lambda one: isinstance(one, str) or (isinstance(one, dict) and set(one) == set(CONSOLE_KEYS)
                                                             and all(isinstance(one[key], str) and one[key] for key in one))),
           "tags": ("a list of short labels", lambda one: isinstance(one, str)),
           "accounts": ("a list of accounts, each a mapping", lambda one: isinstance(one, dict))}
@@ -91,14 +97,14 @@ def _read_from(files):
             *([ENV_FILE] if CORE_FILE in files else [])]
 
 
-def fingerprint():
+def fingerprint(inputs=None):
     """Changes when a file the project is read from changes, appears or goes: the core, the root .env, what says which
-    catalogs there are, and for each unit what it was read from, as the last gather found it: its include closure (what it
-    includes, and what that includes) with the .env next to each file (_read_from), its guide, and the folders and files of a
-    playground's seed (`seed_files`: what its deploy, its license and its notes read; a folder changes when an entry comes or
-    goes). The next gather follows them again once one of them changed. It runs at every state poll, so it is a stat of each
-    and nothing else."""
-    inputs = _cache.get("inputs") or {}
+    catalogs there are, and for each unit what it was read from, as `inputs` (by default the last gather) found it: its
+    include closure (what it includes, and what that includes) with the .env next to each file (_read_from), its guide,
+    and the folders and files of a playground's seed (`seed_files`: what its deploy, its license and its notes read; a
+    folder changes when an entry comes or goes). The next gather follows them again once one of them changed. It runs at
+    every state poll, so it is a stat of each and nothing else."""
+    inputs = (_cache.get("inputs") if inputs is None else inputs) or {}
     reach = inputs.get("reach") or {}
     files = [CORE_FILE, ENV_FILE, understood.LOCK_FILE, *_catalog_files(), *(inputs.get("seed_files") or ())]
     for file in paths.files():
@@ -379,7 +385,7 @@ def _seed_scan(folder):
         if not plain:
             continue
         text, why = _read(path, strict=False)
-        size += len(text or "")
+        size += len(text.encode()) if text else 0
         if why == "large" or size > SEED_BYTES:
             return texts, [trust.line("T19", 1)]
         if text is not None:
@@ -594,7 +600,7 @@ def _read_raw(file, reach):
     skip = reach["missing"]
 
     def read():
-        raw, problem = _raw(file, skip=skip) if skip else _raw(file)
+        raw, problem = _raw(file, skip=skip)
         return {"raw": raw, "problem": problem}
     return _remembered(f"raw:{file}", _stamp(reach["files"], skip), read, _answered)
 
@@ -645,7 +651,7 @@ def _shared_settings(ns):
 
 def _plain(message):
     """A message of Compose for a person: the project's folder and the catalog's place in it out of any path."""
-    text = str(message).replace(os.fspath(ROOT) + "/", "")
+    text = paths.unrooted(message)
     text = re.sub(r"\.lab/catalogs/[a-z0-9-]+/", "", text)
     return re.sub(r"(?<![\w.~:/-])(?:/[\w.@+~-]+)+/([\w.@+~-]+)", r"\1", text)
 
@@ -742,7 +748,9 @@ def gather():
         elif problem:
             problems.append(problem)
     plain = {file for file in unit_files if file in raw and tiers[file] == "local" and not reach.get(file, {}).get("missing")}
-    core, core_error = _core_config() if judged else (None, None)
+    own_configs = {path: found["own_config"] for path, found in loaded.items() if found.get("own_config") is not None}
+    # what a catalog's unit is judged against, and a unit of this machine read alone for its notes
+    core, core_error = _core_config() if judged or own_configs else (None, None)
     by_kind = {kind: [found[1] for found in map(paths.unit_of, unit_files) if found and found[0] == kind] for kind in KINDS}
     catalogs = registry.inputs()
     return {"raw": raw, "license_usable": _usable(raw),
@@ -764,7 +772,7 @@ def gather():
             "default": default, "catalogs": catalogs, "reach": reach, "bad": sorted(bad), "clean": sorted(clean),
             "screened": {**{file: screened[file] for file in bad if screened[file]}, **held}, "unreadable": unreadable,
             "configs": {path: found["config"] for path, found in loaded.items() if found.get("config") is not None},
-            "own_configs": {path: found["own_config"] for path, found in loaded.items() if found.get("own_config") is not None},
+            "own_configs": own_configs,
             "errors": {path: found["error"] for path, found in loaded.items() if found.get("error")},
             "core_config": core, "core_error": core_error,
             "references": {path: found["references"] for path, found in loaded.items() if found.get("references")},
@@ -777,7 +785,7 @@ def gather():
 
 
 # ---------------------------------------------------------------------------------------------------------------------
-# Building: pure functions over what gather() read
+# Building: over what gather() read, with no Docker
 # ---------------------------------------------------------------------------------------------------------------------
 
 def _ids(files, kind):
@@ -831,22 +839,12 @@ def _own(path, config, others, core_names):
     return sorted(names, key=lambda name: written.index(name) if name in written else len(written))
 
 
-def _added(value, theirs):
-    """Whether a definition holds something that none of these, the ones merged into it, holds: key by key in a
-    mapping, item by item in a list."""
-    if isinstance(value, dict):
-        return any(_added(v, [t[k] for t in theirs if isinstance(t, dict) and k in t]) for k, v in value.items())
-    if isinstance(value, list):
-        return any(not any(isinstance(t, list) and item in t for t in theirs) for item in value)
-    return value not in theirs
-
-
 def _restarts(config, others, core_names):
     """The core services a file changes itself: Compose recreates them when the file comes or goes. What an add-on
     it includes sets is that add-on's change, also when two of them change the same service."""
     mine = _services_of(config)
     return [name for name in sorted(core_names & set(mine))
-            if _added(mine[name], [_services_of(other)[name] for other in others if name in _services_of(other)])]
+            if trust.added(mine[name], [_services_of(other)[name] for other in others if name in _services_of(other)])]
 
 
 def _image_variables(config):
@@ -855,7 +853,8 @@ def _image_variables(config):
 
 
 def _described(variables, skip):
-    return [dict(v, secret=bool(SECRET.search(v["key"]))) for v in variables if v["key"] not in skip]
+    return [dict(v, secret=bool(SECRET.search(v["key"]) or trust.SECRET_NAME.search(v["key"])))
+            for v in variables if v["key"] not in skip]
 
 
 def _conflicts(meta, path, problems):
@@ -1099,7 +1098,19 @@ def _playground(uid, inputs, core_names, problems):
             "seed": seeds[0] if seeds else None, "restarts": _restarts(config, others, core_names),
             # Its guide by a version of its text, which changes with it; None without one
             "guide": hashlib.sha256(guide.encode()).hexdigest()[:12] if guide is not None else None,
-            "chapters": [c.strip() for c in CHAPTER.findall(guide or "")]}
+            "chapters": [title for _, title in steps(guide or "")]}
+
+
+def steps(guide):
+    """The numbered steps of a guide, [(number, title)] in the order written, as its page reads them: a page per step."""
+    found, fenced = [], False
+    for line in guide.split("\n"):
+        if FENCE.match(line):
+            fenced = not fenced
+        step = None if fenced else STEP.match(line)
+        if step:
+            found.append((int(step[1]), step[2]))
+    return found
 
 
 def _owners(core, addons, playgrounds):
@@ -1191,10 +1202,10 @@ def _service(name, written, running, owner, project_name):
     image, raw_image = running.get("image") or "", written.get("image") or ""
     # Its own ports: the configuration of everything also holds the ones add-ons publish on a core service
     own = {p.get("target") for p in written.get("ports") or []}
-    ports = {str(p["published"]) for p in running.get("ports") or [] if p.get("published") and p.get("target") in own}
     # The port inside the container for each one it publishes: how another container of the lab reaches it
     targets = {str(p["published"]): str(p["target"]) for p in running.get("ports") or []
                if p.get("published") and p.get("target") in own}
+    ports = set(targets)
     restart = running.get("restart") or "no"
     command = running.get("command") or ""
     return {"label": labels.get("io.gravitee.name") or name, "description": labels.get("io.gravitee.description") or "",
@@ -1422,12 +1433,12 @@ def asks(playground, project, raw, seed, uses=None):
     asked = [product for product in asked if product not in LOCAL_PRODUCTS]
     wanted = [[product, version] for product, version in wanted if product not in LOCAL_PRODUCTS]
     rank = list(dict.fromkeys(SEEDED.values()))
-    brought = list(apart(playground["addons"], project))
+    bringing = list(apart(playground["addons"], project))
     return {"deploys": bool(playground["seed"] and seed), "products": sorted(set(asked), key=rank.index),
             "versions": wanted, "fills": sorted({SEEDED[name] for name in seed if name in SEEDED}, key=rank.index),
             "plugins": any((playground["requires"].get("plugins") or {}).values()),
-            "changes": bool(set(playground["restarts"]) & _control_plane(project) or any(changes for _, changes, _ in brought)),
-            "uses": any(waits for _, _, waits in brought) or _uses_the_core(playground, project, raw),
+            "changes": bool(set(playground["restarts"]) & _control_plane(project) or any(changes for _, changes, _ in bringing)),
+            "uses": any(waits for _, _, waits in bringing) or _uses_the_core(playground, project, raw),
             "more": any(name not in (DEPLOYED, *SEEDED_HERE, *APIM_HERE) for name in seed),
             "people": any(name in APIM_HERE for name in seed),
             "features": _apim_features(playground["requires"]),
@@ -1440,8 +1451,7 @@ def unit_asks(kind, unit, project):
     it, or what it brings, sets a service of API Management's control plane) and that it wait for none (`uses`). What it
     sets on the gateway, or waits for it, goes to the gateway of the platform. The add-on that runs a platform's gateway
     asks for nothing: it is the gateway."""
-    ids = [unit["id"]] if kind == "addon" else list(unit.get("members") or [])
-    ids = [*ids, *(uid for uid in (brought(unit) if kind == "addon" else ()) if uid not in ids)]
+    ids = [unit["id"], *brought(unit)] if kind == "addon" else list(unit.get("members") or [])
     gateway = any((project["addons"].get(uid) or {}).get("gateway") for uid in ids)
     found = [] if gateway else list(apart(ids, project))
     features = sorted({feature for uid in ids for feature in _apim_features((project["addons"].get(uid) or {}).get("requires"))})
@@ -1560,11 +1570,6 @@ def _unknown(kind, uid, file, raw, row, inputs, held):
     return [understood.name(item) for item in understood.of_unit(raw[file], folder, kind, held, ROOT, partial)] if held else []
 
 
-def _sound(name=""):
-    """The verdict of a unit that nothing is against, or that is not judged: ok, with nothing to say."""
-    return {"state": "ok", "reasons": [], "notes": [], "surface": trust.empty_surface(), "codes": [], "name": name}
-
-
 def _with_stubs(inputs, default):
     """The inputs with the units that were not read (a text the screen refused, a closure that reaches one) loaded as empty
     files, so that they are listed with their reasons and bring no service; and with the default namespace the project is
@@ -1653,8 +1658,7 @@ def _judge_units(inputs, raw, core, addons, setups, playgrounds):
         config = configs.get(file)
         owned[key] = {**resolve.owned_names(config or raw[file], core_config or core, own,
                                             [configs.get(t) or raw[t] for t in direct if t in raw]),
-                      "name": unit["name"], "id": uid, "kind": kind, "tier": "other" if tier == "other" else
-                      "default" if tier == "default" else "local",
+                      "name": unit["name"], "id": uid, "kind": kind, "tier": tier,
                       "copy_of": meta.get("copy_of") if tier == "local" and isinstance(meta.get("copy_of"), str) else None}
         context = {"ns": unit["catalog"], "host_ok": host_ok, "listed": listed, "local": tier == "local",
                    "requires": sorted(row.get("requires_catalogs") or ()),
@@ -1677,7 +1681,7 @@ def _judge_units(inputs, raw, core, addons, setups, playgrounds):
         elif (config or own_configs.get(file)) is None and (tier == "local" or unit["needs_catalogs"]):
             # Not judged: the person's own that Compose did not read alone (a setup is not asked), or the unit was not
             # resolved for want of a catalog, and is judged when the catalog arrives
-            verdicts[key] = _sound(unit["name"])
+            verdicts[key] = trust.verdict(name=unit["name"])
         else:
             config = config or own_configs.get(file)   # a unit of this machine: read alone, for its notes
             if core_config is None:   # nothing to compare it with, so nothing is let through: it cannot be read until the core can
@@ -1703,6 +1707,16 @@ def _judge_units(inputs, raw, core, addons, setups, playgrounds):
     return verdicts
 
 
+def _precedence(units, default, catalogs):
+    """The keys of `units` ({key: unit}) in the order of precedence (resolve.precedence_order): the default catalog's,
+    this machine's, then the other catalogs' in the order they were added."""
+    by_namespace = {}
+    for key, unit in units.items():
+        by_namespace.setdefault(unit["catalog"], []).append(key)
+    known = [default, paths.LOCAL, *(ns for ns in catalogs if ns not in (default, paths.LOCAL))]
+    return resolve.precedence_order(by_namespace, known)
+
+
 def _claims(inputs, core, units, tiers, owned, closures, verdicts):
     """Who keeps a name (T21) and the audience of what a unit brings (T24): the lines are added to the verdicts.
     The platform claims first, then the default catalog's units, this machine's, and the other catalogs' in the order they
@@ -1716,11 +1730,7 @@ def _claims(inputs, core, units, tiers, owned, closures, verdicts):
                        "containers": sorted(service["container_name"] for service in _services_of(core_config or core).values()
                                             if isinstance(service.get("container_name"), str)),
                        "volumes": sorted(core_config.get("volumes") or core.get("volumes") or ())}
-    by_namespace = {}
-    for key, unit in units.items():
-        by_namespace.setdefault(unit["catalog"], []).append(key)
-    known = [default, paths.LOCAL, *(ns for ns in catalogs if ns not in (default, paths.LOCAL))]
-    order = resolve.precedence_order(by_namespace, known)
+    order = _precedence(units, default, catalogs)
     blocked = {key for key, verdict in verdicts.items() if verdict["state"] == "blocked"}
     for key, line in resolve.collisions([platform, *order], owned, closures, blocked).items():
         verdicts[key] = trust.add_reason(verdicts[key], "T21", line)
@@ -1767,7 +1777,7 @@ def _twins(units, tiers, own_of, names, order, catalogs, owned):
             there["twin"] = there["twin"] or {"id": units[key]["id"], "name": "Personal", **copy}
 
 
-def _apart(problems, given):
+def _split_problems(problems, given):
     """The problems of the files of a catalog's units, which are the catalog's and not the banner's: ([the banner's],
     {namespace: [the catalog's]}). A problem found while reading (`given`) is kept as it is."""
     banner, catalog = [], {ns: list(found) for ns, found in (given or {}).items()}
@@ -1847,7 +1857,7 @@ def _console_layers(inputs, units, core_names):
     for unit in units:
         if unit.get("blocked"):
             continue
-        theirs = _tier(unit["file"], inputs.get("default")) in JUDGED
+        theirs = unit["catalog"] != paths.LOCAL
         read = _reader(inputs, unit["env_file"])
         for name, service in _services_of(inputs["raw"].get(unit["file"]) or {}).items():
             if name not in layers or not isinstance(service.get("labels"), dict):
@@ -1874,7 +1884,7 @@ def _run_as(inputs, units, core_names):
     for unit in units:
         if unit.get("blocked"):
             continue
-        theirs = _tier(unit["file"], inputs.get("default")) in JUDGED   # a catalog's: the person's own is not held to anything
+        theirs = unit["catalog"] != paths.LOCAL   # a catalog's: the person's own is not held to anything
         services = _services_of(configs.get(unit["file"]) or {})
         found.update({name: services[name] for name in unit["services"] if name in services})
         for name in core_names & set(services) & set(found):
@@ -1897,11 +1907,7 @@ def _gateways(addons, default, catalogs):
     """State.platform.gateways: for each kind of platform, the id of the add-on that runs its gateway on this machine, or
     None. The first, in the order of precedence, that says it runs one and can start: not blocked, read by this Lab,
     missing no catalog (resolve.gateway_addon, the one definition)."""
-    by_namespace = {}
-    for uid, addon in addons.items():
-        by_namespace.setdefault(addon["catalog"], []).append(("addon", uid))
-    known = [default, paths.LOCAL, *(ns for ns in catalogs if ns not in (default, paths.LOCAL))]
-    order = [uid for _, uid in resolve.precedence_order(by_namespace, known)]
+    order = _precedence(addons, default, catalogs)
     return {kind: resolve.gateway_addon(addons, kind, order) for kind in platforms.KINDS}
 
 
@@ -1917,9 +1923,11 @@ def _units_of(inputs, core_names, problems):
 
 
 def build(inputs):
-    """The Project, from what gather() read. Pure: no disk, no Docker, but for the default namespace (paths) and for the
-    `realpath` that gather hands in, through which the policy follows a link in a bind. A unit of a catalog is judged;
-    one that is blocked brings no service."""
+    """The Project, from what gather() read. No Docker. The disk it still reads: the order each unit's file writes its
+    services in (_written), this Lab's contract.lock (understood.lock), catalogs.json for an imported playground
+    (registry.imported), a published playground's seed folder (understood.of_unit), the default namespace (paths) and
+    the `realpath` that gather hands in, through which the policy follows a link in a bind. A unit of a catalog is
+    judged; one that is blocked brings no service."""
     default = inputs["default"] if "default" in inputs else paths.default_ns()
     inputs = _with_stubs(inputs, default)
     raw, problems = inputs["raw"], list(inputs["problems"])
@@ -1941,15 +1949,18 @@ def build(inputs):
     for service in services.values():
         service["built"] = service["built"] or service["image"] in built
     products = _products(services, running)
-    _deployable(playgrounds, {"services": services, "addons": addons, "setups": setups, "products": products}, inputs)
+    # Where a unit can go is judged on the gateway the project chose, not on the first add-on by id
+    catalogs = inputs.get("catalogs") or {}
+    gateways = _gateways(addons, default, catalogs)
+    _deployable(playgrounds, {"services": services, "addons": addons, "setups": setups, "products": products,
+                              "platform": {"gateways": gateways}}, inputs)
     names = meta.get("groups") or []
     problems += [{"file": CORE_FILE, "message": f"{name}: io.gravitee.group must be one of x-gravitee.groups"}
                  for name in sorted(core_names) if services[name]["owner"]["name"] not in names]
     core_variables = _described(inputs["variables"].get(CORE_FILE, []), _image_variables(core))
     groups = _groups(names, core, services, products, core_variables)
     _gateway_groups(addons, services, groups)
-    catalogs = inputs.get("catalogs") or {}
-    banner, apart = _apart(problems, inputs.get("catalog_problems"))
+    banner, by_catalog = _split_problems(problems, inputs.get("catalog_problems"))
     units = {(unit["kind"], unit["id"]): unit for group in (addons, setups, playgrounds) for unit in group.values()}
     return {"name": meta.get("name") or core.get("name") or "", "categories": meta.get("categories") or [],
             # Compose reads every other file on top of the core's: without it, nothing starts or stops
@@ -1962,8 +1973,8 @@ def build(inputs):
             "core_variables": core_variables, "problems": banner,
             # What the catalogs add: what the units found out about each catalog, the problems of their files, which
             # are not the banner's, and the add-on that runs the gateway of each kind of platform
-            "catalogs": _summaries(units, verdicts, catalogs, apart),
-            "catalog_problems": apart, "platform": {"gateways": _gateways(addons, default, catalogs)}}
+            "catalogs": _summaries(units, verdicts, catalogs, by_catalog),
+            "catalog_problems": by_catalog, "platform": {"gateways": gateways}}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -2025,6 +2036,17 @@ def _screen_units(units):
     return screen, seeds, screened, unreadable
 
 
+def _staged_world(units, screened, unreadable, live, final=None):
+    """(own_bad, bad, clean) of the staged `units` against the catalog files of the live project: the units the screen
+    refused, every file the closure of a unit may not follow, and the files it may. With `final`, the live files under
+    it are left out (an Update judges the new version in their place)."""
+    own_bad = {file for _, _, file in units if screened[file] or file in unreadable}
+    world = {file for file in live["raw"] if _catalog_path(file) and not (final and file.startswith(final))}
+    world_bad = {file for file in {*(live.get("screened") or ()), *(live.get("unreadable") or ())}
+                 if not (final and file.startswith(final))}
+    return own_bad, own_bad | world_bad, ({file for _, _, file in units} - own_bad) | (world - world_bad)
+
+
 def _staged_inputs(ns, meta, row, replacing, renamed=None):
     """The inputs of the project (`gather`'s) as they would be with the staged catalog installed as `ns`: the live ones, with
     the units of the stage read as `gather` reads a catalog's and put under the names they will have, and the catalog's
@@ -2036,11 +2058,7 @@ def _staged_inputs(ns, meta, row, replacing, renamed=None):
     swap, units = _alias(ns), staged_units(ns)
     final = f"{paths.CATALOGS_DIR}/{ns}/"
     screen, seeds, screened, unreadable = _screen_units(units)
-    own_bad = {file for _, _, file in units if screened[file] or file in unreadable}
-    world = {file for file in live["raw"] if _catalog_path(file) and not (replacing and file.startswith(final))}
-    world_bad = {file for file in {*(live.get("screened") or ()), *(live.get("unreadable") or ())}
-                 if not (replacing and file.startswith(final))}
-    bad, clean = own_bad | world_bad, ({file for _, _, file in units} - own_bad) | (world - world_bad)
+    own_bad, bad, clean = _staged_world(units, screened, unreadable, live, final if replacing else None)
     reach = {file: _reach(file, bad, clean) for _, _, file in units if file not in own_bad}
     held_by = {file: lines for file, found in reach.items() for lines in [held_reasons(found, bad)] if lines}
     stubs = own_bad | set(held_by)
@@ -2057,10 +2075,10 @@ def _staged_inputs(ns, meta, row, replacing, renamed=None):
         merged["includes"] = {file: [moved.get(target, target) for target in targets] if renames.follows(file, moved) else targets
                               for file, targets in merged["includes"].items()}
     problems, seed_folders = [], {}
-    for kind, name, file in units:
+    for kind, _, file in units:
         ours = swap(file)
         if kind == "playground":   # its seed is the stage's, not the one the catalog may have installed
-            seed_folders[ours] = ROOT / paths.CATALOGS_DIR / f".stage-{ns}" / "playgrounds" / name
+            seed_folders[ours] = (ROOT / file).parent
         found = read.get(file)
         if found is None:
             continue
@@ -2086,7 +2104,7 @@ def _staged_inputs(ns, meta, row, replacing, renamed=None):
     merged["unreadable"].update({swap(file): why for file, why in unreadable.items()})
     shared = {**(live.get("shared_settings") or {}), ns: list(meta.get("shared_settings") or [])}
     core, core_error = live.get("core_config"), live.get("core_error")
-    if core is None and core_error is None:   # no unit of a catalog was there to judge, so the core was not read: it is now
+    if core is None and core_error is None:   # no unit was there to judge against it, so it was not read: it is now
         core, core_error = _core_config()
     return {**live, **merged, "seed_folders": seed_folders,
             "catalogs": {**(live.get("catalogs") or {}), ns: row}, "shared_settings": shared,
@@ -2107,22 +2125,19 @@ def staged_unknown(ns):
     units = staged_units(ns)
     screen, _, screened, unreadable = _screen_units(units)
     live = loaded()[1]
-    bad = {file for _, _, file in units if screened[file] or file in unreadable}
-    world = {file for file in live["raw"] if _catalog_path(file)}
-    world_bad = {*(live.get("screened") or ()), *(live.get("unreadable") or ())}
-    clean = ({file for _, _, file in units} - bad) | (world - world_bad)
+    own_bad, bad, clean = _staged_world(units, screened, unreadable, live)
 
     def read(unit):
-        kind, name, file = unit
-        if file in bad:
+        kind, _, file = unit
+        if file in own_bad:
             return []
-        reach = _reach(file, bad | world_bad, clean)
-        if held_reasons(reach, bad | world_bad):
+        reach = _reach(file, bad, clean)
+        if held_reasons(reach, bad):
             return []
         config, problem = _raw(file, skip=reach["missing"], timeout=UNIT_TIMEOUT)
         if config is None and not _answered({"problem": problem}):
             return None   # Docker did not answer: nothing is known of the unit, which is not a unit that cannot be read
-        folder = ROOT / paths.CATALOGS_DIR / f".stage-{ns}" / "playgrounds" / name if kind == "playground" else None
+        folder = (ROOT / file).parent if kind == "playground" else None
         return understood.of_unit(config, folder, kind, held, ROOT, bool(reach["missing"])) if isinstance(config, dict) else []
     with ThreadPoolExecutor(max_workers=8) as pool:
         found = list(pool.map(read, units))
@@ -2166,7 +2181,7 @@ def read_own(file):
     held = held_reasons(reach, bad)
     if held:
         return None, held[0]
-    config, problem = _raw(file, skip=reach["missing"]) if reach["missing"] else _raw(file)
+    config, problem = _raw(file, skip=reach["missing"])
     return config, (None if config is not None else compose.cause((problem or {}).get("message") or "", reach["targets"]))
 
 
@@ -2180,10 +2195,12 @@ def loaded():
     with time, not with a file: each day, whether it lets the services that need one start is read again, and nothing
     else. Shared by every caller: never change them."""
     with _lock:
-        key, day = fingerprint(), datetime.date.today()
-        if _cache["key"] != key:
+        before, day = fingerprint(), datetime.date.today()
+        if _cache["key"] != before:
             inputs = gather()
-            _cache.update(project=build(inputs), inputs=inputs, key=key, day=day)
+            # The files it read, which a gather may add to; a file that changed while it read is read again next time
+            after = fingerprint(inputs) if fingerprint() == before else None
+            _cache.update(project=build(inputs), inputs=inputs, key=after, day=day)
         elif _cache.get("day") != day:
             inputs = {**_cache["inputs"], "license_usable": _usable(_cache["inputs"]["raw"])}
             _cache.update(project=build(inputs), inputs=inputs, day=day)
@@ -2214,10 +2231,10 @@ def exclusive():
 
 def _on_stamp():
     try:
-        stat = (ROOT / paths.ON_FILE).stat()
+        info = (ROOT / paths.ON_FILE).stat()
     except FileNotFoundError:   # nothing is on
         return "none"
-    return f"{stat.st_mtime_ns}-{stat.st_size}"
+    return f"{info.st_mtime_ns}-{info.st_size}"
 
 
 def config_key():

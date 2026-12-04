@@ -42,7 +42,7 @@ INTERNAL = "compat"            # the password of the technical API, which no por
 READY = 420                    # seconds a management API is given to answer
 GAMMA = "/gamma/organizations/DEFAULT/environments/DEFAULT"
 AIM, AUTHZ = f"{GAMMA}/modules/aim", f"{GAMMA}/modules/authz"
-V1 = "/management/organizations/DEFAULT/environments/DEFAULT"
+MODULE_LIST = "/gamma/organizations/DEFAULT/modules"   # the organization's list of the Gamma modules it serves
 V2 = "/management/v2/organizations/DEFAULT/environments/DEFAULT"
 AM_ENV = "/management/organizations/DEFAULT/environments/DEFAULT"
 UNKNOWN = "00000000-0000-0000-0000-000000000000"   # an id no object has, in a route whose presence is asked
@@ -186,7 +186,7 @@ class Found:
 @probe(versions.APIM, "gamma-modules")
 def gamma_modules(api):
     """The modules the seeder fills, with the routes it fills them through: the first versions have no AI providers."""
-    _, body = api.call("GET", "/gamma/organizations/DEFAULT/modules")
+    _, body = api.call("GET", MODULE_LIST)
     listed = {m.get("id"): m.get("version") for m in body if isinstance(m, dict)} if isinstance(body, list) else {}
     notes = ", ".join(f"{name} {listed[name]}" for name in ("aim", "authz") if name in listed)
     if not {"aim", "authz"} <= set(listed):
@@ -337,7 +337,7 @@ def gamma_lists(api):
         if first[0] == 400:
             refuse.append(name)
         body = answer[1]
-        key = next((k for k in ("content", "data", "items") if isinstance(body, dict) and k in body), None)
+        key = next((k for k in gamma.SHAPES if isinstance(body, dict) and k in body), None)
         if answer[0] != 200 or key is None:
             unread.append(f"{name} ({refusal(answer)})")
             continue
@@ -529,7 +529,7 @@ def expected(product, version, name):
 
 def modules(api):
     """The ids of the Gamma modules the platform lists: none when it lists none, or answers no list."""
-    status, body = api.call("GET", "/gamma/organizations/DEFAULT/modules")
+    status, body = api.call("GET", MODULE_LIST)
     return {m.get("id") for m in body if isinstance(m, dict)} if status == 200 and isinstance(body, list) else set()
 
 
@@ -549,7 +549,7 @@ def connect(stack):
         api = Client(stack.port, basic("admin", "admin"))
         wait(lambda: api.call("GET", "/management/organizations/DEFAULT/console")[0] == 200, "the management API")
         started = time.time()   # a 404 of the list of modules is the platform's word once it lasts, as gamma.require_modules
-        wait(lambda: api.call("GET", "/gamma/organizations/DEFAULT/modules")[0] == 200 or time.time() > started + gamma.UNSERVED,
+        wait(lambda: api.call("GET", MODULE_LIST)[0] == 200 or time.time() > started + gamma.UNSERVED,
              "Gamma")
         # the routes of a module answer a moment after the list of modules names it: policies are in every version of authz
         wait(lambda: served(api.call("GET", f"{AUTHZ}/policies?page=1&perPage=1")) or "authz" not in modules(api),

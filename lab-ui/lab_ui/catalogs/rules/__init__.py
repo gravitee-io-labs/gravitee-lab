@@ -7,28 +7,37 @@ reads and takes no longer than a second for a line of a megabyte. Each module al
 
 This file holds what the families share:
 
-- `Rule`, `say` and `problem`: the table row and how a message is made of it. Only a lower-case `{field}` that the rule names
+- `Rule`, `say`, `problem` and `clip`: the table row, how a message is made of it and how it shows a value of a file. Only a lower-case `{field}` that the rule names
   is replaced, so a message can hold `${NAME:-}` or `${PREFIX_NAME}` as they are.
+- `family(code)`: the family of a rule code, the letters before its digits.
 - `Context` and `context(tree)`: what a rule knows besides the tree (the catalog's `catalog.yml`, the commits of the change, the
   Lab's seeder), read once.
 - `outline(text)`: the block-style YAML of a Compose file as a tree of keys and values, with no YAML library and no
   recursion, for the rules that must know where in a file a key is (SE04, IM).
-- The places of a catalog: its units and its Compose files."""
+- `flow_items(body)` and `flow_key(item)`: the items of a flow collection, and the key and value of an item of a flow
+  mapping (SE04, ST, WF).
+- The places of a catalog: its units, its Compose files and its seeds."""
 
 import bisect
 import re
 from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
+from ..registry import _uncomment
 from ..report import Problem
 from ..store import OTHER_FILE as OTHER_LIMIT, TEXT_FILE as TEXT_LIMIT, TEXT_SUFFIXES, _unit_of
 
-# A rule reports at most this many findings of one code in one file
+# A rule of SE, DF or GD reports at most this many findings of one code in one file (WF has its own MAX_PER_RULE, CO cuts at 200)
 PER_FILE = 100
 # The Compose files of a unit and of the catalog
 COMPOSE_NAMES = ("compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml")
 FAMILIES = ("SD", "ST", "SE", "CR", "WF", "DF", "GD", "CO", "IM")
 # The families of content hygiene: a finding that already existed at the base commit is a warning
 HYGIENE = ("ST", "GD", "DF", "IM")
+
+
+def family(code: str) -> str:
+    """The family of a code: the letters before its digits (`ST05` is `ST`, `E2E01` is `E2E`)."""
+    return code.rstrip("0123456789")
 
 
 class Rule(NamedTuple):
@@ -60,6 +69,14 @@ def problem(rules: Dict[str, Rule], code: str, path: str, line: int = 0, severit
     rule = rules[code]
     return Problem(code, severity or rule.severity, path, int(line or 0),
                    say(template or rule.message, path=path, line=line, **fields))
+
+
+SHOWN = 80   # characters of a value from a file that a message shows
+
+
+def clip(text: str) -> str:
+    """A value from a file as a message shows it: at most SHOWN characters, the last an ellipsis when it was longer."""
+    return text if len(text) <= SHOWN else text[:SHOWN - 1] + "…"
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -150,6 +167,11 @@ def is_compose(path: str) -> bool:
     return path.startswith("setups/") and unit_of(path) is not None
 
 
+def is_seed(path: str) -> bool:
+    """Whether a file is in the seed of a unit: under a `seed/` folder of an add-on, a playground or a setup."""
+    return unit_of(path) is not None and "seed" in path.split("/")[:-1]
+
+
 def is_binary(data: bytes) -> bool:
     """Whether a file's start holds a NUL byte. It is a sign of something that may not be text, never a reason to leave a file
     unread: GitHub shows no diff for such a file and a Dockerfile, a script or a Markdown file still works with a NUL in it, so
@@ -220,27 +242,6 @@ class Outline(NamedTuple):
     anchors: Dict[str, Node]
 
 
-def strip_comment(text: str) -> str:
-    """A line without its comment: a `#` that follows a blank outside quotes ends it."""
-    if "#" not in text:
-        return text.rstrip()
-    quote, at, previous = None, 0, " "
-    while at < len(text):
-        char = text[at]
-        if quote:
-            if char == "\\" and quote == '"':
-                at += 1
-            elif char == quote:
-                quote = None
-        elif char in "\"'" and previous in " \t[{,:":
-            quote = char
-        elif char == "#" and previous in " \t":
-            return text[:at].rstrip()
-        previous = char
-        at += 1
-    return text.rstrip()
-
-
 def scalar(value: str) -> str:
     """A scalar without its quotes (`"a"` and `'a'` are `a`)."""
     value = value.strip()
@@ -248,6 +249,50 @@ def scalar(value: str) -> str:
         inner = value[1:-1]
         return inner.replace("''", "'") if value[0] == "'" else inner.replace('\\"', '"')
     return value
+
+
+def flow_items(body: str) -> List[str]:
+    """The items of the body of a flow collection (the text between its brackets): the text between its commas that are outside
+    quotes and brackets."""
+    items, depth, quote, start, at = [], 0, None, 0, 0
+    while at < len(body):
+        char = body[at]
+        if quote:
+            if char == "\\" and quote == '"':
+                at += 1
+            elif char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+        elif char == "," and depth <= 0:
+            items.append(body[start:at])
+            start = at + 1
+        at += 1
+    items.append(body[start:])
+    return items
+
+
+def flow_key(item: str) -> Tuple[str, str]:
+    """(key, value) of the `key: value` item of a flow mapping, or ("", "") for an item with no colon."""
+    if item[:1] in "\"'":
+        end = item.find(item[0], 1)
+        rest = item[end + 1:].lstrip() if end != -1 else ""
+        return (item[1:end], rest[1:].strip()) if rest.startswith(":") else ("", "")
+    depth, at = 0, 0
+    while at < len(item):
+        char = item[at]
+        if char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+        elif char == ":" and depth <= 0 and (at + 1 == len(item) or item[at + 1] in " \t"):
+            return item[:at].strip(), item[at + 1:].strip()
+        at += 1
+    return "", ""
 
 
 def _split(content: str) -> Optional[Tuple[str, str]]:
@@ -324,7 +369,7 @@ def outline(text: str) -> Outline:
         if stripped[:3] in ("---", "...") and stripped[3:4] in ("", " ", "\t"):
             del stack[1:]
             continue
-        content = strip_comment(stripped)
+        content = _uncomment(stripped).rstrip()
         dash = indent
         item = False
         while content == "-" or content.startswith("- "):
@@ -354,7 +399,7 @@ def outline(text: str) -> Outline:
             for _ in range(MAX_JOIN):
                 if at >= len(lines):
                     break
-                more = strip_comment(lines[at].strip())
+                more = _uncomment(lines[at].strip()).rstrip()
                 value += " " + more
                 at += 1
                 if flow:

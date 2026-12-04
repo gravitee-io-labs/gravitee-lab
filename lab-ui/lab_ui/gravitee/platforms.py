@@ -7,7 +7,6 @@ the one whose token the add-on holds. An Account Token reaches only its own acco
 gives."""
 
 import hashlib
-import json
 import re
 import shutil
 import threading
@@ -55,9 +54,7 @@ def read():
 
 
 def _write(records):
-    target = paths.ROOT / FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    paths.write_atomic(target, json.dumps(records, indent=2) + "\n")
+    paths.write_record(paths.ROOT / FILE, records)
 
 
 def _id(value):
@@ -135,10 +132,9 @@ def _account(client, wanted):
 
 
 def _unique(name, records):
-    """An id made of the name, and a number when another platform has it."""
-    base = paths.slug(name)
-    if not base:
-        raise ValueError("The name needs a letter or a digit")
+    """An id made of the name ("platform" when the Cloud's name has no letter or digit a-z, 0-9: the person does not choose
+    it), and a number when another platform has it."""
+    base = paths.slug(name) or "platform"
     uid, number = base, 1
     while any(record["id"] == uid for record in records):
         number += 1
@@ -314,12 +310,10 @@ def _installed(record, environment, env):
     """What the Management API of the Cloud has for an environment, read with its Cloud Token when the Lab keeps a valid
     one: {plugins: {policy|endpoint|entrypoint|resource: {id: deployed}}, license: {tier, packs, features}}, else None. The
     answer is kept while the token is the same."""
-    token = env.get(_key(record["id"], "ENV", environment["id"]), "")
-    if not token:
+    if _token(record["id"], environment["id"], env)["state"] != "valid":
         return None
+    token = env[_key(record["id"], "ENV", environment["id"])]
     claims = cloud.claims(token)
-    if claims["expiry"] is not None and claims["expiry"] <= time.time() or (record["id"], environment["id"]) in _refused:
-        return None
     organization = environment.get("organizationId") or claims["organization"]
     seal = hashlib.sha256(token.encode()).hexdigest()[:16]
 
@@ -409,12 +403,6 @@ def annotate(record, found, project=None):
                           "kept": gateway["id"] == here or bool(env.get(_key(record["id"], "GATEWAY", gateway["id"])))}
                          for gateway in found["gateways"]],
             "orphan": _orphan(found, held)}
-
-
-def check(uid, project=None):
-    """A live read of a platform with what this machine knows of it (annotate)."""
-    record = find(uid)
-    return annotate(record, fetch(record), project)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

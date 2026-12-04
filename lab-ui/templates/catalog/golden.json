@@ -1,19 +1,19 @@
 {
-  "level": 13,
+  "level": 14,
   "managed": {
-    ".catalog/standard.mk": "8d6e95b924a887a6a855be1a5184e339e489a5dcc930f91e69e74461a9e13673",
-    ".github/actions/lab/action.yml": "710837b604b83d07b6f842035e8f5eab03a6f8fb60d6811ebb1f4b729d0f8911",
-    ".github/dependabot.yml": "19a96c12c714bf4648853665627140f2bdc5c825eca83ad30cbce630de7c9a5d",
-    ".github/rulesets/default-branch.json": "93a95c25b86c3728d840348e6cb74e87c1a83ce8e88503a8bde6bfef6b219ba7",
-    ".github/rulesets/history.json": "5369ff0084ecbb835c8c74e96356b5dedf822403fdad370c3725c7eff9c62f9e",
-    ".github/rulesets/protected-paths.json": "a367378230bad1e64da8e0072fd2c2d9fa7631f139fb7d0485403dbca706aad7",
-    ".github/rulesets/push.json": "1a786018734d8ec2453ecd3c196936a2a16d36fb3691de23fa2444da29cdac0b",
-    ".github/rulesets/tag-history.json": "da3b96b3092ed12586b648ebb0b7e76f64e7d3799ef46b51159ba0ea6e650190",
-    ".github/rulesets/tags.json": "a089a29438298b60f307ebc377074fe3bd4a77d65bdee275a8e8daafaa79b85a",
-    ".github/workflows/ci.yml": "b92de918e613acc450e9a896f5945a086eee795b2f2841273d3523b452376180",
-    ".github/workflows/e2e.yml": "be68cf5568b76c82a7fbd6cc997bbc4ed6ffd627c5133a282233b8870a30493b",
-    ".github/workflows/nightly.yml": "cfa844ff1a371f26bd46b4052cbf408ebd7ef4839d3ac7b66a8ef61ab6627d6a",
-    ".github/workflows/publish.yml": "46fb4c5108453947158d7b7f87074e9f8fe4c5973a0ce2235dcceadd79b652e9",
-    ".github/workflows/versions.yml": "613a08590931c078b2dd01b0f7d75c2d6c6b4ab2fb1f3bcb496baf7ae2561ef7"
+    ".catalog/standard.mk": "c7a4821e6f6146a9e41e1cac8578d9e0d4e5674d43b4cfd01b8a3b9ce30d57b3",
+    ".github/actions/lab/action.yml": "083a3a33d0d9e1d65276066bddcdc7e6b0c0628fff653ed7b5bf2bd4935bcbea",
+    ".github/dependabot.yml": "96819fff730af9131a80349d60bcca7015e9904fbb161eda0e923852007f9340",
+    ".github/rulesets/default-branch.json": "0fe17aa77e28b8df0112eb47291920b56675045f965f118dbe497890880ba246",
+    ".github/rulesets/history.json": "12709a144e0546a80d1456d2ac43c6302496da59ee010a66966fc2993b35bd82",
+    ".github/rulesets/protected-paths.json": "2812155318d602f5a69769870528501e2d6ad3efce9a0e78d4f317c21ea73c65",
+    ".github/rulesets/push.json": "1c54398a53b2b832f42034ec941a6fb3f7f594947f396056e8add40ab6a1de78",
+    ".github/rulesets/tag-history.json": "c43814bcdb1339b59468512cd0b8d755dce130dbe0b2879b73a823279b55a232",
+    ".github/rulesets/tags.json": "27eaffc49a5912f4ec33f67f829b067c04803fc25ee64c57f21c44e42b344b2c",
+    ".github/workflows/ci.yml": "776becb653a665ea22642fdc544ee1b705a55cc65e27d12e70127271f5e6be6d",
+    ".github/workflows/e2e.yml": "7c780c98aa590c92dce2ac9a493a6042892ebd16df458d4d00ed158cf621440d",
+    ".github/workflows/nightly.yml": "773211a6d6a582c68cd0b8cadb417857df1b26b19da1c32694706ff79a3e2196",
+    ".github/workflows/publish.yml": "7fd852d7641232404d654bab14e5d08c8e84102925180535bac4295d4341c589",
+    ".github/workflows/versions.yml": "b838941e61b465698ff7fac02ef85e54bff7212a77e058989ea7fd4bbad459f0"
   }
 }

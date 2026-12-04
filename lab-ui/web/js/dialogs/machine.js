@@ -91,13 +91,14 @@ export function machineSummary() {
   return { tone: "ok", html: `${icon("check")}<span>Your machine is ready</span>` };
 }
 
-// A fix that runs here, from its button
+// A fix that runs here, from its button, which takes no click until the server answered: a line drawn the same keeps that button
 export async function actMachine(button) {
   button.setAttribute("aria-disabled", "true");
   try {
     machine.report = await api("/api/machine/act", { id: button.dataset.act });
   } catch (err) {
     toast(err.message, true);
+  } finally {
     button.removeAttribute("aria-disabled");
   }
   listener?.();

@@ -7,6 +7,7 @@ daemon. Compose 5 (a visible skip without) reads the sample add-on in the day-on
 `python3 -m tests.catalogs.test_standard --write` refreshes `templates/catalog/golden.json` after the level was raised on purpose."""
 
 import contextlib
+import hashlib
 import io
 import json
 import os
@@ -106,6 +107,14 @@ class Template(unittest.TestCase):
             text = (standard.TEMPLATE / "managed" / each["path"]).read_text(encoding="utf-8")
             self.assertEqual(standard.marker_level(text, each["path"]), standard.LEVEL, each["path"])
 
+    def test_dependabot_updates_every_folder_where_a_unit_builds_an_image(self):
+        text = (standard.TEMPLATE / "managed" / ".github/dependabot.yml").read_text(encoding="utf-8")
+        for ecosystem in ("docker", "pip"):
+            block = text.split("package-ecosystem: " + ecosystem + "\n", 1)[1].split("schedule:", 1)[0]
+            globs = re.findall(r'- "([^"]+)"', block)
+            for folder in ("/playgrounds/shop/apps/api", "/addons/inspector", "/addons/stablecoin/image", "/addons/bank/apps/api"):
+                self.assertTrue(any(re.fullmatch(glob.replace("*", "[^/]+"), folder) for glob in globs), (ecosystem, folder))
+
     def test_no_managed_file_has_a_tab_or_trailing_blank_except_the_make_recipes(self):
         for each in standard.manifest()["files"]:
             if each["class"] == "managed":
@@ -151,34 +160,70 @@ class Template(unittest.TestCase):
                         self.assertIn("The newest Lab does not read the catalog", done.stdout)
 
 
+GOLDEN_MESSAGE = "The template changed. Raise level in manifest.json, add a note under levels, and refresh golden.json."
+
+
+def golden_now() -> dict:
+    """The hashes of the template as it is: the sha256 of every managed file (normalized), the files a catalog keeps equal.
+    `standard.LEVEL` and `standard.TEMPLATE` are read here, not at import, so that a test that patches them is the one read."""
+    return {"level": standard.LEVEL, "managed": {
+        each["path"]: hashlib.sha256(standard.normalize(standard._source("managed", each["path"])).encode("utf-8")).hexdigest()
+        for each in standard.manifest()["files"] if each["class"] == "managed"}}
+
+
+def golden_problems() -> list:
+    """The sentences that say the template changed without a bump: empty when `golden.json` is what the template renders, else
+    GOLDEN_MESSAGE followed by the files that differ, indented."""
+    try:
+        recorded = json.loads((standard.TEMPLATE / "golden.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return [GOLDEN_MESSAGE, "  golden.json cannot be read"]
+    if not isinstance(recorded, dict):
+        return [GOLDEN_MESSAGE, "  golden.json is not an object"]
+    now = golden_now()
+    found = []
+    if recorded.get("level") != now["level"]:
+        found.append(f"  golden.json is for level {recorded.get('level')}, the template says {now['level']}")
+    before = recorded.get("managed") if isinstance(recorded.get("managed"), dict) else {}
+    found.extend(f"  {path}" for path in sorted(set(before) | set(now["managed"])) if before.get(path) != now["managed"].get(path))
+    return [GOLDEN_MESSAGE, *found] if found else []
+
+
+def write_golden() -> Path:
+    """Refreshes `golden.json` from the template: what a maintainer runs after raising the level."""
+    target = standard.TEMPLATE / "golden.json"
+    target.write_text(json.dumps(golden_now(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
+    return target
+
+
 class Golden(Case):
     """The engine's test renders the template, compares it with golden.json, and fails a change without a bump."""
 
     def test_the_golden_file_is_what_the_template_renders(self):
-        self.assertEqual(standard.golden_problems(), [], "refresh it with python3 -m tests.catalogs.test_standard --write")
+        self.assertEqual(golden_problems(), [], "refresh it with python3 -m tests.catalogs.test_standard --write")
 
     def test_a_change_of_the_content_of_a_managed_file_fails_without_a_bump_and_a_change_of_a_pin_is_none(self):
         path = support.copy_template(self) / "managed" / ".github" / "workflows" / "ci.yml"
         text = path.read_text(encoding="utf-8")
         path.write_text(text.replace("3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1", "f" * 40 + " # v7.0.2"), encoding="utf-8")
-        self.assertEqual(standard.golden_problems(), [])
+        self.assertEqual(golden_problems(), [])
         path.write_text(text.replace("timeout-minutes: 15", "timeout-minutes: 16", 1), encoding="utf-8")
-        self.assertEqual(standard.golden_problems(), [standard.GOLDEN_MESSAGE, "  .github/workflows/ci.yml"])
+        self.assertEqual(golden_problems(), [GOLDEN_MESSAGE, "  .github/workflows/ci.yml"])
 
     def test_a_change_of_the_level_without_a_refresh_fails_and_a_refresh_passes(self):
         template = support.copy_template(self)
         support.set_level(template, 2)
         self.patch(standard, "LEVEL", 2)
-        problems = standard.golden_problems()
-        self.assertEqual(problems[0], standard.GOLDEN_MESSAGE)
+        problems = golden_problems()
+        self.assertEqual(problems[0], GOLDEN_MESSAGE)
         self.assertIn(f"  golden.json is for level {LEVEL}, the template says 2", problems)
-        standard.write_golden()
-        self.assertEqual(standard.golden_problems(), [])
+        write_golden()
+        self.assertEqual(golden_problems(), [])
 
     def test_the_golden_file_of_a_template_without_one_is_a_failure(self):
         template = support.copy_template(self)
         (template / "golden.json").unlink()
-        self.assertEqual(standard.golden_problems(), [standard.GOLDEN_MESSAGE, "  golden.json cannot be read"])
+        self.assertEqual(golden_problems(), [GOLDEN_MESSAGE, "  golden.json cannot be read"])
 
 
 class Values(unittest.TestCase):
@@ -336,6 +381,9 @@ class Rendering(unittest.TestCase):
             meta = catalog_meta(render(name=name)["catalog.yml"].decode())
             self.assertEqual(meta["name"], name)
             self.assertEqual(meta["id"], "acme-hub")
+        # Written by hand in single quotes, where '' is an apostrophe and does not end the scalar before its #
+        text = render(name="x")["catalog.yml"].decode().replace('name: "x"', "name: 'It''s # one hub'   # the name")
+        self.assertEqual(catalog_meta(text)["name"], "It's # one hub")
 
     def test_the_standard_json_is_the_example_of_section_3_2(self):
         text = render()[".github/standard.json"].decode()
@@ -365,6 +413,8 @@ class Rendering(unittest.TestCase):
         for text in ("  my-shop-hello:\n", "container_name: gio-my-shop-hello", "${MY_SHOP_HELLO_VERSION:-v1.12.0}"):
             self.assertIn(text, files["addons/hello/compose.yml"].decode())
         self.assertIn("MY_SHOP_HELLO_VERSION", files["addons/hello/README.md"].decode())
+        self.assertIn("${MY_SHOP_HELLO_VERSION:-v1.12.0}", render(id="my--shop")["addons/hello/compose.yml"].decode(),
+                      "the prefix T20 reads: dashes are one underscore")
 
     def test_the_makefile_includes_the_standard_and_the_standard_has_the_targets(self):
         self.assertTrue(render()["Makefile"].decode().startswith("include .catalog/standard.mk\n"))
@@ -511,7 +561,7 @@ class Normalizing(unittest.TestCase):
 
 
 class Drift(Case):
-    """3.5 and 6.9: against the Lab's render at its level."""
+    """standard.drift: the managed files of a catalog against the Lab's render at its level."""
 
     def check(self, files):
         return standard.drift(tree_of(files))
@@ -595,6 +645,8 @@ class Drift(Case):
         self.assertEqual([each.message for each in found if each.code == "SD09"], [".github/dependabot.yml has no cooldown. Fix: add it."])
         good = withactions + "    cooldown:\n      default-days: 7\n"
         self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": good.encode()}) if each.code == "SD09"], [])
+        crlf = good.replace("\n", "\r\n")
+        self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": crlf.encode()}) if each.code == "SD09"], [])
         quoted = good.replace("package-ecosystem: github-actions", "package-ecosystem: 'github-actions' # actions")
         self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": quoted.encode()}) if each.code == "SD09"], [])
         cooldown_for_pip_only = mine + "    cooldown:\n      default-days: 7\n" + "  - package-ecosystem: github-actions\n    directory: /\n"
@@ -1271,6 +1323,14 @@ class Upgrading(Case):
         self.assertEqual((repo.root / "README.md").read_bytes(), b"# mine\n")
         self.assertEqual(standard.drift(FolderTree(repo.root)), [])
 
+    def test_adopt_with_a_lab_checkout_that_has_no_release_says_to_fetch_its_tags(self):
+        lab = support.lab_checkout(self, on_origin=False)
+        repo = self.repo(files={"catalog.yml": render()["catalog.yml"]})
+        code, out, err = self.upgrade(repo, "--adopt", "--maintainers", "@acme/maintainers", "--write", lab=lab.root)
+        self.assertEqual(code, 2)
+        self.assertIn("git fetch --tags", err)
+        self.assertFalse((repo.root / ".github/standard.json").exists())
+
     def test_a_bad_lab_ref_is_refused(self):
         repo = self.repo()
         for ref in ("main", "v1", LAB_COMMIT[:39], "latest!"):
@@ -1431,10 +1491,11 @@ class DayOne(Case):
             self.assertEqual(done.returncode, 0, f"{args}: {done.stderr}")
             return done.stdout
         for target in ("dev", "check", "ci", "index", "upgrade", "settings", "release", "explain"):
-            self.assertIn("python3 -I ../gravitee-lab/lab-ui/catalog.py", dry(target, "VERSION=1.0.0", "CODE=ST05"), target)
-        self.assertIn("catalog.py check .", dry("ci"))
-        self.assertIn("catalog.py ci run .", dry("ci"))
-        self.assertIn("catalog.py upgrade . --write --lab-ref latest", dry("upgrade", "WRITE=1", "LAB_REF=latest"))
+            self.assertIn('python3 -I "../gravitee-lab/lab-ui/catalog.py"', dry(target, "VERSION=1.0.0", "CODE=ST05"), target)
+        self.assertIn('python3 -I "/My Projects/gravitee-lab/lab-ui/catalog.py" link .', dry("dev", "LAB=/My Projects/gravitee-lab"))
+        self.assertIn('catalog.py" check .', dry("ci"))
+        self.assertIn('catalog.py" ci run .', dry("ci"))
+        self.assertIn('catalog.py" upgrade . --write --lab-ref latest', dry("upgrade", "WRITE=1", "LAB_REF=latest"))
 
     def test_compose_reads_the_sample_add_on_and_the_lab_finds_nothing_to_say(self):
         from tests import fixtures
@@ -1536,7 +1597,7 @@ class Hostile(unittest.TestCase):
 
 def main():
     if "--write" in sys.argv:
-        print(standard.write_golden())
+        print(write_golden())
         return
     unittest.main()
 

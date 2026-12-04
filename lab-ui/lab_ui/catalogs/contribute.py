@@ -28,7 +28,6 @@ Every function reads `paths.ROOT` at call time. The catalogs lock is held while 
 replaced, never while the network is asked."""
 
 import contextlib
-import json
 import os
 import posixpath
 import re
@@ -80,9 +79,9 @@ LINES = {
 UNDECLARED = "Includes {item} ({owner}), which {catalog} does not declare."   # the reason of a disabled destination
 
 
-def _refusal(code, **fields) -> CatalogError:
+def _refusal(code, detail=None, **fields) -> CatalogError:
     status, line = LINES[code]
-    return CatalogError(code, line.format(**fields), status)
+    return CatalogError(code, line.format(**fields), status, **(detail or {}))
 
 
 def _clock() -> float:
@@ -358,10 +357,9 @@ def _named(text) -> List[str]:
 def _place(kind, slug, ns, source=LOCAL):
     """(the folder the compose file is in now, the folder it will be in, its path in the catalog). `source`: the catalog
     it is in now, this machine's own by default."""
-    here, there = f"{paths.CATALOGS_DIR}/{source}", f"{paths.CATALOGS_DIR}/{ns}"
-    if kind == "setup":
-        return f"{here}/setups", f"{there}/setups", f"setups/{slug}.yml"
-    return f"{here}/{kind}s/{slug}", f"{there}/{kind}s/{slug}", f"{kind}s/{slug}/compose.yml"
+    head = paths.in_catalog(kind, slug)
+    folder = posixpath.dirname(head)
+    return f"{paths.CATALOGS_DIR}/{source}/{folder}", f"{paths.CATALOGS_DIR}/{ns}/{folder}", head
 
 
 MISSED = "{rel} is named by compose.yml and is not shared. Fix: make it a setting, or create it when the item starts."
@@ -372,11 +370,6 @@ REFUSED = {"ST03": "{rel} has a name the Lab cannot install. Fix: use letters, d
            "ST13": "{rel} differs from another file only by case. Fix: rename one; a Mac cannot hold both."}
 
 
-def _uid(source, slug):
-    """The id of the item `slug` of the catalog `source`: local/<slug>, a bare name in the default catalog, else @<ns>/<slug>."""
-    return f"{LOCAL}/{slug}" if source == LOCAL else slug if source == paths.default_ns() else f"@{source}/{slug}"
-
-
 def collect(kind, slug, ns, source=LOCAL, moved=()) -> Copy:
     """The copy of the item `<source>/<slug>` (the personal item `local/<slug>` by default) for the catalog `ns`: the
     allow-list less what `store.rejections` refuses (what the Lab never installs), the compose file written again for its new
@@ -385,7 +378,7 @@ def collect(kind, slug, ns, source=LOCAL, moved=()) -> Copy:
     out and would be missed is a problem: a link, a file too large, a name a catalog cannot hold, a `.env` or a key that the
     compose file names."""
     before, after, head = _place(kind, slug, ns, source)
-    uid = _uid(source, slug)
+    uid = paths.unit_id(source, slug)
     data, why = registry._read(paths.ROOT / paths.unit_file(kind, uid), bare.TEXT_FILE, follow=False)
     problems = []
     if data is None:
@@ -395,8 +388,7 @@ def collect(kind, slug, ns, source=LOCAL, moved=()) -> Copy:
     except ValueError:
         kept = ""
         problems.append("compose.yml is not UTF-8 text.")
-    table = [(paths.unit_file(kind, uid), f"{paths.CATALOGS_DIR}/{ns}/{head}")] if kind == "setup" else [(before, after)]
-    table += list(moved)
+    table = [(_here(kind, uid), _target(kind, slug, ns)), *moved]
     text = moves.repoint(kept, before, after, table)
     where, place = str((paths.ROOT / paths.unit_file(kind, uid)).parent), (before, after, table)
     if kind == "setup":
@@ -497,7 +489,7 @@ def _named_private(copy, ns, kind, slug, rows):
     phrase that says it is a catalog (`the <id> catalog`, `catalog <id>`) and in a path (`../../../<id>/addons/`), except in
     the unit's own compose file, whose includes were judged already: a catalog the target does not declare is `share_includes`
     and private content under a Public one is Blocked."""
-    head = _place(kind, slug, ns)[2]
+    head = paths.in_catalog(kind, slug)
     patterns = [(re.compile(r"(?i)(?<![\w.-])" + re.escape(one) + r"(?![\w-])"), owner, True)
                 for one, owner in _identifiers(ns, rows).items()]
     for one, owner in _ids(ns, rows).items():
@@ -584,7 +576,7 @@ def _judged(project, kind, uid, slug, ns, row, copy, stage, folder, aliases=None
     others = [compose.raw(target, timeout=LOAD_WAIT) for target in direct if (paths.ROOT / target).is_file()]
     theirs = {name for other in others for name in (other.get("services") or {})}
     own = [name for name in (raw.get("services") or {}) if name not in names and name not in theirs]
-    units = {"addon": project["addons"], "setup": project["setups"], "playground": project["playgrounds"]}
+    units = resolve.units(project)
     closure = list(dict.fromkeys(node for target in direct if paths.unit_of(target)
                                  for node in resolve.closure(units, *paths.unit_of(target))))
     same = [paths.ROOT / paths.unit_folder(*node) for node in closure
@@ -639,8 +631,7 @@ def _staged_all(items, ns):
     for kind, slug, _ in items:
         _, after, head = _place(kind, slug, ns)
         there = f"{stage}/setups" if kind == "setup" else f"{stage}/{kind}s/{slug}"
-        here = f"{paths.CATALOGS_DIR}/{ns}/{head}" if kind == "setup" else after
-        table.append((here, f"{stage}/{head}" if kind == "setup" else there))
+        table.append((_target(kind, slug, ns), f"{stage}/{head}" if kind == "setup" else there))
         places[(kind, slug)] = (after, there, head)
     try:
         os.mkdir(top, 0o755)
@@ -709,12 +700,12 @@ def _vouched(project, uid, copy) -> Copy:
         return copy._replace(problems=[*copy.problems, "It has not run yet. Fix: start it here and let its seed end without an error."])
     if (project["playgrounds"].get(uid) or {}).get("tested") or not tested.sets(uid):
         return copy
-    text = _declared(copy.text, tested.sets(uid)[-1]["versions"])
+    text = _declared(block.drop(copy.text, "tested"), tested.sets(uid)[-1]["versions"])   # an empty or unread one is replaced
     if text is None:
         return copy._replace(problems=[*copy.problems, "Its file has no x-gravitee block to say the versions it ran on. Fix: add "
                                                       "x-gravitee.tested with the versions it started on."])
     files = dict(copy.files)
-    head = next(path for path in files if path.endswith("/compose.yml"))
+    head = paths.in_catalog("playground", uid.rsplit("/", 1)[-1])   # not an app's compose.yml
     files[head] = (files[head][0], text.encode("utf-8"))
     return copy._replace(files=files, text=text)
 
@@ -738,7 +729,7 @@ def _preflight(project, kind, uid, file, slug, ns, row, rows, copy, along=(), al
     problems += _checked(project, kind, uid, file, slug, ns, row, rows, copy, allowed)
     every = [(kind, uid, slug, copy), *along]
     # What the screen refuses is not given to Compose, nor what includes in a form the check cannot follow
-    if any(trust.prescreen(c.text, f"{paths.CATALOGS_DIR}/{ns}/{_place(k, s, ns)[2]}") for k, _, s, c in every) \
+    if any(trust.prescreen(c.text, f"{paths.CATALOGS_DIR}/{ns}/{paths.in_catalog(k, s)}") for k, _, s, c in every) \
             or any(_includes(project, paths.unit_file(k, one)) is None for k, one, _, _ in every):
         return list(dict.fromkeys(problems))
     with _staged_all([(k, s, c) for k, _, s, c in every], ns) as (stages, aliases):
@@ -787,7 +778,7 @@ def _checked(project, kind, uid, file, slug, ns, row, rows, copy, allowed=frozen
              if paths.unit_of(target) and paths.unit_of(target)[1] in allowed}
     problems += [line for line in _own_rules(file)
                  if not any(line.startswith(f"includes {where}") for where in going)]
-    head = _place(kind, slug, ns)[2]
+    head = paths.in_catalog(kind, slug)
     problems += [f"Blocked: {reason}" for reason in trust.prescreen(copy.text, f"{paths.CATALOGS_DIR}/{ns}/{head}")]
     return problems
 
@@ -845,24 +836,24 @@ def _push(address, store, commit, branch, name):
     if done.code == 0:
         return
     error = gitx.classify(done.err, address)
-    if error.code in ("no_access", "ssh_denied", "not_found"):
+    if error.code in gitx.REFUSED:
         raise _refusal("no_write_access", name=name)
     if error.code == "git_failed":
-        raise CatalogError("push_rejected", LINES["push_rejected"][1].format(host=address.host or address.display),
-                           LINES["push_rejected"][0], output=gitx.redact(done.err).strip()[-2000:])
+        raise _refusal("push_rejected", detail=error.detail, host=address.host or address.display)
     raise error
 
 
-def _pull_request(address, branch) -> Optional[str]:
-    """The address that opens a pull request for the branch, built from the catalog's own address; None for a host the Lab does
-    not know (the dialog then gives the branch only)."""
+def _pull_request(address, branch, base=None) -> Optional[str]:
+    """The address that opens a pull request for the branch into the branch the catalog follows (`base`, None for the default
+    one), built from the catalog's own address; None for a host the Lab does not know (the dialog then gives the branch only)."""
     if address.kind != "git" or not address.repo:
         return None
     if address.host == "github.com":
-        return f"https://github.com/{address.repo}/compare/{branch}?expand=1"
+        return f"https://github.com/{address.repo}/compare/{quote(base) + '...' if base else ''}{branch}?expand=1"
     if address.host == "gitlab.com":
+        target = f"&merge_request[target_branch]={quote(base, safe='')}" if base else ""
         return (f"https://gitlab.com/{address.repo}/-/merge_requests/new?merge_request[source_branch]="
-                f"{quote(branch, safe='')}")
+                f"{quote(branch, safe='')}{target}")
     return None
 
 
@@ -934,7 +925,7 @@ def _publish(ns, catalog, name, kind, slug, address, branch, who, copy, also=(),
     store = registry.store_dir(ns)
     base = bare.fetch(address, branch, store, stall=30, cap=FETCH_CAP)
     for k, s in [(kind, slug), *also]:
-        if bare.read(store, base, _place(k, s, ns)[2]) is not None:
+        if bare.read(store, base, paths.in_catalog(k, s)) is not None:
             raise _refusal("share_exists", name=name if (k, s) == (kind, slug) else s, catalog=catalog)
     files = dict(copy.files)
     needed = files_lab(files, needed)   # what the files shared hold, the label included, and not only the person's
@@ -954,7 +945,7 @@ def _publish(ns, catalog, name, kind, slug, address, branch, who, copy, also=(),
             _PROBES[(address.url, branch)] = (_clock(), "no")
         raise
     return {"branch": where, "commit": commit[:7], "repository": address.repo or address.display,
-            "pull_request": _pull_request(address, where)}
+            "pull_request": _pull_request(address, where, branch)}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1006,7 +997,7 @@ def _bundle(project, kind, uid, to):
     """What a share of `uid` to `to` takes along: (members [(kind, id, slug, source)], the items it includes that are only on this
     machine and that the target does not have, which go with it in the same branch or copy; reused [(kind, id, slug)], those the
     target has already (a share of before): the target's is included instead, and what they include is the target's business)."""
-    units = {"addon": project["addons"], "setup": project["setups"], "playground": project["playgrounds"]}
+    units = resolve.units(project)
     have = registry.units_of(to)
     members, reused, seen, todo = [], [], {(kind, uid)}, [(kind, uid)]
     while todo:
@@ -1154,7 +1145,7 @@ def labelled(text, found, keep_empty=False):
     text = block.drop(block.drop(text, "private_id"), "private_from")
     if not found and not keep_empty:
         return text
-    fields = {"private_from": [called for _, called in found], "private_id": [one or "" for one, _ in found]}
+    fields = _fields(found, keep_empty=True)
     text = block.put(text, "private_id", fields["private_id"]) or text
     return block.put(text, "private_from", fields["private_from"]) or text
 
@@ -1178,7 +1169,7 @@ def _unmarked(copy, kind, slug, found=(), name=None):
     if edited == copy.kept:
         return copy
     text = moves.repoint(edited, *copy.place) if copy.place else edited
-    head = next(path for path in copy.files if path == f"setups/{slug}.yml" or path == f"{kind}s/{slug}/compose.yml")
+    head = paths.in_catalog(kind, slug)
     files = dict(copy.files)
     files[head] = (files[head][0], text.encode("utf-8"))
     return copy._replace(files=files, text=text)
@@ -1252,19 +1243,11 @@ NOT_WRITTEN = ("{name}: the Lab cannot write {what} in this file. Fix: write its
 NOT_READ = "{name}: its compose file cannot be read ({error}). Fix: correct it so that docker compose config reads it, then try again."
 
 
-def _relative(error):
-    """What Compose said, the paths of the Lab's folder written from it."""
-    text = str(error)
-    for root in sorted({str(paths.ROOT), os.path.realpath(paths.ROOT)}, key=len, reverse=True):
-        text = text.replace(root + "/", "")
-    return text
-
-
 def _unread(name, error, known=()):
     """The refusal of an item whose file, or a file it includes, Compose cannot read: named by the item whose file Compose names
     among the files the Lab knows it reads (`known`: an add-on it includes, say), else by `name`."""
     cause, culprit = compose.cause(error, known), name
-    said = _relative(error)
+    said = paths.unrooted(error)
     for rel in sorted((one for one in known if paths.unit_of(one) and one in said), key=said.find):
         unit = paths.unit_of(rel)   # its name as its own block says it, else its folder's
         data = registry._read(paths.ROOT / rel, bare.TEXT_FILE, follow=False)[0] or b""
@@ -1300,14 +1283,6 @@ def rewritten(before, after, changed, name, what="its private label and whose co
         raise CatalogError("label_failed", NOT_WRITTEN.format(name=name, what=what), 409)
 
 
-IMAGE_SETTINGS = ("_VERSION", "_REGISTRY", "_PULL_POLICY")   # what any item may read under any name (T20): never renamed
-RENAMES = f"{paths.LAB_DIR}/renames.json"   # {"kind:id in the catalog": {old: new}}: the settings a share renamed, until the item is used
-
-
-def _prefix(ns) -> str:
-    return ns.upper().replace("-", "_") + "_"
-
-
 def _reads(kind, slug, copy):
     """The settings a copy reads: what its compose file refers to, and what its seed files do."""
     names = {key for key, _, _ in compose.references(copy.text)}
@@ -1325,12 +1300,12 @@ def _renames(items, to) -> Dict[str, str]:
     inputs = projects.loaded()[1]
     core = {one["key"] for one in (inputs.get("variables") or {}).get(paths.CORE_FILE, [])}
     shared = {name for names in (inputs.get("shared_settings") or {}).values() for name in names or ()}
-    prefix = _prefix(to)
+    prefix = trust.env_name(to) + "_"
     tokens = sorted({slug.upper().replace("-", "_") for _, slug, _ in items}, key=len, reverse=True)
     found = {}
     for kind, slug, copy in items:
         for name in sorted(_reads(kind, slug, copy)):
-            if name.startswith(prefix) or name.endswith(IMAGE_SETTINGS) or name in core or name in shared:
+            if name.startswith(prefix) or name.endswith(trust.IMAGE_SETTINGS) or name in core or name in shared:
                 continue
             starts = [hit.start(1) for token in tokens for hit in re.finditer(rf"(?:^|_)({re.escape(token)})_", name)]
             if starts:
@@ -1348,7 +1323,7 @@ def _renamed(copy, kind, slug, mapping):
     names = "|".join(map(re.escape, sorted(mapping, key=len, reverse=True)))
     word = re.compile(rf"(?<![A-Za-z0-9_])({names})(?![A-Za-z0-9_])")
     reference = re.compile(rf"(?<!\$)(\$\{{?)({names})(?![A-Za-z0-9_])")   # $$ is a dollar sign, not a reference
-    head = f"setups/{slug}.yml" if kind == "setup" else f"{kind}s/{slug}/compose.yml"
+    head = paths.in_catalog(kind, slug)
     compose_text = _text_of(copy.files.get(head)) or ""
     given = set(word.findall(reference.sub("", compose_text)))
     files = {}
@@ -1381,29 +1356,26 @@ def _remember_renames(to, items, mapping):
     """Keeps on this machine what a share renamed, for each item as the catalog will hold it, until it is used (`moved`)."""
     if not mapping:
         return
-    path = paths.ROOT / RENAMES
-    try:
-        kept = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        kept = {}
+    path = paths.ROOT / renames.SHARED
+    kept = paths.read_record(path)   # one that does not read is moved aside, not overwritten
+    kept = kept if isinstance(kept, dict) else {}
     for kind, _, slug in items:
-        kept[f"{kind}:{_uid(to, slug)}"] = dict(mapping)
-    paths.write_atomic(path, json.dumps(kept, indent=2, sort_keys=True) + "\n")
+        kept[f"{kind}:{paths.unit_id(to, slug)}"] = dict(mapping)
+    paths.write_record(path, kept)
 
 
 def _rename_settings(kind, uid):
     """The person's values under the names the catalog's item reads: what a share renamed is renamed in its .env, then forgotten."""
-    path = paths.ROOT / RENAMES
-    try:
-        kept = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    path = paths.ROOT / renames.SHARED
+    kept = paths.read_record(path)
+    if not isinstance(kept, dict):
         return
     mapping = kept.pop(f"{kind}:{uid}", None)
     env = paths.unit_env(kind, uid)
     if isinstance(mapping, dict) and mapping and env and (paths.ROOT / env).is_file():
         file = paths.ROOT / env
         paths.write_atomic(file, renames.rename_settings(file.read_text(encoding="utf-8"), mapping), mode=stat.S_IMODE(file.stat().st_mode))
-    paths.write_atomic(path, json.dumps(kept, indent=2, sort_keys=True) + "\n")
+    paths.write_record(path, kept)
 
 
 LEGACY_NOT_RAISED = ("{catalog} now holds what older Gravitee Labs do not read, and its catalog.yml could not be updated for them. "
@@ -1461,8 +1433,7 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
     members, reused = _bundle(project, kind, uid, to)
     moved = [(_here(k, one), _target(k, s, to)) for k, one, s, _ in members] + [(_here(k, one), _target(k, s, to)) for k, one, s in reused]
     allowed = {one for _, one, _, _ in members} | {one for _, one, _ in reused}
-    units = {"addon": project["addons"], "setup": project["setups"], "playground": project["playgrounds"]}
-    named = lambda k, one: (units[k].get(one) or {}).get("name") or one.rsplit("/", 1)[-1]   # noqa: E731
+    units = resolve.units(project)
     # Private content goes only to a repository asked now, as a stranger, and found private: once, out of the lock, before anything
     # is taken off a label (a Public fork has the history of the private catalog it was forked from)
     # A Public catalog is not asked: what it would refuse it refuses below, naming the item and its origin
@@ -1476,13 +1447,14 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         along = [(k, one, s, collect(k, s, to, source, moved=moved)) for k, one, s, source in members]
         # What is private content says so in the catalog it goes to, which takes away only its own origin (without); a Public one
         # takes none, so it takes no private content
-        found = {(k, s): _origins_or_said(other, one, named(k, one)) for k, one, s, other in [(kind, uid, slug, copy), *along]}
+        found = {(k, s): _origins_or_said(other, one, resolve.name_of(units, (k, one)))
+                 for k, one, s, other in [(kind, uid, slug, copy), *along]}
         found = {key: [("", UNKNOWN)] if said is None and row["audience"] != "public" else said or [] for key, said in found.items()}
         # What was asked out of the lock holds for what is shared now, to the catalog it was asked of; else nothing goes
         if address is not None and any(found.values()) and row["audience"] != "public":
             if audience is None:   # private content where there was none when it was asked: the item changed meanwhile
                 changed = next((k, one) for k, one, s, _ in [(kind, uid, slug, copy), *along] if found[(k, s)])
-                raise _refusal("share_item_changed", name=named(*changed))
+                raise _refusal("share_item_changed", name=resolve.name_of(units, changed))
             if (registry.entry(to), _history(to)) != probed:   # removed, added again, linked: another catalog than the one asked
                 raise _refusal("share_changed", catalog=row["name"])
         confirmed = audience == "private"
@@ -1490,10 +1462,10 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
             if found[(k, s)]:   # None, a file Compose cannot read, is a problem said with the others
                 known = [called for one_id, called in found[(k, s)] if called != UNKNOWN or one_id]
                 if not known:   # an older copy whose original cannot be told: a new copy says its origins
-                    raise _refusal("share_unknown_copy", name=named(k, one))
-                raise _refusal("share_private_copy", name=named(k, one), private=known[0])
+                    raise _refusal("share_unknown_copy", name=resolve.name_of(units, (k, one)))
+                raise _refusal("share_private_copy", name=resolve.name_of(units, (k, one)), private=known[0])
         copy = _unmarked_or_said(copy, kind, slug, without(found[(kind, slug)], to, confirmed), name)
-        along = [(k, one, s, _unmarked_or_said(other, k, s, without(found[(k, s)], to, confirmed), named(k, one)))
+        along = [(k, one, s, _unmarked_or_said(other, k, s, without(found[(k, s)], to, confirmed), resolve.name_of(units, (k, one))))
                  for k, one, s, other in along]
         renames = _renames([(kind, slug, copy), *[(k, s, c) for k, _, s, c in along]], to)
         copy = _renamed(copy, kind, slug, renames)
@@ -1502,9 +1474,10 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
             copy = _vouched(project, uid, copy)
         problems = _preflight(project, kind, uid, file, slug, to, row, rows, copy, along, allowed)
     answer = {"audience": row["audience"], "problems": problems,
-              "changes": [_shown(_place(kind, slug, to)[2], kind, slug)] if copy.text != copy.kept else [],
+              "changes": [_shown(paths.in_catalog(kind, slug), kind, slug)] if copy.text != copy.kept else [],
               "identity": who["email"] if who and row["audience"] == "public" else None,
-              "carries": [named(k, one) for k, one, _, _ in members], "reuses": [named(k, one) for k, one, _ in reused],
+              "carries": [resolve.name_of(units, (k, one)) for k, one, _, _ in members],
+              "reuses": [resolve.name_of(units, (k, one)) for k, one, _ in reused],
               "renames": [{"from": old, "to": new} for old, new in sorted(renames.items())]}
     if check_only:
         return answer
@@ -1512,21 +1485,19 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         raise ValueError(problems[0])
     shared = [(kind, uid, slug), *[(k, one, s) for k, one, s, _ in along]]
     needed = _needed(project, [(k, one) for k, one, _ in shared])
+    files = dict(copy.files)   # every path is under its own item's folder: the union of what is shared
+    for _, _, _, other in along:
+        files.update(other.files)
     if address is not None:
-        files = dict(copy.files)
-        for _, _, _, other in along:
-            files.update(other.files)
         done = _publish(to, row["name"], name, kind, slug, address, branch, who, copy._replace(files=files),
                         also=[(k, s) for k, _, s, _ in along], needed=needed)
         _remember_renames(to, shared, renames)
         return done
     with registry.flock():
         for k, one, s, other in along:
-            _copy_into(to, row["name"], named(k, one), k, s, other)
+            _copy_into(to, row["name"], resolve.name_of(units, (k, one)), k, s, other)
         _copy_into(to, row["name"], name, kind, slug, copy)
-        for one in [copy, *(other for *_, other in along)]:
-            needed = files_lab(one.files, needed)   # the label is in the files copied, not in the person's: older Labs count it
-        warning = _raise_lab(to, needed)
+        warning = _raise_lab(to, files_lab(files, needed))   # the label is in the files copied, not in the person's: older Labs count it
     _remember_renames(to, shared, renames)
     return {"copied": row["name"], **({"warning": warning} if warning else {})}
 
@@ -1535,14 +1506,8 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
 # The end of a share: the catalog has the item
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _machine(folder) -> List[str]:
-    """The machine's entries of a folder with no manifest (`install._scan`): `.env` and `.env.*` but `.env.example`, a
-    `.state` or `secrets` folder, a key, as the top-most paths that hold nothing else."""
-    return install._scan(folder, None)
-
-
 def _kept(kind, slug, rel) -> str:
-    return os.path.join(str(paths.ROOT), moves.MIGRATION, "kept", "local", f"{kind}s", slug, rel)
+    return os.path.join(str(paths.ROOT), moves.KEPT, "local", f"{kind}s", slug, rel)
 
 
 def _stuck(kind, old, new, tops) -> ValueError:
@@ -1589,7 +1554,7 @@ def moved(kind: str, old: str, new: str) -> None:
     stuck = []
     if kind != "setup":
         source, target = (str(paths.ROOT / paths.unit_folder(kind, one)) for one in (old, new))
-        for top in _machine(source) if os.path.isdir(source) else ():
+        for top in install._scan(source, None) if os.path.isdir(source) else ():
             answer = moves.relocate(os.path.join(source, top), os.path.join(target, top))
             if answer == "conflict":
                 answer = _meet(kind, old, top, os.path.join(source, top), os.path.join(target, top))
@@ -1597,7 +1562,7 @@ def moved(kind: str, old: str, new: str) -> None:
                 stuck.append(top)
     if stuck:
         raise _stuck(kind, old, new, stuck)
-    personal.follow(*(paths.unit_folder(kind, one) or paths.unit_file(kind, one) for one in (old, new)))
+    renames.follow_file(*(paths.unit_folder(kind, one) or paths.unit_file(kind, one) for one in (old, new)))
     moves.rekey({f"{kind}:{old}": new})
     _rename_settings(kind, new)
 
@@ -1647,12 +1612,12 @@ def _set_aside(kind, uid, slug) -> None:
         return
     text = registry._read(os.path.join(folder, "compose.yml"), bare.TEXT_FILE, follow=False)[0]
     stuck = []
-    for rel in _unshared(folder, (text or b"").decode("utf-8", "replace"), set(_machine(folder))):
+    for rel in _unshared(folder, (text or b"").decode("utf-8", "replace"), set(install._scan(folder, None))):
         if moves.relocate(os.path.join(folder, rel), _kept(kind, slug, rel)) not in ("moved", "copied", "gone"):
             stuck.append(rel)
     if stuck:
         raise ValueError(f"{', '.join(f'{paths.unit_folder(kind, uid)}/{one}' for one in stuck)} could not be set aside in "
-                         f"{moves.MIGRATION}/kept. Move {'it' if len(stuck) == 1 else 'them'} by hand, then try again.")
+                         f"{moves.KEPT}. Move {'it' if len(stuck) == 1 else 'them'} by hand, then try again.")
 
 
 def _off(project, kind, name, *ids):
@@ -1680,8 +1645,8 @@ def _cannot_run(unit) -> str:
 
 
 def use_catalog_version(project: dict, kind: str, uid: str) -> dict:
-    """"Use the catalog version": the personal item `uid` and the unit of a catalog that is the same item (its `twin`,
-    6.5) are one item twice, and this keeps the catalog's. What the personal folder holds besides the item is set aside in
+    """"Use the catalog version": the personal item `uid` and the unit of a catalog that is the same item (its `twin`)
+    are one item twice, and this keeps the catalog's. What the personal folder holds besides the item is set aside in
     `.lab/migration/kept/`, `moved` takes the settings to the catalog's item and re-keys the star and the tested set, and the
     personal copy is deleted. Answers {"id": the catalog's id}. `held` (409) while either is on or runs. ValueError when the
     personal item has no twin or its file is gone, when the twin cannot run here (the personal copy is the one that works),

@@ -914,6 +914,13 @@ class Items(Catalog):
         self.assertEqual(call.json["metadata"]["inlineBytes"], str(len(content.encode())))
         self.assertEqual(self.run_seed(), [])
 
+    def test_a_document_renamed_is_replaced_in_place_with_one_record_under_its_new_name(self):
+        self.run_seed()
+        document = self.world.named("knowledge", "fees")
+        self.seed_files({"aim/knowledge/fees.yaml": DOCUMENT.replace("name: Fees", "name: Fees and charges")})
+        self.assertEqual(self.run_seed(), [("PUT", f"/catalog/knowledge/{document['id']}")])
+        self.assertEqual([(x["name"], x["id"]) for x in self.records("knowledge")], [("Fees and charges", document["id"])])
+
     def test_a_document_has_what_the_console_reads_to_fill_its_row(self):
         self.run_seed()
         self.assertEqual(self.world.named("knowledge", "fees")["metadata"], {
@@ -955,6 +962,21 @@ class Items(Catalog):
                     aim_catalog.seed()
                 self.assertEqual(theirs["definition"], {"name": "Theirs"})
                 self.assertEqual([m for m, _ in self.platform.changes() if m in ("PUT", "DELETE")], [])
+
+    def test_two_items_of_one_kind_with_one_name_stop_the_seed_before_either_is_written(self):
+        """The record keeps an item under its name: the second would take the first one's record."""
+        for kind, file, entity, text, stop in (
+                ("model", "aim/models/qwen-cloud.yaml", "qwen", MODEL, aim_catalog.check),
+                ("knowledge", "aim/knowledge/fees-2.yaml", "fees", DOCUMENT, aim_catalog.check),
+                ("agent", "aim/agents/ace-2.yaml", "ace", AGENT_FILE, self.run_seed)):
+            with self.subTest(kind=kind):
+                self.seed_files({file: text.replace(f"entityId: {entity}\n", f"entityId: {entity}-2\n")})
+                with self.assertRaises(common.SeedError) as raised:
+                    stop()
+                self.assertEqual(sorted(re.findall("'([^']+)'", str(raised.exception))[:2]), [entity, f"{entity}-2"])
+                self.assertIn(f"The {aim_catalog.LABELS[kind]} ", str(raised.exception))
+                self.assertEqual(self.sent("POST", f"{aim_catalog.PATHS[kind]}$"), [])
+                (common.SEED_DIR / file).unlink()
 
     def test_an_entity_id_is_a_slug(self):
         self.seed_files({"aim/models/qwen.yaml": MODEL.replace("entityId: qwen", "entityId: Qwen 1.7B")})
@@ -1141,6 +1163,24 @@ class Skills(Catalog):
         self.assertIn("# Complaints", text)
         self.assertEqual([(x["label"], x["name"]) for x in self.records("skill")], [("skills", "complaints")])
 
+    def test_a_binary_file_is_zipped_as_it_is_and_what_running_a_script_leaves_stays_out(self):
+        folder = common.SEED_DIR / "aim/skills/complaints"
+        for file, data in (("assets/logo.png", b"\x89PNG\r\n\x1a\n\xff"), ("scripts/__pycache__/x.cpython-312.pyc", b"\xff\x00"),
+                           (".cache/state", b"\xff")):
+            (folder / file).parent.mkdir(parents=True, exist_ok=True)
+            (folder / file).write_bytes(data)
+        self.assertEqual(self.run_seed(), [("POST", "/catalog/skills")])
+        package = self.package()
+        self.assertEqual(sorted(package.namelist()), ["complaints/SKILL.md", "complaints/assets/logo.png",
+                                                      "complaints/references/escalation.md"])
+        self.assertEqual(package.read("complaints/assets/logo.png"), b"\x89PNG\r\n\x1a\n\xff")
+        self.assertEqual(self.run_seed(), [])
+
+    def test_a_hidden_folder_beside_the_skills_is_no_skill(self):
+        self.seed_files({"aim/skills/.git/HEAD": "ref: refs/heads/main\n"})
+        self.assertEqual(self.run_seed(), [("POST", "/catalog/skills")])
+        self.assertEqual([x["name"] for x in self.records("skill")], ["complaints"])
+
     def test_it_is_sent_as_a_file_and_not_as_json(self):
         self.run_seed()
         [call] = self.sent("POST", "/catalog/skills")
@@ -1188,9 +1228,13 @@ class Skills(Catalog):
                 self.seed_files({"aim/skills/complaints/SKILL.md": text})
                 with self.assertRaisesRegex(common.SeedError, "complaints/SKILL.md must start with a front matter"):
                     aim_catalog.seed()
+        (common.SEED_DIR / "aim/skills/complaints/SKILL.md").write_bytes(b"---\nname: \xff\n---\n")
+        with self.assertRaisesRegex(common.SeedError, "complaints/SKILL.md is not UTF-8 text"):
+            aim_catalog.seed()
+        self.assertEqual(self.platform.changes(), [])
 
     def test_a_front_matter_that_is_a_bomb_of_pairs_or_no_yaml_stops_the_seed_on_one_line(self):
-        for text, why in (("---\n" + doubling(22) + "---\n", "merges mappings with << keys"), ("---\nx: 2026-13-45\n---\n", "not valid YAML")):
+        for text, why in (("---\n" + doubling(22) + "---\n", "merges mappings with << keys"), ("---\nx: 2026-13-45\n---\n", "it is not valid YAML$")):
             with self.subTest(why=why):
                 self.seed_files({"aim/skills/complaints/SKILL.md": text})
                 with self.assertRaisesRegex(common.SeedError, f"complaints/SKILL.md: .*{why}"):
@@ -1572,11 +1616,15 @@ class ModelSources(Catalog):
                          [("Anthropic", self.source("anthropic")["id"], "anthropic.yaml"), ("Local", new["id"], "on-prem.yaml")])
         self.assertEqual(self.run_seed(), [])
 
-    def test_a_source_recorded_before_the_record_named_its_file_gets_its_file_and_nothing_is_written(self):
+    def test_a_source_whose_record_names_another_file_or_none_gets_its_file_and_nothing_is_written(self):
         self.run_seed()
         common.save_created([{k: v for k, v in x.items() if k != "file"} for x in common.created()])
         self.assertEqual(self.run_seed(), [])
         self.assertEqual([x["file"] for x in self.records("model-source")], ["anthropic.yaml", "on-prem.yaml"])
+        (common.SEED_DIR / "aim/model-sources/on-prem.yaml").unlink()
+        self.seed_files({"aim/model-sources/local.yaml": ONPREM_SOURCE})
+        self.assertEqual(self.run_seed(), [])
+        self.assertEqual(sorted(x["file"] for x in self.records("model-source")), ["anthropic.yaml", "local.yaml"])
 
     def test_a_source_of_that_kind_the_seed_did_not_create_stops_the_seed_and_is_left_alone(self):
         theirs = {"id": "theirs", "sourceKind": "llm.provider.anthropic", "definition": {"type": "llm-provider", "name": "Mine"}}

@@ -38,7 +38,7 @@ CONFIG = {"services": {
 
 
 def loaded(kind="addon", name="mock", config=None, tested=(), resolve=None, variables=None):
-    return ci.Loaded(kind, name, ci.unit_path(kind, name), "", config if config is not None else CONFIG, ("mock",),
+    return ci.Loaded(kind, name, paths.in_catalog(kind, name), "", config if config is not None else CONFIG, ("mock",),
                      tuple(tested), None if variables is None else frozenset(variables), resolve)
 
 
@@ -296,7 +296,7 @@ class Stage(Asking):
 
     def test_a_usage_that_is_wrong_is_exit_2_and_asks_nothing(self):
         for units in ("not json", '"addon:x"', '["addon:x", 3]', '["Addon:x"]', '["addon:A"]', '["addon:x;rm"]',
-                      '["addon:' + "a" * 200 + '"]', json.dumps(["addon:a"] * 2000), '["addon:a\\n::error::x"]'):
+                      json.dumps(["addon:a"] * 2000), '["addon:a\\n::error::x"]'):
             with self.subTest(units=units[:40]):
                 self.out, self.err = io.StringIO(), io.StringIO()
                 code, loader = self.run_stage(units=units)
@@ -370,6 +370,8 @@ class Hostile(Case):
                                     "        FROM busybox\n",
         # a gateway this catalog is not trusted with: the project clears it (N04), and the unit still works only with its token
         "addons/foreign/compose.yml": "x-gravitee: {gateway: {platform: cloud, service: f, token: FOREIGN_TOKEN}}\nservices:\n  f:\n    image: busybox\n",
+        # a setting the person must give (no default): Compose reads it as a blank, and the unit works only with it
+        "addons/keyed/compose.yml": "services:\n  keyed:\n    image: busybox\n    environment:\n      K: ${HOSTILE_KEY}\n",
     }
 
     def setUp(self):
@@ -409,6 +411,13 @@ class Hostile(Case):
         meta = Path(elsewhere, "catalog.yml")
         meta.write_text(meta.read_text(encoding="utf-8").replace("id: hostile", "id: unlisted"), encoding="utf-8")
         self.assertEqual([each.needs_credentials for each in ci.lab_loader(elsewhere, [("addon", "foreign")]).units], [True])
+
+    def test_a_required_setting_says_the_unit_needs_it(self):
+        loading = ci.lab_loader(self.folder, [("addon", "keyed"), ("addon", "leak")])
+        self.assertEqual([(each.name, each.needs_credentials) for each in loading.units], [("keyed", True), ("leak", False)])
+        # (a value in the item's .env does not reach the smoke, which starts it in a project of its own with the scrubbed environment)
+        Path(self.folder, "addons", "keyed", ".env").write_text("HOSTILE_KEY=given\n", encoding="utf-8")
+        self.assertEqual([each.needs_credentials for each in ci.lab_loader(self.folder, [("addon", "keyed")]).units], [True])
 
     def test_the_resolved_json_is_read_with_the_scrubbed_environment(self):
         with mock.patch.dict(os.environ, {"HOSTILE_TAG": "from-the-shell", "HOSTILE_TOKEN": "ghp_" + "B" * 36}):

@@ -154,6 +154,12 @@ class Renderings(unittest.TestCase):
         self.assertEqual("None", report.printable(None))
         self.assertEqual(" 2J  ", report.printable("\u009b2J \u202e"), "a C1 control and a direction override are spaces too")
 
+    def test_a_list_is_spelled_up_to_its_limit_then_counted(self):
+        self.assertEqual("a, b, c", report.spelled(["a", "b", "c"]))
+        self.assertEqual("a, b, c and 1 more", report.spelled(iter(["a", "b", "c", "d"])))
+        self.assertEqual("a and 3 more", report.spelled(["a", "b", "c", "d"], 1))
+        self.assertEqual("", report.spelled([]))
+
     def test_a_finding_that_cannot_be_printed_is_printable(self):
         text = report.render([Problem("ST03", "error", "bad\udcffname", 0, "bad\udcffname has a name the Lab cannot install.")], "text")
         text.encode("utf-8")

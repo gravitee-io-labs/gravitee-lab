@@ -1,4 +1,4 @@
-# Managed by the Lab catalog standard 13: change it with catalog.py upgrade, in a pull request a maintainer reads.
+# Managed by the Lab catalog standard 14: change it with catalog.py upgrade, in a pull request a maintainer reads.
 # Every 30 minutes, on the main branch: each playground is tried on the releases of Gravitee it does not say it was tested with yet (the newest
 # release of each of the five newest minor versions, and a pre-release above them), on a machine with no lab and with the license, as
 # `make e2e` does. What works is written in its x-gravitee.tested, committed to main and released as the next patch version, so that
@@ -214,6 +214,15 @@ jobs:
         run: |
           echo "::error::$LEFT_OUT playground files were left out: the log of the step that writes says which and why"
           exit 1
+      # A try job that stopped before it wrote its result (cancelled, out of time) is in no matrix and no issue: the run fails, which
+      # opens the issue. The result of try cannot say it: a set that does not work fails its job too
+      - name: Say what did not run
+        if: ${{ steps.record.outputs.missing != '' }}
+        env:
+          MISSING: ${{ steps.record.outputs.missing }}
+        run: |
+          echo "::error::$MISSING jobs of the plan gave no result: the log of the step that writes says which"
+          exit 1
 
   report:
     name: Report what does not work
@@ -238,7 +247,7 @@ jobs:
           gh label create versions --repo "$GITHUB_REPOSITORY" --color FBCA04 --description "A playground does not work on a new Gravitee release" 2>/dev/null || true
           opened() { gh issue list --repo "$GITHUB_REPOSITORY" --label versions --state open --limit 200 --json number,title \
             | jq -r --arg title "$1" 'map(select(.title == $title)) | .[0].number // empty'; }
-          [ "$BROKEN" != true ] || FAILING=$(jq -cn --arg run "$RUN" '[{title: "The workflow Gravitee versions did not finish", body: "Its plan or its record failed: \($run)"}]')
+          [ "$BROKEN" != true ] || FAILING=$(jq -c --arg run "$RUN" '. + [{title: "The workflow Gravitee versions did not finish", body: "Its plan or its record failed: \($run)"}]' <<< "${FAILING:-[]}")
           printf '%s' "${FAILING:-[]}" | jq -c '.[]' | while read -r issue; do
             title=$(jq -r .title <<< "$issue") body=$(jq -r .body <<< "$issue")
             number=$(opened "$title")

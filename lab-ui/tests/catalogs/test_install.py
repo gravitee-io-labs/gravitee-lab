@@ -9,6 +9,7 @@ complete one or the new complete one, and while the operation ran no reader that
 
 import atexit
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -1419,6 +1420,10 @@ class Repairing(Base):
         self.assertEqual(stat.S_IMODE((self.base / "catalog.yml").stat().st_mode), READ_ONLY)
         self.assertEqual(readme.read_bytes(), (fixtures.CATALOGS / "partner" / LEDGER / "README.md").read_bytes())
 
+    def test_a_catalog_this_machine_does_not_have_is_not_repaired(self):
+        with self.assertRaises(ValueError):
+            install.repair("nobody")
+
     def test_a_link_in_the_place_of_a_file_is_replaced_not_followed(self):
         outside = self.root / "theirs.txt"
         outside.write_text("theirs", encoding="utf-8")
@@ -1494,14 +1499,6 @@ class Wording(Case):
         self.assertEqual((error.code, error.status, error.detail), ("name_taken", 409, {"id": "partner"}))
         self.assertEqual(error.message, "Another catalog already uses the name partner. Remove it first, or ask the owner of this "
                          "one to rename it.")
-
-    def test_the_unit_a_path_belongs_to_is_kind_and_name_and_a_path_of_no_unit_is_none(self):
-        for path, key in (("addons/echo/compose.yml", "addon:echo"), ("addons/echo/deeper/file.txt", "addon:echo"),
-                          ("playgrounds/shop/seed/apim/apis/shop.json", "playground:shop"), ("setups/pair.yml", "setup:pair"),
-                          ("catalog.yml", None), ("README.md", None), ("addons/README.md", None), ("setups/pair.md", None),
-                          ("docs/addons/echo/compose.yml", None), ("setups/", None), ("", None)):
-            with self.subTest(path=path):
-                self.assertEqual(install.unit_key(path), key)
 
 
 class Verifying(Base):
@@ -1855,6 +1852,13 @@ class Shadowing(Base):
                          sorted(p.name for p in (fixtures.CATALOGS / "partner").rglob("*") if p.is_file()), "what moved in goes back")
         self.assertFalse((Path(paths.ROOT) / ".lab/catalogs/.shadow-partner.json").exists())
 
+    def test_an_unlink_keeps_automatic_checks_off(self):
+        config = registry.read_config()
+        registry.write_config({**config, "catalogs": [dict(one, auto=False) for one in config["catalogs"]]})
+        install.shadow("partner", str(self.folder))
+        install.unshadow("partner")
+        self.assertIs(registry.entry("partner")["auto"], False)
+
     def test_a_file_the_working_copy_already_has_wins_and_the_installs_is_kept_aside(self):
         (self.folder / "addons/ledger").mkdir(parents=True, exist_ok=True)
         (self.folder / "addons/ledger/.env").write_text("THEIRS=1\n", encoding="utf-8")
@@ -1868,6 +1872,11 @@ class Shadowing(Base):
                          "what the working copy had is not taken from it")
         self.assertFalse((self.base / "addons/ledger/.env").exists())
         self.assertEqual(kept.read_text(encoding="utf-8"), "SECRET=1\n", "and the kept copy waits for the person")
+        (self.base / "addons/ledger/.env").write_text("SECOND=1\n", encoding="utf-8")
+        self.assertEqual(install.shadow("partner", str(self.folder))["kept"], [], "the kept place is taken: not said kept")
+        self.assertEqual(kept.read_text(encoding="utf-8"), "SECRET=1\n")
+        (aside,) = [p for p in (Path(paths.ROOT) / ".lab/catalogs").iterdir() if p.name.startswith(".removed-partner-")]
+        self.assertEqual((aside / "addons/ledger/.env").read_text(encoding="utf-8"), "SECOND=1\n")
 
     def test_what_appears_in_the_working_copy_meanwhile_stays_there(self):
         install.shadow("partner", str(self.folder))
@@ -2310,8 +2319,27 @@ class Stops(Base):
                 install.unshadow("partner")
                 self.assertEqual(self.tree("partner"), world["before"], label)
         labels = self.runs(self.world_to_link, lambda world: install.shadow("partner", str(world["folder"])), check)
-        for wanted in ("shadow:record", "shadow:move", "shadow:install", "shadow:link", "shadow:config", "shadow:lock"):
+        for wanted in ("shadow:record", "shadow:move", "shadow:moved", "shadow:install", "shadow:link", "shadow:config",
+                       "shadow:lock"):
             self.assertIn(wanted, labels)
+
+    def test_a_stop_after_a_machine_entry_was_copied_leaves_nothing_in_the_working_copy_after_unlink(self):
+        real = os.rename
+
+        def refused(src, dst):   # a `.state` a container made as root: copied, the original stays; `.state.partial` renames
+            if os.path.basename(os.fspath(src)) == ".state":
+                raise PermissionError(errno.EACCES, "made as root", src)
+            return real(src, dst)
+
+        def check(world, step, label):
+            if registry.entry("partner")["kind"] == "folder":
+                with mock.patch.object(os, "rename", real):   # the copy is the Lab's: unlink takes it back
+                    install.unshadow("partner")
+            self.assertFalse((world["folder"] / "addons/ledger/.state").exists(), label)
+            self.assertEqual(self.tree("partner"), world["before"], label)
+        self.patch(os, "rename", refused)
+        labels = self.runs(self.world_to_link, lambda world: install.shadow("partner", str(world["folder"])), check)
+        self.assertIn("shadow:moved", labels)
 
     def test_a_stop_at_any_step_of_an_unlink_ends_linked_or_back_as_it_was(self):
         def build():

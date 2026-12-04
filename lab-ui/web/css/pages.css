@@ -27,7 +27,7 @@
 .dash-row { border-top: 1px solid var(--border); color: inherit; text-decoration: none; }
 :is(.dash-product, .dash-cloud, .dash-item):hover { background: var(--row-hover); }
 .dash-clip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-.dash-card .tip-btn:not(.pill) { min-width: 0; font: inherit; text-transform: inherit; letter-spacing: inherit; }
+.dash-card .tip-btn:not(.pill) { min-width: 0; }
 .dash-card .tip-btn:not(.pill, .state):is(:hover, :focus-visible) > :first-child:not(svg) { text-decoration: underline dotted; text-underline-offset: 3px; }   /* a pill hovers a shade deeper instead */
 
 /* The platform: a row for each product, then one for Gravitee Cloud, on four columns: what it is, its version (the accounts of the Cloud),
@@ -44,7 +44,7 @@
 .dash-heads { height: var(--h-head); border-top: 1px solid var(--border); }
 .dash-product, .dash-cloud { min-height: var(--h-row); }
 .dash-name { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
-.dash-cloud > .dash-name, .dash-heads > :first-child, .dash-local > .dash-name { padding-left: calc(9px + var(--sp-2)); }
+.dash-cloud > .dash-name, .dash-heads > :first-child, .dash-idle > .dash-name { padding-left: calc(9px + var(--sp-2)); }
 .dash-name .list-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dash-dot { display: inline-flex; flex: none; }
 .dash-ver, .dash-upd { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; min-height: var(--h-pill); white-space: nowrap; }   /* a cell keeps its line while it waits for what it says */
@@ -160,9 +160,6 @@
 .dash-cell.dash-storage { grid-template-columns: auto auto; grid-template-areas: "label tail" "value tail"; justify-content: start; column-gap: var(--sp-5); }
 .dash-tail { grid-area: tail; display: inline-flex; align-items: center; gap: var(--sp-2); }
 .dash-unused { display: inline-flex; }
-.dash-unused .tip-btn { gap: 6px; }
-/* The load's label says which containers weigh most: its popover opens on the label, which shows its mark and takes no more room */
-.dash-weigh .tip-btn { gap: 6px; padding: 0; color: inherit; font: inherit; }
 /* The memory of Docker running out: its figure warms, then reddens, before a container is killed for want of it */
 [data-value][data-level="warn"] { color: var(--warn); }
 [data-value][data-level="err"] { color: var(--err); }
@@ -364,12 +361,10 @@
 .pg-phase > .progress { position: absolute; grid-column: 2 / -1; inset: auto 0 2px; }
 .pg-progress-foot { display: flex; gap: 8px; justify-content: flex-end; padding: 0 var(--pad) var(--pad); }
 
-/* The guide to read before a start, with its accounts beside it */
-.pg-workspace { display: grid; grid-template-columns: minmax(0, 1fr) 340px; overflow: clip; }
-/* The guide under the details, before a start: with its accounts beside it, else across the card */
-.pg-read { margin-top: var(--gap); }
+/* The guide under the details, before a start: with its accounts beside it, a line between them, else across the card */
+.pg-read { display: grid; grid-template-columns: minmax(0, 1fr) 340px; overflow: clip; margin-top: var(--gap); }
 .pg-read.alone { grid-template-columns: minmax(0, 1fr); }
-.pg-read.alone .guide { border-right: 0; }
+.pg-read:not(.alone) > .guide { border-right: 1px solid var(--border); }
 /* The side stays in view while the guide scrolls, under the page's head. Its longest list, the services, scrolls
    within it, a shade at the edge where more follows: what to open and the logins never leave the screen. */
 .pg-side { position: sticky; top: var(--head); align-self: start; max-height: calc(100dvh - var(--head));
@@ -402,7 +397,7 @@
 .pg-split.guide-hidden :is(.pg-guide-pane, .pg-divider) { display: none; }
 .pg-split.guide-hidden .pg-uis { border-top: 0; }
 .pg-split .pg-pane { min-width: 0; min-height: 0; overflow: auto; }
-.pg-split .guide { border-right: 0; padding-top: 0; }   /* next to the UIs the page selector is the top of the panel, below */
+.pg-split .guide { padding-top: 0; }   /* next to the UIs the page selector is the top of the panel, below */
 /* A guide made narrow leaves its text the room its margins took: the panel is the container, the guide its own */
 .pg-guide-pane { container: guide-pane / inline-size; }
 @container guide-pane (max-width: 440px) { .pg-guide-pane .guide { --inline: 16px; } }
@@ -411,22 +406,22 @@
 .pg-split.dragging-term { cursor: row-resize; user-select: none; }
 
 /* The divider: a line between the panels with a grip, which shows when the pointer or the keyboard is on it. Its grab
-   zone reaches into the UIs' panel, wider than the line; at an end of its travel the cursor shows the way it can go. */
-.pg-divider { position: relative; z-index: 1; cursor: col-resize; touch-action: none; border-inline: 1px solid var(--border); }
+   zone reaches into the UIs' panel, wider than the line; at an end of its travel the cursor shows the way it can go. The
+   terminal's divider is the same, turned across. */
+:is(.pg-divider, .pg-term-divider) { position: relative; z-index: 1; touch-action: none; }
+.pg-divider { cursor: col-resize; border-inline: 1px solid var(--border); }
 .pg-divider::before { content: ""; position: absolute; inset: 0 -4px 0 0; }
 .pg-divider[data-edge="min"] { cursor: e-resize; }
 .pg-divider[data-edge="max"] { cursor: w-resize; }
-.pg-divider::after {
-  content: ""; position: absolute; inset: 50% 1px auto; height: 40px; transform: translateY(-50%); border-radius: 2px;
-  background: var(--border-strong);
-}
-.pg-divider:hover, .pg-split.dragging .pg-divider { background: var(--surface-2); }
-.pg-divider:hover::after { background: var(--muted); }
-.pg-split.dragging .pg-divider::after { background: var(--text-2); }
-.pg-divider:focus-visible { outline: 0; background: var(--surface-3); border-inline-color: var(--text-2); }
-.pg-divider:focus-visible::after { background: var(--text-2); }
+:is(.pg-divider, .pg-term-divider)::after { content: ""; position: absolute; border-radius: 2px; background: var(--border-strong); }
+.pg-divider::after { inset: 50% 1px auto; height: 40px; transform: translateY(-50%); }
+:is(.pg-divider, .pg-term-divider):hover, .pg-split.dragging .pg-divider, .pg-split.dragging-term .pg-term-divider { background: var(--surface-2); }
+:is(.pg-divider, .pg-term-divider):hover::after { background: var(--muted); }
+.pg-split.dragging .pg-divider::after, .pg-split.dragging-term .pg-term-divider::after { background: var(--text-2); }
+:is(.pg-divider, .pg-term-divider):focus-visible { outline: 0; background: var(--surface-3); border-color: var(--text-2); }
+:is(.pg-divider, .pg-term-divider):focus-visible::after { background: var(--text-2); }
 @media (prefers-reduced-motion: no-preference) {
-  .pg-divider, .pg-divider::after { transition: background var(--dur-1) var(--ease); }
+  :is(.pg-divider, .pg-term-divider), :is(.pg-divider, .pg-term-divider)::after { transition: background var(--dur-1) var(--ease); }
 }
 
 /* The UIs: the tabs and what applies to the one on screen, then its panel, which fills the rest */
@@ -452,16 +447,11 @@ body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
    takes the height it was given (--term-h). Folded, only the divider and the bar are left. */
 .pg-term { flex: none; display: flex; flex-direction: column; background: var(--surface); height: calc(var(--term-h, 240px) + 8px + var(--h-control)); }
 .pg-term.folded { height: auto; }
-.pg-term-divider { position: relative; z-index: 1; flex: none; height: 8px; cursor: row-resize; touch-action: none; border-block: 1px solid var(--border); }
+.pg-term-divider { flex: none; height: 8px; cursor: row-resize; border-block: 1px solid var(--border); }
 .pg-term-divider::before { content: ""; position: absolute; inset: -4px 0 0; }
 .pg-term-divider[data-edge="min"] { cursor: n-resize; }
 .pg-term-divider[data-edge="max"] { cursor: s-resize; }
-.pg-term-divider::after { content: ""; position: absolute; inset: 1px auto 1px 50%; width: 40px; transform: translateX(-50%); border-radius: 2px; background: var(--border-strong); }
-.pg-term-divider:hover, .pg-split.dragging-term .pg-term-divider { background: var(--surface-2); }
-.pg-term-divider:hover::after { background: var(--muted); }
-.pg-split.dragging-term .pg-term-divider::after { background: var(--text-2); }
-.pg-term-divider:focus-visible { outline: 0; background: var(--surface-3); border-block-color: var(--text-2); }
-.pg-term-divider:focus-visible::after { background: var(--text-2); }
+.pg-term-divider::after { inset: 1px auto 1px 50%; width: 40px; transform: translateX(-50%); }
 .pg-term.folded .pg-term-divider { cursor: default; pointer-events: none; }
 .pg-term.folded .pg-term-divider::after { display: none; }
 .pg-term-bar { display: flex; flex: none; align-items: center; justify-content: space-between; height: var(--h-control); padding: 0 6px 0 12px; }
@@ -472,9 +462,6 @@ body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
 .pg-term.folded .pg-term-body { display: none; }
 .pg-term-screen { position: absolute; inset: 0 0 0 12px; }
 .pg-term-notice { background: var(--surface); }
-@media (prefers-reduced-motion: no-preference) {
-  .pg-term-divider, .pg-term-divider::after { transition: background var(--dur-1) var(--ease); }
-}
 .pg-wait { position: absolute; inset: 0; display: grid; place-items: center; }
 .pg-notice {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -491,16 +478,16 @@ body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
    these (1, or the share the person chose, playground.js); the controls in it keep theirs. */
 .guide { --text-scale: 1; --flow: calc(16px * var(--text-scale)); --media: 56em; --inline: 28px; padding: 20px var(--inline) 36px;
   font-size: calc(15px * var(--text-scale)); line-height: 1.7; color: var(--text-2); min-width: 0;
-  border-right: 1px solid var(--border); overflow-wrap: break-word; container: guide / inline-size; }
+  overflow-wrap: break-word; container: guide / inline-size; }
 .guide > :first-child { margin-top: 0; }
 .guide :is(p, ul, ol, blockquote, table, pre, figure, hr) { margin: 0 0 var(--flow); }
 /* A picture or a diagram is not text: it grows with the panel up to --media, not across a screen */
 .guide :is(figure, p:has(> img)) { max-width: var(--media); }
 .guide :is(h1, h2, h3, h4, h5, h6) { color: var(--text); text-wrap: balance; }
-.guide h1 { font-size: calc(24px * var(--text-scale)); line-height: 1.25; letter-spacing: -.02em; margin: 0 0 12px; }
+.guide h1, .guide-page > :is(h1, h2):first-child { font-size: calc(24px * var(--text-scale)); line-height: 1.25; letter-spacing: -.02em; margin: 0 0 12px; }
 .guide h2 { font-size: calc(20px * var(--text-scale)); line-height: 1.3; letter-spacing: -.015em; margin: 40px 0 10px; padding-top: 20px; border-top: 1px solid var(--border); }
 /* In pages: the section a page is opens it, as the guide's title opens the first; the lines after it, which say why, are the lead */
-.guide-page > :is(h1, h2):first-child { font-size: calc(24px * var(--text-scale)); line-height: 1.25; letter-spacing: -.02em; margin: 0 0 12px; padding-top: 0; border-top: 0; }
+.guide-page > :is(h1, h2):first-child { padding-top: 0; border-top: 0; }
 .guide-page > :is(h1, h2):first-child + p { font-size: calc(16.5px * var(--text-scale)); line-height: 1.6; color: var(--text); }
 .guide h3 { font-size: calc(16.5px * var(--text-scale)); line-height: 1.4; font-weight: 650; letter-spacing: -.01em; margin: 32px 0 8px; }
 .guide :is(h4, h5, h6) { font-size: calc(11.5px * var(--text-scale)); line-height: 1.4; font-weight: 650; letter-spacing: .06em; text-transform: uppercase; color: var(--muted);
@@ -638,12 +625,12 @@ body.full-screen main { --gutter: 8px; padding-top: var(--gutter); }
 /* The guide to read before a start, too narrow for its accounts beside it: what to open, the logins and the services come
    first, in columns, then the guide */
 @container (max-width: 900px) {
-  .pg-workspace { grid-template-columns: 1fr; }
-  .pg-workspace .guide { border-right: 0; }
-  .pg-workspace .pg-side { order: -1; position: static; max-height: none; display: grid;
+  .pg-read { grid-template-columns: 1fr; }
+  .pg-read:not(.alone) > .guide { border-right: 0; }
+  .pg-read .pg-side { order: -1; position: static; max-height: none; display: grid;
     grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); border-bottom: 1px solid var(--border); }
-  .pg-workspace .pg-side section + section { border-top: 0; }
-  .pg-workspace .pg-side .pg-side-services { overflow: visible; background: none; }
+  .pg-read .pg-side section + section { border-top: 0; }
+  .pg-read .pg-side .pg-side-services { overflow: visible; background: none; }
 }
 
 /* --- Logs ------------------------------------------------------------------------------- */
@@ -718,7 +705,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .table.images tr:last-child .stack-sep { border-bottom: 0; }
 .fold-summary {
   flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; margin-left: 8px;
-  font-size: var(--fs-2); font-weight: var(--fw-1); letter-spacing: 0; text-transform: none; color: var(--text-2);
+  font-size: var(--fs-2); font-weight: var(--fw-1); color: var(--text-2);
 }
 .fold-summary code { font-size: var(--fs-1); color: var(--muted); }
 
@@ -811,7 +798,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 /* The hybrid gateways of an account, under its environments: a band, then a table of its own, a gateway a row of 48 px (a line with its
    32 px buttons), its name under the names of the environments and its actions in their column. Version and domains are mono. */
 .plat-gws { border-top: 1px solid var(--border); }
-.plat-gw-band { letter-spacing: 0; scroll-margin-top: var(--head); }
+.plat-gw-band { letter-spacing: 0; }
 .plat-gw-grid { grid-template-columns: minmax(120px, 260px) minmax(96px, .6fr) minmax(150px, 1fr) minmax(64px, .4fr) minmax(140px, 1.4fr) 248px; }
 .plat-gw-table { border-top: 0; }
 .plat-gw-row { min-height: var(--h-row-2); border-bottom: 1px solid var(--border); }
@@ -827,7 +814,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .plat-lonely:has(> .plat-table) { overflow: hidden; }
 .plat-lonely > .plat-table { border-top: 0; }
 .plat-skel { display: grid; grid-template-columns: 1fr 1.5fr 1.3fr; align-items: center; gap: 12px; height: var(--h-row); padding: 0 var(--pad); border-bottom: 1px solid var(--border); }
-.plat-skel > span { height: 10px; border-radius: 999px; background: var(--surface-3); animation: pulse 1.2s infinite; }
+.plat-skel > span { height: 10px; border-radius: var(--r-pill); background: var(--surface-3); animation: pulse 1.2s infinite; }
 .plat-skel > :nth-child(1) { width: 60%; }
 .plat-skel > :nth-child(3) { width: 70%; }
 
@@ -961,8 +948,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 }
 /* The license is a column of facts and a list of packs, as long as the window is high and wide enough for 1360 px */
 .license-dialog { width: min(1360px, calc(100vw - 48px)); }
-/* A large dialog is a column: its head, then what fills it */
-:is(.editor-dialog, .license-dialog, .welcome-dialog)[open] { display: flex; flex-direction: column; }
 .compose { flex: 1; min-height: 0; display: grid; grid-template-columns: 250px minmax(0, 1fr); }
 
 .compose-files { display: flex; flex-direction: column; overflow: hidden auto; border-right: 1px solid var(--border); background: var(--bg); }
@@ -994,7 +979,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .editor-host { flex: 1; min-height: 0; position: relative; }
 /* A markdown file as it reads: the guide of a playground's page, over the width of its pane */
 .editor-preview { flex: 1; min-height: 0; overflow: auto; }
-.editor-preview .guide { padding: 24px 32px 40px; border-right: 0; }
+.editor-preview .guide { padding: 24px 32px 40px; }
 .editor-loading { position: absolute; inset: 0; display: grid; place-items: center; }
 /* The text area that stands in for the editor when it cannot load */
 .editor-plain {
@@ -1026,14 +1011,11 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .env-row .search input { font-family: var(--mono); font-size: var(--fs-2); }
 .env-row .search input::placeholder { font-family: var(--sans); color: var(--muted); }
 .env-row .masked input { -webkit-text-security: disc; }
-.env-row .search .icon-btn { width: 26px; height: 26px; }
-.env-row .search .icon-btn svg { width: 14px; height: 14px; }   /* the eye and the copy button alike */
-.platform-dialog .search .icon-btn { width: 26px; height: 26px; flex: none; }   /* the eye of a secret, as in the settings */
-.platform-dialog .search .icon-btn svg { width: 14px; height: 14px; }
 /* The license in one line, in the column of its field: the last one, whether the label is beside or above. Its dot
    is small, without a ring, and still: a license that expires soon is a warning, nothing on its way. */
 .env-license { grid-column-end: -1; display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; font-size: var(--fs-2); color: var(--muted); }
 .env-license .dot-status { width: 6px; height: 6px; box-shadow: none; animation: none; }
+@media (forced-colors: active) { .env-license .dot-status:not(.healthy, .starting, .issue) { box-shadow: inset 0 0 0 1.5px CanvasText; } }   /* no license: a ring, as what does not run */
 .env-row.changed :is(.env-what, .env-key) { color: var(--warn); }
 
 @media (max-width: 900px) {
@@ -1051,7 +1033,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .license { flex: 1; min-height: 0; display: grid; grid-template-columns: 430px minmax(0, 1fr); --label: 96px; }
 /* Its facts: the label and value lines of a dialog, each on one line */
 .license > .facts { margin: 0; padding: var(--pad); gap: 10px; border-right: 1px solid var(--border); align-content: start; overflow: auto; }
-/* Without a license model there are no packs: the facts alone, in a dialog of their size */
 /* With no license: one line, then two cards of one height whose buttons sit at the same line at the bottom */
 .license.none { grid-template-columns: minmax(0, 1fr); align-content: start; }
 .license.none .license-packs, .license.none > .facts { display: none; }
@@ -1065,6 +1046,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .cta-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-control); background: var(--surface-2); color: var(--text-2); }
 .cta-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-2); }
 @media (max-width: 640px) { .license-cta { grid-template-columns: minmax(0, 1fr); } }
+/* Without a license model there are no packs: the facts alone, in a dialog of their size */
 .license-dialog.compact { width: min(680px, calc(100vw - 48px)); height: fit-content; max-height: calc(100dvh - 48px); }
 .license-dialog.compact .license { grid-template-columns: minmax(0, 1fr); }
 .license-dialog.compact .license > .facts { border-right: 0; }
@@ -1074,12 +1056,13 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 /* A license given: a file chosen or dropped, or its text, above the facts it changes */
 .license-form { flex: none; display: grid; grid-template-columns: minmax(0, 640px); padding: 4px var(--pad) var(--pad);
   border-bottom: 1px solid var(--border); --label: 96px; }
-.license-drop, .file-drop { display: flex; align-items: center; gap: 8px; min-width: 0; height: 40px; padding: 0 6px 0 12px;
+/* The zone a file is chosen or dropped on (fileDrop in ui.js): the License's form and Import playground */
+.file-drop { display: flex; align-items: center; gap: 8px; min-width: 0; height: 40px; padding: 0 6px 0 12px;
   border: 1px dashed var(--border-strong); border-radius: 8px; color: var(--muted); }
-.license-drop > svg, .file-drop > svg { width: 14px; height: 14px; flex: none; }
-.license-drop > span, .file-drop > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.license-drop.chosen { color: var(--text); border-style: solid; }
-.license-drop.over, .file-drop.over { border-color: var(--text-2); background: var(--surface-2); }
+.file-drop > svg { width: 14px; height: 14px; flex: none; }
+.file-drop > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-drop.chosen { color: var(--text); border-style: solid; }
+.file-drop.over { border-color: var(--text-2); background: var(--surface-2); }
 .license-form textarea { font-family: var(--mono); font-size: var(--fs-1); }
 .license-form .dialog-actions { align-items: center; }
 .license-form .dialog-actions > .text-link { margin-right: auto; }
@@ -1149,7 +1132,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 }
 .welcome-mark > svg { width: 14px; height: 14px; }
 .welcome-step[aria-current="step"] .welcome-mark { border-color: var(--accent); color: var(--accent-ink); }
-.welcome-step[data-state="done"] .welcome-mark { border-color: transparent; background: var(--ok); color: #fff; }
+.welcome-step[data-state="done"] .welcome-mark { border-color: transparent; background: var(--ok); color: var(--surface); }
 .welcome-step[data-state="attention"] .welcome-mark { border-color: transparent; background: var(--err-soft); color: var(--err); }
 .welcome-step[data-state="checking"] .welcome-mark { color: var(--info); }
 .welcome-step-text { display: grid; min-width: 0; }
@@ -1164,7 +1147,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .welcome-panel > h2 { margin: 0 0 6px; text-wrap: balance; font-size: var(--fs-5); line-height: var(--lh-5); font-weight: var(--fw-3); color: var(--text); padding-right: 40px; }
 .welcome-panel > .welcome-lead { margin: 0 0 var(--sp-5); max-width: 640px; text-wrap: balance; }
 .welcome-panel .machine-summary { margin-bottom: var(--sp-3); }
-.welcome-actions .grow { flex: 1; }
 /* The start: the platform, a playground, a console, numbered */
 .start-list { list-style: none; margin: var(--sp-5) 0 0; padding: 0; display: grid; gap: var(--sp-2); }
 .start-item { display: flex; align-items: center; gap: 14px; padding: 14px var(--sp-4); border: 1px solid var(--border); border-radius: var(--r-pop); background: var(--surface); }
@@ -1179,7 +1161,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
   .welcome-frame { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
   .welcome-rail { border-right: 0; border-bottom: 1px solid var(--border); gap: var(--sp-3); padding: var(--sp-3); }
   .welcome-steps { grid-auto-flow: column; }
-  .welcome-step-text span, .welcome-rail .welcome-source, .welcome-step.guide .welcome-step-text span { display: none; }
+  .welcome-step-text span, .welcome-rail .welcome-source { display: none; }
   .welcome-main .welcome-panel { padding: var(--sp-5) var(--sp-4); }
   .welcome-actions { padding-inline: var(--sp-4); }
   .welcome-main { position: static; }   /* the close button goes to the corner of the dialog, over the steps */
@@ -1249,7 +1231,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
   width: min(calc(100vw - 48px), max(560px, 40vw), 800px); max-height: min(calc(100dvh - 48px), 900px); padding: 0; overflow: hidden;
   --lab-pad: clamp(24px, 5%, 40px);
 }
-.lab-dialog[open] { display: flex; flex-direction: column; }
 /* One column, one gap between its parts: the Lab, where it stands, what the versions change */
 .lab-body { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: var(--sp-5); padding: var(--lab-pad); }
 .lab-hero { display: flex; align-items: center; gap: var(--sp-4); }
@@ -1267,7 +1248,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .lab-status-card[data-tone="error"] { border-color: color-mix(in srgb, var(--err) 35%, var(--border)); background: var(--err-soft); }
 .lab-mark { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; flex: none; background: var(--surface); color: var(--muted); }
 .lab-mark > svg { width: 16px; height: 16px; }
-.lab-status-card[data-tone="ok"] .lab-mark { background: var(--ok); color: #fff; }
+.lab-status-card[data-tone="ok"] .lab-mark { background: var(--ok); color: var(--surface); }
 .lab-status-card[data-tone="update"] .lab-mark { background: var(--accent-fill); color: var(--accent-text); }
 .lab-status-card[data-tone="error"] .lab-mark { background: var(--surface); color: var(--err); }
 .lab-status-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
@@ -1286,7 +1267,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .lab-version li { overflow-wrap: anywhere; }
 .lab-version li > a { margin-left: 6px; }
 .lab-actions { margin-top: 0; padding: 12px var(--lab-pad); border-top: 1px solid var(--border); align-items: center; }
-.lab-actions .grow { flex: 1; }
 #lab-all .text-link { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-2); }
 #lab-all .text-link > svg { width: 12px; height: 12px; }
 

@@ -1,8 +1,8 @@
 // The seams between the pages that the Catalogs work left to the shell of the page (web/js/main.js, core.js, jobs.js, ui.js, combo.js,
 // environment-actions.js, pages/stack.js): the code a refusal of the server carries, a key that only the click that holds it lets go, the
-// timer of the menu, the bubble hosted in the dialog that is open, an effects dialog that starts with nothing chosen, the row that says where an
-// item comes from in a plan, the picker that counts catalogs from two, the entries of `state.catalogs` that are no row, and Start all in the
-// Cloud held while no add-on can run its gateway. Run for real over a small DOM.
+// timer of the menu and its separators, the bubble hosted in the dialog that is open, an effects dialog that starts with nothing chosen, the
+// row that says where an item comes from in a plan, the picker that counts catalogs from two, the entries of `state.catalogs` that are no
+// row, and Start all in the Cloud held while no add-on can run its gateway. Run for real over a small DOM.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
@@ -13,7 +13,7 @@ mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const page = installDom({ fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }) });
 globalThis.innerHeight = 800;
 
-const { api, store, catalogRows } = await import("../../../web/js/core.js");
+const { api, store, catalogRows, router } = await import("../../../web/js/core.js");
 const ui = await import("../../../web/js/components/ui.js");
 const { busy } = await import("../../../web/js/activity/jobs.js");
 const { CategoryFilter } = await import("../../../web/js/components/combo.js");
@@ -94,7 +94,7 @@ test("the holder is the last click, whatever the order they end in; a click alon
   assert.equal(store.pending.has("catalog-op:refused"), false);
 });
 
-// --- The timer of the menu ------------------------------------------------------------------------------------------------------------
+// --- The menu: its timer and its separators -------------------------------------------------------------------------------------------
 
 test("a menu whose button is drawn away closes once the state is drawn, on a timer with the delay a browser reads", () => {
   store.state = lab();
@@ -117,6 +117,18 @@ test("a menu whose button is drawn away closes once the state is drawn, on a tim
   } finally {
     globalThis.setTimeout = set;
   }
+});
+
+test("a separator of a menu parts two entries: none first, last or twice in a row, and a click runs the entry it is on", () => {
+  const button = page.doc.createElement("button"), chosen = [];
+  page.doc.body.append(button);
+  const entry = (label) => ({ label, onSelect: () => chosen.push(label) }), sep = { separator: true };
+  ui.openMenu(button, [sep, entry("Logs"), sep, sep, entry("Restart"), sep]);
+  const menu = page.ids.menu;
+  assert.deepEqual(menu.children.map((el) => el.className.trim()), ["menu-item", "menu-sep", "menu-item"]);
+  page.doc.dispatchEvent(new Ev("click", { target: menu.querySelectorAll(".menu-item").find((el) => text(el) === "Restart") }));
+  assert.deepEqual(chosen, ["Restart"], "the entries a click finds are those drawn");
+  button.remove();
 });
 
 // --- The bubble in the dialog ---------------------------------------------------------------------------------------------------------
@@ -342,6 +354,28 @@ test("a dialog opened again goes to the top; one that is open already keeps its 
   closed(b);
   for (const dlg of [a, b]) dlg.remove();
   page.doc.querySelectorAll(".toast").forEach((t) => t.remove());
+});
+
+test("\"/\" goes to the search of the dialog on top, not of the one that comes last in the document", () => {
+  const closed = (dlg) => { dlg.close(); page.doc.dispatchEvent(new Ev("close", { target: dlg })); };
+  const slash = () => page.doc.dispatchEvent(new Ev("keydown", { key: "/", target: page.body }));
+  router.current = { page: { id: "none" }, params: [] };
+  const [searched, plain] = ['<input type="search">', "<p>No search</p>"].map((markup) => {
+    const dlg = page.doc.createElement("dialog");
+    dlg.innerHTML = markup;
+    page.doc.body.append(dlg);
+    return dlg;
+  });
+  plain.showModal();
+  searched.showModal();
+  assert.equal(slash(), false, "the key is taken");
+  assert.ok(page.doc.activeElement === searched.querySelector("input"), "in the dialog opened last, which comes first in the document");
+  closed(searched);
+  page.doc.activeElement = null;
+  assert.equal(slash(), true, "the dialog on top has no search: the key is left alone");
+  closed(plain);
+  for (const dlg of [searched, plain]) dlg.remove();
+  router.current = null;
 });
 
 // --- An effects dialog that starts with nothing chosen ----------------------------------------------------------------------------------

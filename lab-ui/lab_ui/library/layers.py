@@ -19,7 +19,7 @@ from ..docker.jobs import JOBS, JobFailed, awaited
 from ..gravitee import platforms
 from ..catalogs import resolve
 from . import machine, versions
-from .project import _control_plane, _dotenv, brought
+from .project import _control_plane, _core_services, _dotenv, brought
 
 LOCKED = f"{paths.ON_FILE} has your own changes"
 # What a plan says besides ROWS and PLACE_ROWS when its item comes from a catalog: the row From, and the words under it
@@ -91,8 +91,8 @@ def _unset(project):
 
 def _effective(project, playground, explicit):
     """Every add-on that is on: the explicit ones, what the playground includes, and what those need."""
-    brought = project["playgrounds"][playground]["addons"] if playground else []
-    return closure(project, [*explicit, *brought])
+    included = project["playgrounds"][playground]["addons"] if playground else []
+    return closure(project, [*explicit, *included])
 
 
 def is_on(kind, uid, playground, effective):
@@ -504,12 +504,12 @@ def _recorded(project, kept, images, image_id):
     return any(saved_setting(project, variable) for variable in kept)
 
 
-CONFORM = re.compile(r"\d+\.\d+\.\d+")   # major.minor.patch: a release, the only version taken as it is
+CONFORM = re.compile(r"v?\d+\.\d+\.\d+")   # major.minor.patch: a release, the only version taken as it is
 
 
 def conform(tag):
-    """Whether an image tag is a release (4.13.7, 4.13.7-debian). Anything else is not safe to assume of: a pre-release
-    (4.14.0-alpha.5), a demo build (amp-demo-latest), a moving tag (latest, 4.13), whatever its numbers say."""
+    """Whether an image tag is a release (4.13.7, 4.13.7-debian, v1.22.0). Anything else is not safe to assume of: a
+    pre-release (4.14.0-alpha.5), a demo build (amp-demo-latest), a moving tag (latest, 4.13), whatever its numbers say."""
     return bool(CONFORM.fullmatch(versions.bare(tag)[0]))
 
 
@@ -593,23 +593,11 @@ def why_not(unit):
     return str(reasons[0]) if reasons else need_line(needs[0]) if needs else None
 
 
-def _units(project):
-    """The units of the project as the resolver takes them: {kind: {id: unit}}."""
-    return {"addon": project["addons"], "setup": project["setups"], "playground": project["playgrounds"]}
-
-
-def _reach(project, kind, uid):
-    """An item and everything it includes, directly or not, the item first: [(kind, id)] of those the project has, in the
-    order the on file turns them on in."""
-    units = _units(project)
-    return [node for node in resolve.closure(units, kind, uid) if node[1] in units.get(node[0], {})]
-
-
 def _unusable(project, kind, uid):
     """Why an item cannot start for what the catalogs say of it or of anything it includes: blocked by the policy, or a
     catalog it lacks. The item's own reason comes first; a unit it brings that is blocked blocks it too (T25), and a
     hand-made unit may say it of the units it brings alone."""
-    for node in _reach(project, kind, uid):
+    for node in resolve.reach(project, kind, uid):
         why = why_not(project[node[0] + "s"][node[1]])
         if why:
             return why
@@ -652,7 +640,7 @@ def _twins_on(project, state, up, kind, unit, going=frozenset()):
     whatever the plan does with it; that of a unit it brings is not when this very plan turns it off (`going`: [(kind,
     id)], a playground that is replaced takes what it brought), nor when the item brings both halves itself, which is its
     own doing."""
-    nodes = _reach(project, kind, unit["id"])
+    nodes = resolve.reach(project, kind, unit["id"])
     why, aside = _twin_on(project, state, up, kind, unit), {*nodes, *going}
     for node in nodes:
         member = project[node[0] + "s"][node[1]]
@@ -679,7 +667,7 @@ def _port_clash(project, state, up, kind, unit, going=frozenset()):
     by port; None otherwise. Every item is asked, this machine's own too. What the item brings itself, its twin and what
     this very plan turns off (`going`: [(kind, id)]) do not count: they do not run with it. What another program holds
     is asked at the click (check(): taken())."""
-    nodes = _reach(project, kind, unit["id"])
+    nodes = resolve.reach(project, kind, unit["id"])
     members = [project[node[0] + "s"][node[1]] for node in nodes]
     mine = set(nodes) | going | {(node[0], member["twin"]["id"]) for node, member in zip(nodes, members)
                                  if isinstance(member.get("twin"), dict)}
@@ -689,7 +677,7 @@ def _port_clash(project, state, up, kind, unit, going=frozenset()):
     on = [project["playgrounds"].get(state["playground"]) or {}] + [project["addons"].get(aid) or {}
                                                                      for aid in state["effective"]]
     names = {name for one in on for name in one.get("services") or ()} | set((up or {}).get("services") or ()) \
-        | {name for name, service in project["services"].items() if service["owner"]["kind"] == "platform"}
+        | _core_services(project["services"])
     others = [name for name in sorted(names) if name in project["services"]
               and (project["services"][name]["owner"]["kind"], project["services"][name]["owner"]["id"]) not in mine]
     taken = _published(project, others)
@@ -746,13 +734,7 @@ def _strays(project, state, up, kind, unit, do):
     failed, or what was started outside the Lab UI); of a playground, the add-ons it brings."""
     if do != "stop":
         return set()
-    if kind == "addon":
-        mine = {unit["id"]}
-    elif kind == "setup":
-        mine = _known(project, unit["members"])
-    else:
-        mine = closure(project, unit["addons"])
-    return (mine - set(state["effective"])) & up["addons"]
+    return (_targets(project, kind, unit, do) - set(state["effective"])) & up["addons"]
 
 
 def _removed(project, up, leaving, going):
@@ -887,7 +869,7 @@ def _starts(project, up, kind, unit, playground, effective, restarts, fresh, gat
     depend on that runs and is not ready yet is named too, not a row: Compose waits for it (_unready)."""
     services, on = project["services"], set(up_services(project, playground, effective))
     if kind == "playground":
-        platform = [] if up["platform"] else [name for name, s in services.items() if s["owner"]["kind"] == "platform"]
+        platform = set() if up["platform"] else _core_services(services)
         mine, addons = [*unit["apps"], *platform], closure(project, unit["addons"])
     else:
         mine, addons = [], closure(project, _targets(project, kind, unit, "start"))
@@ -961,7 +943,7 @@ def _brought_back(given, project, state, up, kind, uid):
     services its plain file configures here and its copy configured there. `given`: the project as its files say it,
     `project` as the plan sees it, where such an item restarts its platform's gateway (_on_their_platforms)."""
     away, names = state.get("targets") or {}, set()
-    for node in _reach(given, kind, uid):
+    for node in resolve.reach(given, kind, uid):
         if key(*node) in away:
             unit, there = given[node[0] + "s"][node[1]], project[node[0] + "s"][node[1]]
             names |= {*unit.get("services", ()), *unit.get("restarts", ()), *there.get("restarts", ())}
@@ -980,8 +962,7 @@ def local_needs(project, unit):
     setup: those its apps, its seed and the services of what it brings depend on, and what they depend on in turn, but the
     gateway and the control plane of API Management, which the platform runs (Access Management with its database, for
     example). Sorted."""
-    core = {name for name, service in project["services"].items() if service["owner"]["kind"] == "platform"}
-    core -= {platforms.local_gateway(project)} | _control_plane(project)
+    core = _core_services(project["services"]) - ({platforms.local_gateway(project)} | _control_plane(project))
     return sorted(depends(project, core, [*unit.get("services", []), *_addon_services(project, brought(unit))]))
 
 
@@ -1043,6 +1024,32 @@ def _on_their_platforms(project, state):
         if unit and local in unit["restarts"]:
             found.setdefault(kind + "s", {})[uid] = {**unit, "restarts": [service] if service else []}
     return {**project, **{key: {**project[key], **units} for key, units in found.items()}} if found else project
+
+
+def _itself(project, state, kind, uid, unit, do):
+    """The keys of the rows that are the item itself: a playground's apps and seed, a setup's add-ons (on its stop,
+    those that are on, but those turned on by themselves)."""
+    itself, members = {key(kind, uid)}, _known(project, unit["members"]) if kind == "setup" else set()
+    if kind == "playground":   # one of its apps, or its seed, named alone: start_rows
+        itself |= {key("service", name) for name in unit["services"]}
+    if do == "start":
+        itself |= {key("addon", aid) for aid in members}
+    elif members and members <= set(state["effective"]):
+        # On, its add-ons are the setup, but those turned on by themselves: they are said first
+        alone = (set(state["explicit"]) & members) - set(unit["includes"])
+        itself |= {key("addon", aid) for aid in members - alone}
+    return itself
+
+
+def _where_it_runs(project, kind, uid, do, place):
+    """Where what a start brings runs from now on, {its file: the kind of platform, None for this machine}: here, or on
+    the platform of the remote `place`; a stop leaves every item where it runs, and so does a place that does not say
+    its kind."""
+    runs = place.get("kind") if place else None
+    if do != "start" or (place and not runs):
+        return {}
+    return {project[node[0] + "s"][node[1]]["file"]: runs for node in resolve.reach(project, kind, uid)
+            if project[node[0] + "s"][node[1]].get("file") and not (place and node == ("addon", place["gateway"]))}
 
 
 def plan(project, state, up, kind, uid, do, fresh=False, behind=frozenset(), place=None, switching=False):
@@ -1111,22 +1118,8 @@ def plan(project, state, up, kind, uid, do, fresh=False, behind=frozenset(), pla
         if do == "start" else ([], sorted(row["id"] for row in restarts))
     stops = (_apps_row(project, leaving) if leaves else []) + _addon_rows(project, set(going) & up["addons"])
     turns_off = (_apps_row(project, leaving) if not leaves else []) + _addon_rows(project, set(going) - up["addons"])
-    itself, members = {key(kind, uid)}, _known(project, unit["members"]) if kind == "setup" else set()
-    if kind == "playground":   # one of its apps, or its seed, named alone: start_rows
-        itself |= {key("service", name) for name in unit["services"]}
-    if do == "start":
-        itself |= {key("addon", aid) for aid in members}
-    elif members and members <= before:
-        # On, its add-ons are the setup, but those turned on by themselves: they are said first
-        alone = (set(state["explicit"]) & members) - set(unit["includes"])
-        itself |= {key("addon", aid) for aid in members - alone}
-    # Where what a start brings runs from now on, {its file: the kind of platform, None for this machine}: here, or on
-    # the platform of the remote place; a stop leaves every item where it runs, and so does a place that does not say
-    # its kind
-    runs = place.get("kind") if remote else None
-    targets = {} if do != "start" or (remote and not runs) else {
-        project[node[0] + "s"][node[1]]["file"]: runs for node in _reach(project, kind, uid)
-        if project[node[0] + "s"][node[1]].get("file") and not (remote and node == ("addon", place["gateway"]))}
+    itself = _itself(project, state, kind, uid, unit, do)
+    targets = _where_it_runs(project, kind, uid, do, place if remote else None)
     departing = {("addon", aid) for aid in going} | ({("playground", leaving)} if leaving else set())
     blocked = _blocked(project, state, kind, unit, do, place["gateway"] if remote else None, up, departing)
     if not blocked and (kind, do) == ("setup", "stop") and not (stops or turns_off):
@@ -1231,13 +1224,12 @@ def applies(project, on, states, behind):
 
 def _on_the_file(project, plan):
     """The units a plan puts in the on file, and everything they bring: [(kind, id)] the project has, the item first."""
-    units = _units(project)
     asked = [(plan["kind"], plan["id"])] if plan.get("kind") and plan.get("id") else []
     asked += [("playground", plan["playground"])] if plan.get("playground") else []
     asked += [("addon", aid) for aid in plan.get("explicit") or ()]
     found = []
     for start in asked:
-        found += [node for node in resolve.closure(units, *start) if node[1] in units.get(node[0], {}) and node not in found]
+        found += [node for node in resolve.reach(project, *start) if node not in found]
     return found
 
 
@@ -1272,12 +1264,6 @@ def check(project, plan, accept):
 # Applying a plan
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _called(file):
-    """What a unit is called in a line about its file: the last part of its id, or the file itself when it is no unit's."""
-    found = paths.unit_of(file)
-    return found[1].rsplit("/", 1)[-1] if found else file
-
-
 CHANGED = "What is on changed meanwhile: try again"   # the on file was written since the plan of a job was made
 
 
@@ -1303,7 +1289,8 @@ def write(playground, explicit, targets=None, names=None, blocked=None, since=No
         there = set(compose.includes(paths.ON_FILE))
         for file in files:
             if file in blocked and file not in there:
-                raise RuntimeError(f"{_called(file)} is blocked: {blocked[file]}")
+                # No project here: the unit is named by its id
+                raise RuntimeError(f"{_named({}, file)} is blocked: {blocked[file]}")
     target = paths.ROOT / paths.ON_FILE
     target.parent.mkdir(exist_ok=True)
     kept = compose.targets(paths.ON_FILE)

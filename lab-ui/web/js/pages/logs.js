@@ -1,6 +1,6 @@
 // Logs: what the chosen services write, followed live, through their restarts, filtered by level and by text
 
-import { $, $$, esc, icon, setHTML, loading, store, router } from "../core.js";
+import { $, $$, esc, icon, setHTML, loading, store, router, download } from "../core.js";
 import { emptyHtml, dockerDown, actionButton, paintActions, paintBusy, setOff } from "../components/ui.js";
 import { runPlatform } from "../activity/jobs.js";
 import { Combo } from "../components/combo.js";
@@ -279,35 +279,39 @@ function connect() {
 
 const running = () => Object.keys(store.state.services).filter((name) => store.service(name).state.running);
 
+// A playground or an add-on the picker lists: it is on or runs, or holds a service chosen
+const inPicker = (item) => item.on || item.up || item.services.some((name) => selected.includes(name));
+
 // The sections of the picker, each {label, services}: the platform's groups, then the playground and the add-ons that are on or
 // run, or hold a service chosen, in the order of the Stack. The gateway of an add-on is a gateway of the group that runs its
 // image (`gateway.group`, which the server tells from the images, never from names): the add-on's services are listed in that
 // group's section after the group's own, its gateway first, and in no section of their own (the Hybrid gateway and its Redis in
 // API Management). It stays an add-on all the same, turned on and off on its own.
 function sections(state) {
-  const shown = (item) => item.on || item.up || item.services.some((name) => selected.includes(name));
   const groups = state.platform.groups, joined = (addon) => groups.some((g) => g.id === addon.gateway?.group);
   const gatewayFirst = (addon) => [...addon.services].sort((a, b) => (b === addon.gateway.service) - (a === addon.gateway.service));
   return [
     // One section for a group; the gateway of an add-on is a part of it, under a title of its own that says whom it serves: the
     // add-on's name, the account and the environment, when it runs for one
     ...groups.map((g) => ({ label: g.name, services: g.services,
-      parts: state.addons.filter((addon) => addon.gateway?.group === g.id && shown(addon))
+      parts: state.addons.filter((addon) => addon.gateway?.group === g.id && inPicker(addon))
         .map((addon) => ({ heading: `${addon.name}${serving ? ` (${serving})` : ""}`, services: gatewayFirst(addon) })) })),
-    ...[...state.playgrounds, ...state.addons.filter((addon) => !joined(addon))].filter(shown)
+    ...[...state.playgrounds, ...state.addons.filter((addon) => !joined(addon))].filter(inPicker)
       .map((item) => ({ label: item.name, services: item.services, parts: [] })),
   ];
 }
 
 // Whom the gateway that runs here serves, "Acme Cloud, Development" (the account and the environment), read from the checks of the
-// accounts, which the Dashboard and the Gravitee Cloud page keep: asked here when the picker opens and they are not known yet.
-// Nothing while no gateway runs here or no account is registered.
+// accounts, which the Dashboard and the Gravitee Cloud page keep: those not known yet are asked here, all at once, when the picker
+// opens and lists a gateway, while it says it is loading. Nothing while no gateway runs here or no account is registered.
 let serving = "";
 async function loadServing() {
+  const gateway = store.state.addons.some((addon) => addon.gateway && inPicker(addon));
+  const missing = gateway ? store.platforms.filter((platform) => !store.cloud.checks.has(platform.id)) : [];
+  await Promise.all(missing.map((platform) => store.cloud.read(platform.id)));
   const found = [];
   for (const platform of store.platforms) {
-    if (!store.cloud.checks.has(platform.id)) await store.cloud.read(platform.id);
-    const check = store.cloud.checks.get(platform.id), here = (check.gateways || []).find((gateway) => gateway.here);
+    const check = store.cloud.checks.get(platform.id), here = (check?.gateways || []).find((gateway) => gateway.here);
     if (here) found.push(`${platform.name}, ${(check.environments || []).find((env) => env.id === here.environmentId)?.name || here.name}`);
   }
   serving = found.join("; ");
@@ -315,9 +319,9 @@ async function loadServing() {
 
 // The services in the picker, by section. What can be chosen has a container; what was chosen before it lost its own stays,
 // to be unticked. With nothing to choose, it says so.
-async function chooseServices() {
-  await loadServing();
+function chooseServices() {
   Combo.open($("#log-services"), {
+    load: loadServing,
     multi: true, plain: true, current: selected, empty: NOTHING, width: PICKER_WIDTH,
     quick: [
       { label: "All running", values: running },
@@ -423,11 +427,7 @@ function init(section) {
   $("#log-download").addEventListener("click", () => {
     const { keep } = shownBy();
     const text = buffer.filter((e) => !e.mark && keep(e)).map((e) => `${e.ts} ${e.svc} ${e.msg}`).join("\n");
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    a.download = `gravitee-logs-${new Date().toISOString().slice(0, 19).replace(/:/g, "")}.log`;
-    a.click();
-    URL.revokeObjectURL(a.href);
+    download(`gravitee-logs-${new Date().toISOString().slice(0, 19).replace(/:/g, "")}.log`, new Blob([text], { type: "text/plain" }));
   });
 }
 

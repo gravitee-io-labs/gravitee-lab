@@ -86,7 +86,7 @@ class Picking(Case):
         self.assertEqual(manifest.searched(six, 1, 1, readable_at(6)), ("6", "new", 0))
         many = [(str(number), None) for number in range(30)]
         self.assertEqual(manifest.searched(many, 1, 1, readable_at(25)), (None, "new", manifest.READS))
-        error = manifest.no_commit(many, 1, 1, searched=manifest.READS)
+        error = manifest.no_commit(many, 1, 1, looked=manifest.READS)
         self.assertEqual((error.code, error.message), ("no_readable_version", f"This Lab found no version of this catalog it reads "
                                                        f"among the newest {manifest.READS}. Fix: update Gravitee Lab (make update), "
                                                        "then add it again."))
@@ -784,6 +784,14 @@ class Legacy(Case):
                                   f"  lab: 2   {manifest.LEGACY_NOTE}\r\n  license: MIT\r\n")
         self.assertNotIn("\n", written.replace("\r\n", ""), "no line ends otherwise")
 
+    def test_a_missing_lab_with_no_version_goes_before_the_blank_lines_that_end_the_block(self):
+        head = "x-gravitee-catalog:\n  id: a\n  name: n\n"
+        for tail in ("", "\n", "\n\nx-other: 1\n", "\n\n\nx-other: 1\n"):
+            with self.subTest(tail=tail):
+                self.assertEqual(manifest.with_legacy(head + tail, 2),
+                                 f"x-gravitee-catalog:\n  schema: 1   {manifest.LEGACY_NOTE}\n  id: a\n  name: n\n"
+                                 f"  lab: 2   {manifest.LEGACY_NOTE}\n" + tail)
+
     def test_only_the_blocks_own_lab_is_its_lab(self):
         self.assertIsNone(manifest._lab_of(b"x-gravitee-catalog:\n  id: history\n  requires:\n    lab: 2\n"),
                           "a catalog.yml whose block has no lab of its own is read by its files")
@@ -792,6 +800,7 @@ class Legacy(Case):
         text = "x-gravitee-catalog:\n  schema: 1   # mine\n  id: a\n  version: 1.0.0\n  lab: 1\n  license: MIT\n"
         self.assertEqual(manifest.with_legacy(text, 3), text.replace("lab: 1", "lab: 3"))
         self.assertEqual(manifest.with_legacy(text, None), text, "without a level to write, the one it has stays")
+        self.assertEqual(manifest.with_legacy(text.replace("lab: 1", "lab: ²"), None), text, "a level in other digits is none: 1")
         self.assertEqual(manifest.with_legacy("plain text\n", 2), "plain text\n", "a file with no block is the check's to tell")
 
 

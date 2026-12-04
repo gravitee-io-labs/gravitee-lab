@@ -14,7 +14,7 @@ by `moves.relocate`, which never overwrites (an entry whose place is taken is ke
 one that cannot be moved whole stops the operation: `stuck`); its
 line in the on file, and the copy written for a platform it runs on; the includes of it in the items of this machine and of the
 imported playgrounds; `copy_of` in the person's copies of it; its star and its tested sets (`moves.rekey`); the settings a share
-renamed for it (`contribute.RENAMES`); and the copies written for a platform of the items of this machine that include it. The
+renamed for it (`SHARED`); and the copies written for a platform of the items of this machine that include it. The
 settings of `settings` are renamed in the `.env` of every item of the catalog, values kept, and never over a setting that is
 set under the new name. An update that renames an item waits while the item has a container (`service._plan`): nothing is
 moved under a container, and none is left that the files no longer name.
@@ -23,7 +23,6 @@ Idempotent and judged by the disk: a run that stopped is run again by the operat
 finished by `recover()`), and running it twice changes nothing more. Nothing here runs Docker or git, but for the read of a
 catalog.yml from the store (`between`). It never asks the project for anything: it runs under the project lock."""
 
-import json
 import os
 import posixpath
 import re
@@ -40,8 +39,7 @@ from .registry import CatalogError
 
 PARTS = manifest.PARTS["renamed"]
 NONE = {part: {} for part in PARTS}
-KEPT = f"{moves.MIGRATION}/kept"   # where an entry whose place was taken is kept, by catalog, kind and old name
-SHARED = f"{paths.LAB_DIR}/renames.json"   # contribute.RENAMES: what a share renamed, by the item as the catalog holds it
+SHARED = f"{paths.LAB_DIR}/renames.json"   # {"kind:id in the catalog": {old: new}}: the settings a share renamed, until the item is used
 # A setting's line in a .env: the name, after `export` and spaces
 _LINE = r"(?m)^(\s*(?:export\s+)?){}(?==)"
 _COPY_OF = r"""(copy_of:\s*)(["']?){}\2(?=\s*(?:[,}}#]|$))"""
@@ -135,10 +133,6 @@ def between(store, frm: Optional[str], to: str, back: bool = False) -> Dict[str,
 # On disk
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _uid(ns, name):
-    return name if ns == paths.default_ns() else f"@{ns}/{name}"
-
-
 def _where(ns, kind, name):
     """An item's folder in its catalog, relative to the project; a setup's file."""
     file = paths.CATALOG_FILES[kind].format(ns=ns, name=name)
@@ -152,7 +146,7 @@ def _content(ns) -> set:
 
 
 def _kept(ns, kind, name, rel):
-    return paths.ROOT / KEPT / ns / f"{kind}s" / name / rel
+    return paths.ROOT / moves.KEPT / ns / f"{kind}s" / name / rel
 
 
 def _aside(ns, kind, away, top, here, there):
@@ -271,25 +265,32 @@ def _compose_files():
     return found
 
 
+def _rewrite(file, change, label, step) -> bool:
+    """`file` written again with `change` of its text when that changes it, after `step(label)`. A link and a file that is not
+    there or cannot be read are left. Answers whether it was written."""
+    if file.is_symlink() or not file.is_file():
+        return False
+    try:
+        text = file.read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return False
+    written = change(text)
+    if written == text:
+        return False
+    step(label)
+    moves._replaced(file, written)
+    return True
+
+
 def _includes(old, new, step):
     """The includes of the item, and the other paths to it on their own lines, in the files `_compose_files` names, lead to its
     new place (`moves.repoint`). A path to it that is still there after that (a list on one line, a path in a command) is the
     person's to change: the Lab says it as a problem (`layers`). Answers the files written, relative to the project."""
     written_files = []
     for file in _compose_files():
-        if file.is_symlink() or not file.is_file():
-            continue
-        try:
-            text = file.read_text(encoding="utf-8")
-        except (OSError, ValueError):
-            continue
         folder = os.path.relpath(file.parent, paths.ROOT).replace(os.sep, "/")
-        rel = os.path.relpath(file, paths.ROOT).replace(os.sep, "/")
-        written = moves.repoint(text, folder, folder, [(old, new)])
-        if written != text:
-            step("rename:include")
-            moves._replaced(file, written)
-            written_files.append(rel)
+        if _rewrite(file, lambda text: moves.repoint(text, folder, folder, [(old, new)]), "rename:include", step):
+            written_files.append(os.path.relpath(file, paths.ROOT).replace(os.sep, "/"))
     return written_files
 
 
@@ -312,29 +313,18 @@ def _copies(old_uid, new_uid, step):
     """The person's copies of the item say whose copy they are by its new id (`x-gravitee.copy_of`)."""
     pattern = re.compile(_COPY_OF.format(re.escape(old_uid)), re.M)
     for file in (paths.ROOT / one for one in moves._personal_files()):
-        if file.is_symlink():
-            continue
-        try:
-            text = file.read_text(encoding="utf-8")
-        except (OSError, ValueError):
-            continue
-        written = pattern.sub(lambda hit: f"{hit.group(1)}{hit.group(2)}{new_uid}{hit.group(2)}", text)
-        if written != text:
-            step("rename:copy")
-            moves._replaced(file, written)
+        _rewrite(file, lambda text: pattern.sub(lambda hit: f"{hit.group(1)}{hit.group(2)}{new_uid}{hit.group(2)}", text),
+                 "rename:copy", step)
 
 
 def _shared(kind, old_uid, new_uid):
     """What a share renamed for the item, kept until the person uses the catalog's version, is kept under its new id."""
     file = paths.ROOT / SHARED
-    try:
-        kept = json.loads(file.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return
+    kept = paths.read_record(file)
     if not isinstance(kept, dict) or f"{kind}:{old_uid}" not in kept:
         return
     kept.setdefault(f"{kind}:{new_uid}", kept.pop(f"{kind}:{old_uid}"))
-    moves._replaced(file, json.dumps(kept, indent=2, sort_keys=True) + "\n")
+    moves._record(file, kept)
 
 
 def rename_settings(text: str, settings: Dict[str, str]) -> str:
@@ -353,21 +343,18 @@ def _settings(ns, units, settings, step):
         return
     for kind in ("addon", "playground"):
         for name in units.get(kind, ()):
-            file = paths.ROOT / _where(ns, kind, name) / ".env"
-            if file.is_symlink() or not file.is_file():
-                continue
-            try:
-                text = file.read_text(encoding="utf-8")
-            except (OSError, ValueError):
-                continue
-            written = rename_settings(text, settings)
-            if written != text:
-                step("rename:settings")
-                moves._replaced(file, written)
+            _rewrite(paths.ROOT / _where(ns, kind, name) / ".env", lambda text: rename_settings(text, settings),
+                     "rename:settings", step)
 
 
 def _quiet(label):
     return None
+
+
+def follow_file(old, new, step=_quiet):
+    """Writes again, in the files `_compose_files` names, the place `new` that the file or folder `old` (relative to the project)
+    has now, and makes again the copies written for a platform of those files (`_retarget`)."""
+    _retarget(_includes(old, new, step), step)
 
 
 def follow(ns: str, found: Dict[str, Dict[str, str]], step=_quiet) -> List[dict]:
@@ -384,10 +371,10 @@ def follow(ns: str, found: Dict[str, Dict[str, str]], step=_quiet) -> List[dict]
             pairs.append((kind, away, home))
     done = []
     for kind, away, home in pairs:
-        old_uid, new_uid = _uid(ns, away), _uid(ns, home)
+        old_uid, new_uid = paths.unit_id(ns, away), paths.unit_id(ns, home)
         result = _machine(ns, kind, away, home, step)
         _on_file(paths.CATALOG_FILES[kind].format(ns=ns, name=away), paths.CATALOG_FILES[kind].format(ns=ns, name=home), step)
-        _retarget(_includes(_where(ns, kind, away), _where(ns, kind, home), step), step)
+        follow_file(_where(ns, kind, away), _where(ns, kind, home), step)
         _copies(old_uid, new_uid, step)
         moves.rekey({f"{kind}:{old_uid}": new_uid})
         _shared(kind, old_uid, new_uid)
@@ -396,10 +383,15 @@ def follow(ns: str, found: Dict[str, Dict[str, str]], step=_quiet) -> List[dict]
     return done
 
 
+def file_of(ns, key) -> str:
+    """The file of the item `key` (kind:name) of catalog `ns`, relative to the project."""
+    kind, _, name = key.partition(":")
+    return paths.CATALOG_FILES[kind].format(ns=ns, name=name)
+
+
 def files(ns, renamed) -> Dict[str, str]:
     """{old file: new file} of the items `renamed` ({kind:old: kind:new}) of catalog `ns`, relative to the project."""
-    return {paths.CATALOG_FILES[old.partition(":")[0]].format(ns=ns, name=old.partition(":")[2]):
-            paths.CATALOG_FILES[new.partition(":")[0]].format(ns=ns, name=new.partition(":")[2]) for old, new in renamed.items()}
+    return {file_of(ns, old): file_of(ns, new) for old, new in renamed.items()}
 
 
 def follows(file, moved) -> bool:

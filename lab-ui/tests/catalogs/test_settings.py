@@ -642,7 +642,7 @@ class Audit(Case):
         self.assertEqual((NA, "the Lab is public: no key reads it"), (public.status, public.now))
         scene = Scene("org-private")
         scene.table["GET repos/acme-labs/lab"] = Reply(200, {"private": False})
-        self.assertIn("A public Lab needs no key", scene.finding("lab.key").fix)
+        self.assertIn("A public Lab needs no key: remove LAB_DEPLOY_KEY from both stores", scene.finding("lab.key").fix)
         for store in ("actions", "dependabot"):
             scene.set(f"/{store}/secrets", {"total_count": 0, "secrets": []})
         self.says(scene, "lab.key", NA, "the Lab is public: no key reads it")
@@ -778,12 +778,14 @@ class Audit(Case):
             found = scene.finding("rules.bypass")
             self.assertEqual(FAIL, found.status, actors)
             self.assertEqual([key], requests_of(found)[0][2]["bypass_actors"])
-        # A sole maintainer keeps it: no fix takes away the one way they have to merge
+        # A sole maintainer keeps it: no fix takes away the one way they have to merge, that of another rule of main included
         for actors in ([solo], [solo, key]):
             scene = Scene("public-standard")
             scene.edit("/rulesets/1001", bypass_actors=actors)
+            weaken(scene, "required_status_checks", strict_required_status_checks_policy=False)
             found = scene.finding("rules.bypass")
             self.assertEqual((WARN, None), (found.status, found.fix), actors)
+            self.assertEqual([key, solo], requests_of(scene.finding("rules.checks"))[0][2]["bypass_actors"], actors)
         # The deploy key that versions.yml pushes the versions it recorded with is no one who merges a pull request
         scene = Scene("public-standard")
         scene.edit("/rulesets/1001", bypass_actors=[key])
@@ -824,6 +826,11 @@ class Audit(Case):
             return found
         self.assertEqual(OK, Scene("public-standard").finding("rules.deploy_key").status, "no deploy key passes: nothing to keep")
         self.assertEqual(OK, scene().finding("rules.deploy_key").status)
+        kept = scene()
+        weaken(kept, "pull_request", required_approving_review_count=0)
+        self.assertEqual([("PUT", "repos/acme-labs/lab-hub/rulesets/1001")],
+                         [(method, path) for method, path, _ in requests_of(kept.finding("rules.pull_request"))],
+                         "the history ruleset is there: it is not created again")
         found = scene(with_history=False).finding("rules.deploy_key")
         self.assertEqual(FAIL, found.status)
         self.assertIn("nothing keeps a deploy key from deleting or rewriting main", found.now)
@@ -848,6 +855,11 @@ class Audit(Case):
         self.assertEqual({"catalog-main-history", "catalog-tag-history"}, {body["name"] for method, _, body in sent if method == "POST"})
         unset.set("/keys", [{"id": 1, "title": "lab", "read_only": True}])
         self.assertEqual(OK, unset.finding("rules.deploy_key").status, "no key that writes: versions.yml is not set up")
+        # Rulesets that cannot be listed say nothing of what passes them
+        unlisted = scene(with_history=False)
+        unlisted.set("/rulesets", {"message": "Server Error"}, 500)
+        found = unlisted.finding("rules.deploy_key")
+        self.assertEqual((MANUAL, "HTTP 500: Server Error", None), (found.status, found.now, found.fix))
         # A history ruleset of another branch keeps nothing of main
         elsewhere = scene()
         elsewhere.set("/rulesets/1003", {**history, "conditions": {"ref_name": {"include": ["refs/heads/legacy"], "exclude": []}}})
@@ -1098,12 +1110,19 @@ class Audit(Case):
         scene = Scene("public-standard")
         scene.set("/automated-security-fixes", {"enabled": False, "paused": False})
         self.assertEqual(FAIL, scene.finding("security.dependabot").status)
+        # A reply that is not the answer is a thing to look at, and the rest of the section is still audited
+        for path, reply in (("/vulnerability-alerts", ({"message": "Forbidden"}, 403)),
+                            ("/automated-security-fixes", ({"message": "Server Error"}, 500))):
+            scene = Scene("public-standard")
+            scene.set(path, *reply)
+            scene.set("/private-vulnerability-reporting", {"enabled": False})
+            self.assertEqual(MANUAL, scene.finding("security.dependabot").status, path)
+            self.assertEqual(FAIL, scene.finding("security.reporting").status, path)
         scene = Scene("public-standard")
-        scene.set("/vulnerability-alerts", {"message": "Forbidden"}, 403)
-        self.assertEqual(MANUAL, scene.finding("security.dependabot").status)
-        scene = Scene("public-standard")
+        scene.set("/vulnerability-alerts", {"message": "Not Found"}, 404)
         scene.set("/automated-security-fixes", {"message": "Server Error"}, 500)
-        self.assertEqual(MANUAL, scene.finding("security.dependabot").status)
+        found = self.says(scene, "security.dependabot", FAIL, "alerts disabled")
+        self.assertEqual([("PUT", "repos/acme-labs/lab-hub/vulnerability-alerts", None)], requests_of(found))
 
     def test_security_reporting(self):
         self.assertEqual(OK, Scene("public-standard").finding("security.reporting").status)

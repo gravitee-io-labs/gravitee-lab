@@ -10,11 +10,11 @@ import { $, esc, icon, setHTML, loading, api, store, router, copyButton } from "
 import { toast, effectsDialog, paintActions, paintBusy, actionButton, openMenu, tipHtml, keyed, noticeHtml, statusHtml, copyAddress, reveal } from "../components/ui.js";
 import { busy } from "../activity/jobs.js";
 import { selectLogs, hasLogs } from "./logs.js";
-import { seeded } from "./playground.js";
-import { environmentStatus, splitEnvironments, gatewayList, gatewayCount, addonOf, hybrid, runs, stopOf, TERMS, gatewayCell, deployCell } from "../platform/environments.js";
+import { environmentStatus, splitEnvironments, gatewayList, gatewayCount, addonOf, hybrid, runs, stopOf, unlicensed, TERMS, gatewayCell, deployCell } from "../platform/environments.js";
 import { holder, startGateway, connectAccount, perform as act } from "../platform/environment-actions.js";
-import { KINDS, openReplaceToken, openRename } from "../dialogs/platform.js";
+import { kindOf, openReplaceToken, openRename } from "../dialogs/platform.js";
 import { runsControl, environmentControl, chooseCore, pickEnvironment } from "../platform/core-choice.js";
+import { seeded } from "../platform/places.js";
 
 const POLL = 5000;    // how often the page looks again, in milliseconds
 const SHOWN = 2;      // the environments not set up that a card lists before it offers the others, when that hides at least two
@@ -33,9 +33,6 @@ let working = false;        // a gateway job ran at the last tick: one more read
 let ticks = 0;
 let timer = null;
 
-// What a platform is: the kind it is of
-const [FIRST] = Object.values(KINDS);   // there is one kind
-const kindOf = (p) => KINDS[p.kind] || FIRST;
 const gatewaysOf = (id) => (checks.get(id)?.gateways || []).filter(hybrid);
 const byId = (list, id) => list.find((x) => x.id === id);
 
@@ -97,9 +94,9 @@ function primary(p, env, st) {
     const swap = action.do === "start-gateway" && !st.gateway.here ? holder(p, checks.get(p.id), env.id) : "";
     const said = action.disabled ? `aria-disabled="true" data-why="${esc(action.reason)}"` : swap ? `data-tip="${esc(`Stops the gateway of ${swap}`)}"` : "";
     // Its Stop runs by the project's name and reads no file: it does not wait for an entry of the on file, as the gateway's own does
-    const busy = action.do === "stop-gateway" ? 'data-busy="name"' : "data-busy";
+    const busyAttr = action.do === "stop-gateway" ? 'data-busy="name"' : "data-busy";
     return actionButton({ key: `addon:${addon.id}`, verb: ["stop", "start"], label: action.label, cls: "plat-primary",
-      attrs: `${busy} ${data} ${said}` });
+      attrs: `${busyAttr} ${data} ${said}` });
   }
   return `<button class="btn plat-primary" ${data}>${esc(action.label)}</button>`;
 }
@@ -168,19 +165,20 @@ function gatewayAction(p, g) {
     return actionButton({ key: `addon:${addon.id}`, verb: ["stop", "start"], label: "Stop gateway", cls: "plat-primary", attrs: `data-busy="name" ${data("stop", "Stop gateway")} ${off}` });
   }
   if (!(g.here || g.kept)) return "";
-  const unlicensed = !!addon.note_file && ["warn", "err"].includes(addon.note_tone);
   const swap = !g.here ? holder(p, checks.get(p.id), g.env?.id) : "";
-  const said = unlicensed ? `aria-disabled="true" data-why="${esc(addon.note)}"` : swap ? `data-tip="${esc(`Stops the gateway of ${swap}`)}"` : "";
+  const said = unlicensed(addon) ? `aria-disabled="true" data-why="${esc(addon.note)}"` : swap ? `data-tip="${esc(`Stops the gateway of ${swap}`)}"` : "";
   return actionButton({ key: `addon:${addon.id}`, verb: ["stop", "start"], label: "Start gateway", cls: "plat-primary", attrs: `data-busy ${data("start", "Start gateway")} ${said}` });
 }
 
+// What a gateway offers in both its menus, its row's and its environment's: its logs while it runs here, then its address
+const gatewayEntries = (addon, g) => [
+  g.here && addon && hasLogs(addon.gateway.service) && { label: "Show logs", onSelect: () => { selectLogs([addon.gateway.service]); router.go("#/logs"); } },
+  g.address && { label: "Copy address", hint: g.address, onSelect: () => copyAddress(g.address) },
+].filter(Boolean);
+
 // What a gateway offers besides its one action: its logs and its address while it runs here, then its removal, in red
 function gatewayMenu(p, g) {
-  const addon = addonOf(p), items = [];
-  if (g.here && addon && hasLogs(addon.gateway.service)) {
-    items.push({ label: "Show logs", onSelect: () => { selectLogs([addon.gateway.service]); router.go("#/logs"); } });
-  }
-  if (g.address) items.push({ label: "Copy address", hint: g.address, onSelect: () => copyAddress(g.address) });
+  const items = gatewayEntries(addonOf(p), g);
   const removal = g.orphan ? [] : [{ label: "Remove gateway", danger: true, hint: "Deleted in Gravitee Cloud", onSelect: () => removeGateway(p, g.id) }];
   return removal.length && items.length ? [...items, { separator: true }, ...removal] : [...items, ...removal];
 }
@@ -288,13 +286,13 @@ function draw() {
 // --- Reading --------------------------------------------------------------------------
 
 // Asks the platform what it holds for the account. `loud`: a person asked, so the card says it is checking; the reads the page makes by
-// itself change nothing until they find something.
-function check(id, loud = false) {
+// itself change nothing until they find something. `fresh`: after an action, a read that began before it does not answer (store.cloud).
+function check(id, loud = false, fresh = false) {
   if (loud) {
     asked.add(id);
     draw();
   }
-  return store.cloud.read(id).finally(() => {
+  return store.cloud.read(id, fresh).finally(() => {
     asked.delete(id);
     draw();
   });
@@ -345,6 +343,19 @@ function poll() {
 const confirmRemove = (title, rows, label = "Remove") => effectsDialog({ title, options: [{ rows }], action: () => label, danger: () => true });
 const turnsOff = (addon) => (addon ? [{ name: addon.name, kind: "addon" }] : []);
 
+// A removal the Lab asks of the server, its steps one after the other: said Removed once all are done, else what refused one, which
+// stops it there
+async function removed(steps) {
+  try {
+    await steps();
+    toast("Removed");
+  } catch (err) {
+    toast(err.message, true);
+  }
+}
+const dropToken = (p, envId) => busy(`remote:${p.id}:token:${envId}`, "delete", api(`/api/platforms/${p.id}/environments/${encodeURIComponent(envId)}/token/delete`, {}));
+const dropGateway = (p, id) => busy(`remote:${p.id}:${id}`, "delete", api(`/api/platforms/${p.id}/gateways/${id}/delete`, {}));
+
 // What playgrounds deployed in a platform, one line each ("Acme Hostels: 3 APIs in Development")
 function deployed(p) {
   const environments = checks.get(p.id)?.environments || [];
@@ -359,12 +370,7 @@ async function removePlatform(p) {
     { label: "Turns off", items: here ? turnsOff(addonOf(p)) : [] },
     { label: "Stays there", items: [...gateways.map((g) => g.name), ...deployed(p)], note: true }];
   if (!(await confirmRemove(`Remove ${p.name}`, rows))) return;
-  try {
-    await busy(`remote:${p.id}`, "delete", api(`/api/platforms/${p.id}/delete`, {}));
-    toast("Removed");
-  } catch (err) {
-    toast(err.message, true);
-  }
+  await removed(() => busy(`remote:${p.id}`, "delete", api(`/api/platforms/${p.id}/delete`, {})));
   checks.delete(p.id);
   wide.delete(p.id);
   load();
@@ -381,13 +387,8 @@ async function removeGateway(p, id) {
   const rows = [{ label: "Removes", hint: elsewhere(gateway) ? "In Gravitee Cloud, connected from another machine" : "In Gravitee Cloud", items: [gateway.name], tone: "danger" },
     { label: "Turns off", items: gateway.here ? turnsOff(addonOf(p)) : [] }];
   if (!(await confirmRemove(`Remove gateway of ${byId(checks.get(p.id)?.environments || [], gateway.environmentId)?.name || gateway.name}`, rows))) return;
-  try {
-    await busy(`remote:${p.id}:${id}`, "delete", api(`/api/platforms/${p.id}/gateways/${id}/delete`, {}));
-    toast("Removed");
-  } catch (err) {
-    toast(err.message, true);
-  }
-  check(p.id);
+  await removed(() => dropGateway(p, id));
+  check(p.id, false, true);
   store.refresh();
 }
 
@@ -398,13 +399,8 @@ async function removeToken(p, id) {
   const rows = [{ label: "Removes", items: [`Cloud Token of ${env.name}`], tone: "danger" },
     { label: "Stays there", items: [`the token in ${kindOf(p).name}`], note: true }];
   if (!(await confirmRemove("Remove Cloud Token", rows))) return;
-  try {
-    await busy(`remote:${p.id}:token:${id}`, "delete", api(`/api/platforms/${p.id}/environments/${encodeURIComponent(id)}/token/delete`, {}));
-    toast("Removed");
-  } catch (err) {
-    toast(err.message, true);
-  }
-  check(p.id);
+  await removed(() => dropToken(p, id));
+  check(p.id, false, true);
   store.refresh();
 }
 
@@ -420,26 +416,23 @@ async function stopUsing(p, env) {
     { label: "Turns off", items: own.some((g) => g.here) ? turnsOff(addonOf(p)) : [] },
     { label: "Stays there", items: [...(token ? [`the token in ${kindOf(p).name}`] : []), ...st.deployed.map((d) => `${d.name}: ${seeded(d).join(", ")}`)], note: true }];
   if (!(await confirmRemove(`Stop using ${env.name}`, rows, "Stop using"))) return;
-  try {
-    if (token) await busy(`remote:${p.id}:token:${env.id}`, "delete", api(`/api/platforms/${p.id}/environments/${encodeURIComponent(env.id)}/token/delete`, {}));
-    for (const g of own) await busy(`remote:${p.id}:${g.id}`, "delete", api(`/api/platforms/${p.id}/gateways/${g.id}/delete`, {}));
-    toast("Removed");
-  } catch (err) {
-    toast(err.message, true);
-  }
-  check(p.id);
+  await removed(async () => {
+    if (token) await dropToken(p, env.id);
+    for (const g of own) await dropGateway(p, g.id);
+  });
+  check(p.id, false, true);
   store.refresh();
 }
 
 // The forms and jobs of an environment's action (environment-actions.js)
-const perform = (p, env, what) => act(p, () => checks.get(p.id), env, what, () => check(p.id));
+const perform = (p, env, what) => act(p, () => checks.get(p.id), env, what, () => check(p.id, false, true));
 
 // What a gateway of the list does: its Start, which swaps the one that runs here, the add-on's Stop (perform's own, on the environment of
 // the gateway), or the gateway that replaces one Cloud deleted
 function gatewayDo(p, id, what) {
   const g = byId(gatewayList(p, checks.get(p.id)), id);
   if (!g) return;
-  if (what === "start") startGateway(p, byId(gatewaysOf(p.id), id), () => check(p.id));
+  if (what === "start") startGateway(p, byId(gatewaysOf(p.id), id), () => check(p.id, false, true));
   else if (what === "stop" && g.env) perform(p, g.env, "stop-gateway");
   else if (what === "replace" && g.env) perform(p, g.env, "create-gateway");
 }
@@ -492,7 +485,7 @@ connection.addEventListener("click", (e) => {
   else if (e.target.closest("[data-connection-replace]") && connected) {
     const p = connected;
     connection.close();
-    openReplaceToken({ platform: p, done: () => check(p.id) });
+    openReplaceToken({ platform: p, done: () => check(p.id, false, true) });
   }
 });
 
@@ -512,10 +505,7 @@ function menuOf(p, env, st = environmentStatus(p, checks.get(p.id), env)) {
   const g = st.gateway, addon = addonOf(p), now = st.action?.do, stop = stopOf(addon);
   const here = g.here && addon, items = [], add = (item) => items.push(item);
   if (here && runs(addon) && stop && now !== "stop-gateway") add({ label: "Stop gateway", disabled: !stop.enabled, reason: stop.reason, onSelect: () => perform(p, env, "stop-gateway") });
-  if (here && hasLogs(addon.gateway.service)) {
-    add({ label: "Show logs", onSelect: () => { selectLogs([addon.gateway.service]); router.go("#/logs"); } });
-  }
-  if (g.address) add({ label: "Copy address", hint: g.address, onSelect: () => copyAddress(g.address) });
+  items.push(...gatewayEntries(addon, g));
   if (now === "add-license" && addon && g.id) add({ label: "Start gateway", disabled: true, reason: "Needs a license" });
   // A Cloud Token that expired or is refused is the row's action: what the gateway needs comes here meanwhile. These entries exist only with
   // the add-on that runs the gateway (`addon`), which is what the server names only when one can: no hold for want of one is possible here (the
@@ -548,7 +538,7 @@ function init(el) {
     <div class="card plat-lonely">${loading("Loading")}</div>`;
   el.addEventListener("click", (e) => {
     const button = e.target.closest("button, a"), data = button?.dataset;
-    if (!button || button.disabled || button.ariaDisabled === "true" || button.tagName === "A") return;
+    if (!button || button.tagName === "A") return;
     if ("core" in data) return chooseCore(data.core, { anchor: button, connected: load });
     if ("coreEnv" in data) return pickEnvironment(button);
     const p = platforms?.find((x) => x.id === (data.p || data.accountMore || data.connection || data.recheck || data.account || data.show
@@ -559,7 +549,7 @@ function init(el) {
     else if ("accountMore" in data) openMenu(button, accountMenu(p));
     else if ("connection" in data) openConnection(p);
     else if ("recheck" in data) check(p.id, true);
-    else if ("account" in data) openReplaceToken({ platform: p, done: () => check(p.id) });
+    else if ("account" in data) openReplaceToken({ platform: p, done: () => check(p.id, false, true) });
     else if ("show" in data) {
       if (!wide.delete(p.id)) wide.add(p.id);
       draw();

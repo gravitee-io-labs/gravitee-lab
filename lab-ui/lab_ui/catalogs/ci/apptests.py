@@ -9,9 +9,9 @@ fails without a writable /tmp. So the contract for app authors is that **tests w
         --cpus 2 --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m -e PYTHONDONTWRITEBYTECODE=1 [-v GUIDE:/guide.md:ro -e
         GUIDE=/guide.md] --entrypoint python IMAGE -m unittest discover -s tests -t .
 
-The JavaScript tests of an app (`tests/js`) run in the Node image that the Makefile pins (`NODE_IMAGE`, read from there: one pin),
-with the app mounted read-only at /app, no network and the same hardening, with `node --test`. The guide of the playground is
-given to the tests that read it (GUIDE). An app in another language is not run.
+The JavaScript tests of an app (`tests/js`) run in the Node image pinned here (`NODE_IMAGE`, or the variable of that name, as
+`make NODE_IMAGE=...` sets it), with the app mounted read-only at /app, no network and the same hardening, with `node --test`. The
+guide of the playground is given to the tests that read it (GUIDE). An app in another language is not run.
 
 A run is given a name of its own (`--name lab-test-<8 hexadecimal digits>`, the one flag added to the set of 5.6) so that a run
 that passes its time limit can be ended whole: killing the `docker run` process does not stop the container, which would go on
@@ -28,9 +28,6 @@ import time
 from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional, Tuple
 
-ROOT = Path(__file__).resolve().parents[4]   # lab-ui/lab_ui/catalogs/ci/ is four folders under the repository
-MAKEFILE = ROOT / "Makefile"
-
 # The flags of a run of tests. `--pull never`: the image is the one built here, never another of the same name
 HARDENING = ["--pull", "never", "--network", "none", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "512",
              "--memory", "2g", "--cpus", "2", "--read-only", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=256m"]
@@ -39,7 +36,8 @@ NODE_TESTS = ["node", "--test", "--test-timeout=60000", "--test-reporter=dot", "
 PYTHON_TIMEOUT = 900   # seconds for the tests of one app; a test that never ends does not hold a job
 NODE_TIMEOUT = 600
 PULL_TIMEOUT = 600
-NODE_PIN = re.compile(r"^NODE_IMAGE\s*\?=\s*(\S+)\s*$", re.M)
+# Node 24 (LTS), pinned by the digest of its multi-platform index, so every machine tests with the same image
+NODE_IMAGE = "node:24-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53"
 SUMMARY = re.compile(r"^FAILED \((.*)\)\s*$", re.M)
 COUNT = re.compile(r"(failures|errors)=(\d+)")
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.M)
@@ -55,10 +53,6 @@ INFRA = re.compile(
 PULL_RETRIES = (20, 60)   # seconds before the first and the second new try of what Docker Hub or the network refused
 
 Runner = Callable[[List[str], float, Optional[str]], Tuple[int, str, str]]
-
-
-class Missing(Exception):
-    """A pin or a file this needs is not where it is read."""
 
 
 class Tests(NamedTuple):
@@ -81,20 +75,10 @@ class Outcome(NamedTuple):
     output: str = ""
 
 
-def node_image(environ=None, makefile: Optional[Path] = None) -> str:
-    """The Node image of the JavaScript tests: `$NODE_IMAGE` when it is set (as `make NODE_IMAGE=...` does), else the
-    pin in the Makefile of the Lab. Missing when neither says."""
+def node_image(environ=None) -> str:
+    """The Node image of the JavaScript tests: `$NODE_IMAGE` when it is set (as `make NODE_IMAGE=...` does), else the pin."""
     environ = os.environ if environ is None else environ
-    if environ.get("NODE_IMAGE"):
-        return environ["NODE_IMAGE"]
-    try:
-        text = (makefile or MAKEFILE).read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        raise Missing("the Makefile of the Lab cannot be read, so the Node image of the tests is not known") from None
-    found = NODE_PIN.search(text)
-    if not found:
-        raise Missing("the Makefile of the Lab pins no NODE_IMAGE")
-    return found.group(1)
+    return environ.get("NODE_IMAGE") or NODE_IMAGE
 
 
 def has_tests(app) -> Tests:
@@ -186,11 +170,9 @@ def run_python(image: str, run: Runner, guide: Optional[str] = None) -> Tuple[st
     if code == 124:
         stopped(run, name)
     text = (out or "") + (err or "")
-    if code == 0 and not ran_none(text):
-        return "passed", 0, text
     if ran_none(text):
         return "none", 0, text
-    return "failed", failures(text), text
+    return ("passed", 0, text) if code == 0 else ("failed", failures(text), text)
 
 
 def run_js(app: str, node: str, run: Runner) -> Tuple[str, int, str]:
@@ -235,8 +217,5 @@ def run_app(app: str, image: str, run: Runner, node: Optional[str] = None, guide
     if found.js:
         js, count, text = run_js(app, node, run)
         failed, output = failed + (count if js == "failed" else 0), output + text
-    if "failed" in (python, js):
-        return Outcome("failed", failed, python, js, output)
-    if python == "none" and js == "none":
-        return Outcome("none", 0, python, js, output)
-    return Outcome("passed", 0, python, js, output)
+    status = "failed" if "failed" in (python, js) else "none" if python == js == "none" else "passed"
+    return Outcome(status, failed, python, js, output)

@@ -1,5 +1,6 @@
 // The cross at the top right of every dialog (web/js/components/ui.js): the one of the large dialogs' head, or the one made when a dialog opens.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mock, test } from "node:test";
 
 import { installDom } from "./dom-stub.mjs";
@@ -7,6 +8,8 @@ import { installDom } from "./dom-stub.mjs";
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const page = installDom({ fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }) });
 await import("../../../web/js/components/ui.js");
+await import("../../../web/js/dialogs/create.js");
+const INDEX = readFileSync(new URL("../../../web/index.html", import.meta.url), "utf8");
 
 const made = (markup) => {
   const dialog = page.doc.createElement("dialog");
@@ -36,14 +39,22 @@ test("a dialog with a head has its own cross and gets no second one", () => {
   dialog.close();
 });
 
-test("the cross does what Cancel does", () => {
-  const dialog = made('<form><h2>New</h2><button type="button" data-cancel>Cancel</button></form>');
-  let cancelled = 0;
-  dialog.querySelector("[data-cancel]").addEventListener("click", () => { cancelled += 1; });
-  dialog.showModal();
-  crossOf(dialog)[0].click();
-  assert.equal(cancelled, 1);
-  dialog.close();
+test("the cross does what Cancel does: the button marked data-cancel, as in the dialogs of index.html and the New dialog", () => {
+  const own = (id) => made(INDEX.match(new RegExp(`<dialog id="${id}"[^>]*>([\\s\\S]*?)</dialog>`))[1]);
+  const cases = [
+    [made('<form><h2>New</h2><button type="button" data-cancel>Cancel</button></form>'), "[data-cancel]"],
+    [own("choice"), "#choice-cancel"],
+    [own("confirm"), "#confirm-cancel"],
+    [page.doc.querySelector("#create-cancel").closest("dialog"), "#create-cancel"],
+  ];
+  for (const [dialog, cancel] of cases) {
+    let cancelled = 0;
+    dialog.querySelector(cancel).addEventListener("click", () => { cancelled += 1; });
+    dialog.showModal();
+    crossOf(dialog)[0].click();
+    assert.equal(cancelled, 1, cancel);
+    dialog.close();
+  }
 });
 
 test("with no Cancel, the cross is Escape: the dialog hears cancel and may stay open", () => {

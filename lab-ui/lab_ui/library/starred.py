@@ -1,8 +1,6 @@
 """What is starred on this machine: the add-ons, setups and playgrounds kept at hand, in a file out of git. An item that
 became a catalog's, or was renamed, keeps its star; one deleted loses it."""
 
-import json
-
 from . import moves
 from .. import paths
 
@@ -18,9 +16,7 @@ def read():
 
 
 def _write(found):
-    target = paths.ROOT / FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    paths.write_atomic(target, json.dumps({kind: sorted(ids) for kind, ids in found.items() if ids}, indent=2) + "\n")
+    paths.write_record(paths.ROOT / FILE, {kind: sorted(ids) for kind, ids in found.items() if ids})
 
 
 def mark(state):
@@ -35,9 +31,10 @@ def star(project, kind, uid, starred):
     """Stars an item, or takes its star away."""
     if uid not in project[kind + "s"]:
         raise paths.NotFound(f"No {paths.NOUNS[kind]} {uid}")
-    found = read()
-    (found[kind].add if starred else found[kind].discard)(uid)
-    _write(found)
+    with moves.RECORDS:
+        found = read()
+        (found[kind].add if starred else found[kind].discard)(uid)
+        _write(found)
     return {}
 
 
@@ -45,10 +42,10 @@ def moved(kind, uid, new=None):
     """An item that moved to the id `new` keeps its star there (`moves.rekey`: where `new` is starred already the two are one);
     without `new`, it was deleted and loses it."""
     if new:
-        moves.rekey({f"{kind}:{uid}": new})
+        moves.rekey({f"{kind}:{uid}": new})   # takes the lock itself
         return
-    found = read()
-    if uid not in found[kind]:
-        return
-    found[kind].discard(uid)
-    _write(found)
+    with moves.RECORDS:
+        found = read()
+        if uid in found[kind]:
+            found[kind].discard(uid)
+            _write(found)

@@ -25,7 +25,8 @@ from ..paths import ENV_FILE, ROOT
 
 CREATED_FILE = f"{platforms.STATE}/{places.RECORD}"   # where the seed records what it created (docs/playgrounds.md)
 APPS, WITH_PLATFORM = "Apps and services", "Platform, apps and services"   # the phase of a start that runs them
-GATEWAY, SEED = "Gateway", "Seed"   # the phases of a deploy to a place besides: the gateway connects, the seed runs
+GATEWAY = "Gateway"   # the phase of a deploy to a place in which its gateway connects
+SEED, DELETE = "Seed", "Delete what it created"   # the phases in which a seed runs, and runs to delete what it created
 GATEWAY_WAIT, GATEWAY_POLL = 120, 3   # seconds a deploy waits for its gateway to connect to the platform; between asks
 NOT_CONNECTED = "Hybrid gateway did not connect to Gravitee Cloud"
 NOT_WEB = "The address to check must be an http or https URL"
@@ -305,7 +306,7 @@ def _license_lines(project, containers, result, needed):
     if needed and result.get("expired"):
         return [_line(what, "warn", "License expired", file=ENV_FILE)]
     allowed = license.allowed(result)
-    if allowed is None:   # no product image to read the license model from: the other checks still show
+    if allowed is None and needed:   # no product image to read the license model from: the other checks still show
         return [_line("License", "warn", result["model_error"])]
     lacking = [(feature, users) for feature, users in sorted(needed.items()) if feature not in allowed]
     if lacking:
@@ -375,16 +376,17 @@ def _host_check(spec):
     address, which it cannot reach."""
     try:
         address = urlsplit(spec["check"])
-        local = address.hostname in ("localhost", "127.0.0.1", "::1")
     except ValueError:   # not an address
         return False, NOT_WEB
     if address.scheme not in ("http", "https"):
         return False, NOT_WEB
+    local = trust.local_address(spec["check"])
     opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if local else []))
     try:
         with opener.open(spec["check"], timeout=3) as response:
             body = response.read(200_000).decode(errors="replace")
-    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
+    # ValueError: a character that a request line cannot hold, such as a non-ASCII one
+    except (urllib.error.URLError, OSError, http.client.HTTPException, ValueError) as error:
         return False, f"Not reachable ({getattr(error, 'reason', error)})"
     if spec.get("expect") and spec["expect"] not in body:
         return False, f"Reachable, but {spec['expect']} is missing"
@@ -622,12 +624,22 @@ def _stop_seed(job, playground):
     Compose gives them, its own and those of a run. A job that is not canceled leaves it as it is."""
     if not (job.canceled and playground["seed"]):
         return
-    project = f"label=com.docker.compose.project={compose.project_name()}"
-    rc, out, _ = compose.run(["docker", "ps", "-q", "--filter", project, "--filter",
+    label = f"label=com.docker.compose.project={compose.project_name()}"
+    rc, out, _ = compose.run(["docker", "ps", "-q", "--filter", label, "--filter",
                               f"label=com.docker.compose.service={playground['seed']}"])
     if rc == 0 and out.split():
         job.lines.append("Stopping the seed")
         compose.run(["docker", "stop", *out.split()], timeout=60)
+
+
+def _run_seed(job, playground, command, **how):
+    """Runs the seed apart (`compose run`), with job.exec's `how`: failed, with its reason as a start says it ("[seed] ✗
+    <why>", _seed_reason); canceled, it is stopped (_stop_seed)."""
+    try:
+        job.exec(command, **how)
+    except JobFailed as failed:
+        _stop_seed(job, playground)
+        raise JobFailed(_seed_reason(str(failed), failed.code)) from None
 
 
 def _follow_seed(project, playground):
@@ -637,8 +649,8 @@ def _follow_seed(project, playground):
     container = project["services"][playground["seed"]]["container"]
 
     def follow(job):
-        if job.phase != "Seed":
-            job.step("Seed")
+        if job.phase != SEED:
+            job.step(SEED)
         start = len(job.lines)
         rc, out, _ = compose.run(["docker", "inspect", "-f", "{{.State.StartedAt}}", container])
         since = ["--since", out.strip()] if rc == 0 and out.strip() else []
@@ -672,7 +684,7 @@ def start(project, pid, accept, place=None, remove=False, switching=False):
     state, now = layers.current(project), _now(project)
     fresh = _fresh(project, state, playground, now)
     plan = _plan(project, state, now, pid, "start", accept, fresh, switching=switching)
-    delete = _leaving(project, state, plan, remove)
+    delete = _leaving(project, state, now[0], plan, remove)
     if not plan.get("switch"):
         return _started(project, plan, delete)
     if JOBS.current and not JOBS.current.done:   # the versions are not changed under a job that runs
@@ -692,7 +704,6 @@ def _saved(project, values):
     each unit's whose services share a version (images.as_saved)."""
     files = {ENV_FILE, *images.as_saved(project, values)[1]}
     before = {path: (ROOT / path).read_text(encoding="utf-8") if (ROOT / path).is_file() else None for path in files}
-    images.save(project, values)
 
     def undo():
         for path, text in before.items():
@@ -701,6 +712,11 @@ def _saved(project, values):
                 file.unlink()
             elif text is not None and (not file.is_file() or file.read_text(encoding="utf-8") != text):
                 paths.write_atomic(file, text, mode=0o600)   # it holds secrets
+    try:   # a save that fails half way leaves no .env on the new versions
+        images.save(project, values)
+    except BaseException:
+        undo()
+        raise
     return undo
 
 
@@ -735,9 +751,9 @@ def _started(project, plan, delete, undo=None):
         # every other folder a bind of its units names (layers.make_binds)
         (_folder(pid) / CREATED_FILE).parent.mkdir(exist_ok=True)
         # Started by name like any plan's (layers.steps), but what shares a plugin folder starts one at a time
-        start = [lambda job: plugins.up(job, project, named)] if named else []   # Compose reads no name as every service
+        bring_up = [lambda job: plugins.up(job, project, named)] if named else []   # Compose reads no name as every service
         try:
-            job.run_steps([*layers.steps(project, plan, []), *start])
+            job.run_steps([*layers.steps(project, plan, []), *bring_up])
         finally:   # canceled while `up` started its seed
             _stop_seed(job, playground)
 
@@ -745,7 +761,7 @@ def _started(project, plan, delete, undo=None):
     # Once all of it ended well: the versions it started on are the ones that worked here
     kept = [lambda job: tested.record(project, pid)]
     steps = [lambda job: job.step("Plugins"), *installs, apps, *seed, *kept]
-    phases = (["Plugins"] if installs else []) + [phase] + (["Seed"] if seed else [])
+    phases = (["Plugins"] if installs else []) + [phase] + ([SEED] if seed else [])
     # The apps' phase waits for what it removes and what it starts, the seed ready once it ended well. Following the
     # seed has nothing to count
     waits = ([loads] if installs else []) + [awaited(project["services"], start=named, stop=remove)] \
@@ -778,7 +794,7 @@ def reseed(project, pid, place=None, accept=None):
     # Its image built and its container made again, which Compose measures; the container is ready once the seed
     # ended well, which following its output has nothing more to count for
     waits = [awaited(project["services"], start=[playground["seed"]]), None]
-    return _job(f"Re-seed {playground['name']}", steps, pid, "reseed", ["Start the seed", "Seed"], waits)
+    return _job(f"Re-seed {playground['name']}", steps, pid, "reseed", ["Start the seed", SEED], waits)
 
 
 def _gone(place):
@@ -813,7 +829,7 @@ def _delete_created(project, playground, elsewhere):
     it created. The image that seeded is the one it runs from (--pull=missing): a delete never builds, whatever the item's
     pull policy says of a start. A stop and a start that stops a playground share it."""
     def delete(job):
-        job.step("Delete what it created")
+        job.step(DELETE)
         pid = playground["id"]
         local, recorded = created(pid), [(where, name) for where, name in elsewhere if created(pid, where)]
         if not (local or recorded):
@@ -821,31 +837,34 @@ def _delete_created(project, playground, elsewhere):
             return
         if local:
             seed = ["run", "--rm", "--no-deps", "--pull=missing", playground["seed"], "--remove"]
-            try:   # its own file loaded, so that it deletes whatever else is on: a playground that is off has no seed service in
-                # the files that are. What else is on is not loaded, so Compose is told not to look for orphans, which it
-                # would warn of. Its line is the command typed in the folder, where the on file names it while it is on
-                job.exec([*COMPOSE, *compose.all_files([playground["file"]]), *seed], env={"COMPOSE_IGNORE_ORPHANS": "true"},
-                         shown=[*COMPOSE, *seed])
-            except JobFailed as failed:   # "[seed] ✗ <why>": its reason, as a start says it
-                _stop_seed(job, playground)
-                raise JobFailed(_seed_reason(str(failed), failed.code)) from None
+            # Its own file loaded, so that it deletes whatever else is on: a playground that is off has no seed service in
+            # the files that are. What else is on is not loaded, so Compose is told not to look for orphans, which it
+            # would warn of. Its line is the command typed in the folder, where the on file names it while it is on
+            _run_seed(job, playground, [*COMPOSE, *compose.all_files([playground["file"]]), *seed],
+                      env={"COMPOSE_IGNORE_ORPHANS": "true"}, shown=[*COMPOSE, *seed])
         for where, name in recorded:
             job.lines.append(f"Deletes from {name}")
             _seed_apart(job, project, playground, where, remove=True)
     return delete
 
 
-def _leaving(project, state, plan, remove):
+def _deletion(project, state, up, playground):
+    """The step that deletes what a playground created (_delete_created), as a stop and a start that stops it ask for it;
+    None without a seed. Refused while what its seed needs does not run (`up`: model.up()), or when a place that holds a
+    record cannot be reached (_reachable)."""
+    if not playground["seed"]:
+        return None
+    if created(playground["id"]):
+        _seed_waits(project, state, up, playground)
+    return _delete_created(project, playground, _reachable(project, playground, state))
+
+
+def _leaving(project, state, up, plan, remove):
     """What a start that stops another playground does with what that one created, when asked to delete it (`remove`): the
-    step that deletes it, first in the job, as a stop would; else None, which keeps it. Refused as a stop is: while what
-    its seed needs does not run, or when a place that holds a record cannot be reached."""
+    step that deletes it, first in the job, as a stop would (_deletion); else None, which keeps it."""
     row = next((row for row in plan["stops"] + plan["turns_off"] if row["kind"] == "playground"), None)
     leaving = project["playgrounds"].get(row["id"]) if row else None
-    if not (remove and leaving and leaving["seed"]):
-        return None
-    if created(leaving["id"]):
-        _seed_waits(project, state, model.up(project, compose.ps()), leaving)
-    return _delete_created(project, leaving, _reachable(project, leaving, state))
+    return _deletion(project, state, up, leaving) if remove and leaving else None
 
 
 def _before(plan, step, steps, phases, waits, undo=None):
@@ -853,7 +872,7 @@ def _before(plan, step, steps, phases, waits, undo=None):
     file changed since the plan (layers.unchanged, which calls `undo` then), before anything changes; then the step that
     deletes what a playground created, when there is one (`step`): it says nothing of how far it is."""
     first = [lambda job: layers.unchanged(plan, undo), *([step] if step else [])]
-    return [*first, *steps], (["Delete what it created"] + phases if step else phases), \
+    return [*first, *steps], ([DELETE] + phases if step else phases), \
         ([None] + waits if step else waits)
 
 
@@ -868,11 +887,7 @@ def stop(project, pid, remove, accept):
     playground = layers.lookup(project, "playground", pid)
     state, now = layers.current(project), _now(project)
     plan = _plan(project, state, now, pid, "stop", accept)
-    if remove and playground["seed"] and created(pid):
-        _seed_waits(project, state, now[0], playground)
-    elsewhere = _reachable(project, playground, state) if remove and playground["seed"] else []
-
-    delete = _delete_created(project, playground, elsewhere) if remove and playground["seed"] else None
+    delete = _deletion(project, state, now[0], playground) if remove else None
 
     def stop_apps(job):
         job.step("Stop the apps")
@@ -902,13 +917,8 @@ def _seed_apart(job, project, playground, place, remove=False):
         raise JobFailed(str(error)) from None
     named = [word for name in sorted(values) for word in ("-e", name)]
     named += [word for name in places.CLEARED if name not in values for word in ("-e", f"{name}=")]
-    try:
-        job.exec([*COMPOSE, "run", "--rm", "--no-deps", *(["--pull=missing"] if remove else []), *named, playground["seed"],
-                  *(["--remove"] if remove else [])],
-                 env=values)
-    except JobFailed as failed:   # "[seed] ✗ <why>": its reason, as a start says it
-        _stop_seed(job, playground)
-        raise JobFailed(_seed_reason(str(failed), failed.code)) from None
+    _run_seed(job, playground, [*COMPOSE, "run", "--rm", "--no-deps", *(["--pull=missing"] if remove else []), *named,
+                                playground["seed"], *(["--remove"] if remove else [])], env=values)
 
 
 def _connected(uid, gateway):
@@ -964,7 +974,7 @@ def _deploy(project, pid, accept, place, reseed, remove=False):
     seeds = reseed or not recorded
     plan = _place_plan(project, "playground", pid, found, addon, now, state, seeds)
     layers.check(project, plan, accept)
-    delete = _leaving(project, state, plan, remove and not reseed)
+    delete = _leaving(project, state, now[0], plan, remove and not reseed)
     gateway, uid = found["gateway"], found["platform"]["id"]
     if not reseed:
         verb, title = "start", f"{plan['label']} {playground['name']} in {found['name']}"
@@ -1004,7 +1014,7 @@ def delete_place(project, pid, place):
         raise ValueError(_gone(place)) from None
 
     def delete(job):
-        job.step("Delete what it created")
+        job.step(DELETE)
         _seed_apart(job, project, playground, place, remove=True)
     return _job(f"Delete what {playground['name']} created in {found['name']}", [delete], pid, "delete",
-                ["Delete what it created"], [None])
+                [DELETE], [None])

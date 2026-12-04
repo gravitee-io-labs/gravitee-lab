@@ -118,6 +118,10 @@ class Preparing(Case):
         support.Repo.git_in(other, "push", "--quiet", "origin", "v3.0.0")
         with self.assertRaisesRegex(release.ReleaseError, "not greater than the latest tag v3.0.0"):
             self.release("2.0.0")
+        self.repo.git("tag", "-d", "v3.0.0")
+        self.repo.git("tag", "-a", "v3.0.0", "-m", "a local one")   # git refuses to replace it, and says so only when not quiet
+        with self.assertRaisesRegex(release.ReleaseError, r"The tag v3\.0\.0 here differs.*git tag -d v3\.0\.0,"):
+            self.release("4.0.0")
 
     def test_a_version_that_is_not_three_numbers_is_refused(self):
         for bad in ("", "1", "1.2", "1.2.3.4", "v1.2.3", "1.2.x", "01.2.3", "1.2.3-rc1", "1.2.3\n", "-1.0.0", "1e3.0.0", "1." + "9" * 12 + ".0"):
@@ -275,6 +279,9 @@ class Command(Case):
     def test_a_refusal_is_one_line_on_standard_error_and_exit_2(self):
         code, out, err = self.run_main("1.2")
         self.assertEqual((code, out, err), (2, "", "VERSION is three numbers, for example 1.5.0.\n"))
+        for error in (OSError("disk full"), release.gitx.CatalogError("git_failed", "disk full", 502)):
+            self.patch(release, "release", side_effect=error)
+            self.assertEqual(self.run_main("1.0.0")[0::2], (2, "disk full\n"))
 
     def test_a_usage_mistake_is_exit_2_too(self):
         out, err = io.StringIO(), io.StringIO()
@@ -292,6 +299,15 @@ class Version(unittest.TestCase):
         new, old = release.edit_version(text, "1.1.0")
         self.assertEqual(old, "1.0.0")
         self.assertEqual(new, text.replace("  version: 1.0.0", "  version: 1.1.0"))
+
+    def test_a_quoted_block_key_or_version_key_is_read_as_yaml_reads_it(self):
+        for block in ('"x-gravitee-catalog":', "'x-gravitee-catalog':", "x-gravitee-catalog:"):
+            for key in ('"version"', "'version'", "version"):
+                with self.subTest(block=block, key=key):
+                    text = f"{block}\n  id: a\n  {key}: 1.0.0   # raised by make release\n"
+                    new, old = release.edit_version(text, "1.1.0")
+                    self.assertEqual(old, "1.0.0")
+                    self.assertEqual(new, text.replace("1.0.0", "1.1.0"))
 
     def test_a_hostile_file_costs_little(self):
         import time

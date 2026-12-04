@@ -39,14 +39,14 @@ from ..catalogs.report import ERROR, WARNING, Problem, render
 from ..catalogs.rules import secrets
 from ..catalogs.tree import ListTree, read_inside
 from ..paths import CORE_FILE, KINDS, NOUNS, ROOT
-from .project import PAGES, REACH_LIMIT, TEXT_LIMIT, _read as read_project_file, apart, brought, conflict_id, forget, loaded
+from .project import (PAGES, REACH_LIMIT, TEXT_LIMIT, _read as read_project_file, apart, brought, conflict_id, forget, loaded,
+                      steps)
 
 # What x-gravitee can say, of any item: a key outside it is read by nothing, and so does nothing (a typo, or a key
 # the Lab UI does not know)
 META = {"kind", "name", "description", "category", "conflicts", "requires", "tags", "source", "duration", "first_start",
         "accounts", "consoles", "terminal", "gateway", "tested", "host_access", "copy_of", "private_from", "private_id"}
 KEY_OF = {"gateway": "addon", "tested": "playground", "terminal": "playground"}   # the keys that only one kind of item reads
-PARTS = {"consoles": ("console", "as")}   # the keys of an entry of a list written as a mapping: a persona's console
 # How long a guide takes or a first start takes, as the page says it: "35 min", "1 h", "1 h 30 min"
 DURATION = re.compile(r"(?:\d+ h(?: \d{1,2} min)?|\d+ min)")
 # What x-gravitee.requires can ask for: add-ons and setups are included instead
@@ -57,7 +57,6 @@ FRONTMATTER = re.compile(r"\A\s*---\n(.*?)\n---[ \t]*(?:\n|\Z)", re.S)   # the h
 AGENTS, CLAUDE = "AGENTS.md", "CLAUDE.md"   # what an agent reads, and the file that sends Claude Code to it
 NOT_SCANNED = {"local", "plugins", "node_modules", "venv", "__pycache__"}   # folders without files of the project
 FEATURE = re.compile(r"[a-z0-9]+(?:[.-][a-z0-9]+)*")   # a license feature, as the license model writes it
-STEP = re.compile(r"^## (\d+)\.", re.M)   # a numbered section of a guide: one of its steps
 # The end of a link of a guide: the title marked reads after its address ("…", '…' or (…)), then the parenthesis that closes it
 TITLE = r"""(?:\s+("[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
 ACTION = re.compile(r'\]\(action:([^)"]*?)' + TITLE)   # an action link of a guide, [text](action:id)
@@ -75,6 +74,10 @@ RUN_BLOCK = re.compile(r"^(?:```|~~~)[ \t]*run\b", re.M)   # a guide's block tha
 # Where a depth mistake in an anchor shows: a unit's folder sits five folders under the project
 SEEDER_FROM_A_UNIT, PLUGINS_FROM_A_UNIT = "../../../../../seeder", "../../../../../plugins/{}"
 SEED_ENTRIES = understood.SEED_ENTRIES   # as many entries of a seed folder as the screen reads
+# How a unit writes an include list the Lab follows, told when it wrote one the Lab does not
+INCLUDE_RULE = ("an include is a list under include: of plain file names, one on each line (- ../../addons/other/compose.yml), "
+                "each the file of a unit of this catalog or of one it declares: no absolute path, address, ~ or variable, "
+                "no list in braces and no other file")
 
 
 class Unavailable(Exception):
@@ -369,7 +372,7 @@ def _guide(folder, accounts=()):
     several accounts of that user), and its copy fields a text to copy. A guide that is no plain file, or is over 1 MB, is
     not read (`_not_read` says so)."""
     text = _read(folder / "guide.md") or ""
-    numbers = [int(n) for n in STEP.findall(text)]
+    numbers = [number for number, _ in steps(text)]
     if numbers != list(range(1, len(numbers) + 1)):
         yield f"guide.md: number its steps 1, 2, 3 in order, not {', '.join(map(str, numbers))}"
     # An action link whose id is none is shown as plain text: say so, before it is shared
@@ -428,12 +431,12 @@ def _consoles(playground, project):
             yield f"x-gravitee.consoles: {name} is listed twice" + (f" as {user}" if user else "")
         if user is not None and user not in users:
             yield f"x-gravitee.consoles: {name} is shown as {user}, which is no username of its accounts"
+    if not project["core_loaded"]:   # without the core, no service is known: its problem is the one to fix
+        return
     mine = {("playground", playground["id"]), *(("addon", aid) for aid in playground["addons"])}
     for name in frames.names(consoles):
         service = project["services"].get(name)
         owner = service and (service["owner"]["kind"], service["owner"]["id"])
-        if not project["core_loaded"]:   # without the core, no service is known: its problem is the one to fix
-            continue
         if not service or not service["consoles"] or not (owner[0] == "platform" or owner in mine):
             yield f"x-gravitee.consoles: {name} is not a service with a console that this playground runs"
         elif owner[0] == "platform" and not _frameable(service):
@@ -485,19 +488,18 @@ def _unit(kind, uid, project, raw, context=None):
     meta = _meta(raw[path])   # not a mapping: the project says so, and nothing of it is read
     unit = project[f"{kind}s"][uid]
     inert = bool(unit.get("blocked"))   # it cannot start: it has no services in the project, and what it writes is read here
-    if inert and not unit.get("services"):
-        unit = {**unit, "services": _written(unit, raw)}
+    names = _own_services(unit, raw)
     yield from _metadata(kind, meta, project["categories"])
     yield from _level(meta.get("requires"))
     if not inert:
         yield from _together(project, _brings(unit))
-    yield from _images(raw[path], unit.get("services", []))
+    yield from _images(raw[path], names)
     if kind != "setup":
         yield from _readme(kind, uid)
     if kind == "playground":
         yield from _listing(meta)
-    yield from _restart(raw[path], unit.get("services", []))
-    yield from _labeled(raw[path], unit.get("services", []))
+    yield from _restart(raw[path], names)
+    yield from _labeled(raw[path], names)
     if kind == "addon":
         yield from _conflicts(unit)
         yield from _license(unit["requires"])
@@ -510,9 +512,12 @@ def _unit(kind, uid, project, raw, context=None):
         yield from _playground(unit, project, inert)
 
 
-def _written(unit, raw):
-    """The services a unit writes itself, as its file says them: a unit that cannot start has none in the project, but it is
-    still checked for what it wrote. Not the core's, and not those of the units it includes."""
+def _own_services(unit, raw):
+    """The services a unit defines itself: its services in the project, or, for a unit that cannot start (it has none
+    there), the ones its file writes, since it is still checked for what it wrote. Not the core's, and not those of the
+    units it includes."""
+    if unit.get("services") or not unit.get("blocked"):
+        return unit.get("services") or []
     core = set((raw.get(CORE_FILE) or {}).get("services") or {})
     theirs = {name for file in _included(unit) if file in raw for name in (raw[file].get("services") or {})}
     return [name for name in ((raw.get(unit["file"]) or {}).get("services") or {}) if name not in core | theirs]
@@ -550,7 +555,7 @@ def _publishers(project, raw, sharing=None, order=None):
     yield CORE_FILE, "platform", [], _published(core, core.get("services") or {})
     for unit in units:
         theirs = set().union(*(added.get(paths.unit_file("addon", uid), set()) for uid in brought(unit)))
-        names = unit["services"] or (_written(unit, raw) if unit.get("blocked") else [])
+        names = _own_services(unit, raw)
         yield unit["file"], unit["kind"], _brings(unit), _published(raw[unit["file"]], names) | (added[unit["file"]] - theirs)
 
 
@@ -656,26 +661,22 @@ def _agents():
 def _contract_keys(core):
     """What the core says of the contract it keeps with the catalogs: the seeder image, the one image a seed service
     may have (N01), a repository without a tag."""
-    meta = core.get("x-gravitee") if isinstance(core.get("x-gravitee"), dict) else {}
+    meta = _meta(core)
     seeder = meta.get("seeder") if isinstance(meta.get("seeder"), dict) else {}
     if not (isinstance(seeder.get("image"), str) and SEEDER_IMAGE.fullmatch(seeder["image"])):
         yield ("x-gravitee.seeder.image is missing or is no repository: write the seeder's image without a tag, such as "
                "ghcr.io/owner/repo/seeder, the only image a seed service may have")
 
 
-def _within(path, root):
-    return bool(path) and bool(root) and (path == root or path.startswith(root.rstrip("/") + "/"))
-
-
-def _geometry(unit, config, folder, declared, anchors):
-    """Where the paths of a unit's own services lead: a bind source or a build context that is neither in the unit's
-    folder nor an anchor (the seeder, a plugin folder, and for a bind the folder of a unit it includes) is outside, which the
-    policy refuses with its own line; this one says the fix. It is the copied `../../seeder`, three folders short, that would
-    otherwise be a Compose error or an empty folder that Docker makes as root. What a service says why it takes
-    (`host_access`) is the policy's. Only a path that a depth mistake could have made is told: one in the project, or one
-    named like an anchor."""
+def _geometry(names, config, folder, declared, anchors):
+    """Where the paths of a unit's own services (`names`, _own_services) lead: a bind source or a build context that is
+    neither in the unit's folder nor an anchor (the seeder, a plugin folder, and for a bind the folder of a unit it
+    includes) is outside, which the policy refuses with its own line; this one says the fix. It is the copied
+    `../../seeder`, three folders short, that would otherwise be a Compose error or an empty folder that Docker makes as
+    root. What a service says why it takes (`host_access`) is the policy's. Only a path that a depth mistake could have
+    made is told: one in the project, or one named like an anchor."""
     unit_root = os.path.realpath(folder)
-    for name in unit.get("services") or []:
+    for name in names:
         service = ((config or {}).get("services") or {}).get(name) or {}
         if name in declared:
             continue
@@ -688,8 +689,8 @@ def _geometry(unit, config, folder, declared, anchors):
             if "://" in source or source.startswith("git@"):   # a source of git: the policy pins it (T18), no folder is meant
                 continue
             real = os.path.realpath(source)
-            if _within(real, unit_root) or _within(real, anchors["seeder"]) \
-                    or any(_within(real, root) for root in anchors["plugins"] + (anchors["closure"] if bind else [])):
+            if paths.under(real, unit_root) or paths.under(real, anchors["seeder"]) \
+                    or any(paths.under(real, root) for root in anchors["plugins"] + (anchors["closure"] if bind else [])):
                 continue
             fix = _fix(real, anchors)
             if fix:
@@ -704,7 +705,7 @@ def _fix(real, anchors):
         return f"the seeder is {SEEDER_FROM_A_UNIT} from the folder of a unit"
     if os.path.basename(os.path.dirname(real)) == "plugins":
         return f"the plugin folder of {base} is {PLUGINS_FROM_A_UNIT.format(base)} from the folder of a unit"
-    if _within(real, anchors["project"]):
+    if paths.under(real, anchors["project"]):
         return ("keep what it reads in its own folder, or reach a place of the engine that units may use: the seeder, "
                 f"{SEEDER_FROM_A_UNIT}, or a plugin folder, {PLUGINS_FROM_A_UNIT.format('<product>')}")
     return None
@@ -787,9 +788,7 @@ def _screen_notes(text, file):
                "Compose reads that file into the environment, where the Lab cannot see it. Write the settings under "
                "environment: instead")
     if "include" in spelled and include in reasons:
-        yield ("an include is a list under include: of plain file names, one on each line (- ../../addons/other/compose.yml), "
-               "each the file of a unit of this catalog or of one it declares: no absolute path, address, ~ or variable, "
-               "no list in braces and no other file")
+        yield INCLUDE_RULE
     if "extends" in spelled:
         yield "extends of another file is refused: include the unit that has the service, or write the service out"
     yield ("the screen reads words, not YAML: include:, extends:, env_file: and label_file: are read as the keys they spell "
@@ -801,16 +800,13 @@ def _unsafe_notes(file, reach, shown):
     """What an author is told when a unit is refused for what its closure reaches (T19, T25): the file that the Lab does not
     follow, and why. A unit that is itself the file (its own include list is not one the Lab can follow) or whose own .env is
     no plain file is told so; an included unit that is blocked is told by T25."""
-    include = ("an include is a list under include: of plain file names, one on each line (- ../../addons/other/compose.yml), "
-               "each the file of a unit of this catalog or of one it declares: no absolute path, address, ~ or variable, "
-               "no list in braces and no other file")
     for found in (reach or {}).get("unsafe") or ():
         name = shown(found)
         mine = posixpath.dirname(found) == posixpath.dirname(file)
         if found == (reach or {}).get("bomb"):
             yield f"its includes reach more than {REACH_LIMIT} files in all, which is taken for a bomb: include fewer"
         elif found == file:
-            yield include
+            yield INCLUDE_RULE
         elif found.endswith("/.env"):
             yield ("its .env is a link or a pipe: make it a plain file" if mine else
                    f"includes a unit whose .env ({name}) is a link or a pipe: make it a plain file")
@@ -824,10 +820,10 @@ def _unsafe_notes(file, reach, shown):
 # ---------------------------------------------------------------------------------------------------------------------
 
 def _lock():
-    """(contract, contract_min, {(kind, name): since}) of contract.lock, or None when the file is not there or not the
-    engine's: one line for each item with the level it appeared at (`understood.lock`)."""
-    found = understood.lock(ROOT)
-    return (found.contract, found.contract_min, found.rows) if found else None
+    """contract.lock as `understood.lock` reads it (its levels, and the level each item appeared at), or None when the file
+    is not there or not the engine's. Its own function, so that a test gives the check a lock without giving it to the
+    project too."""
+    return understood.lock(ROOT)
 
 
 def _used(units, raw, inputs, rows):
@@ -839,8 +835,8 @@ def _used(units, raw, inputs, rows):
     for kind, uid, unit in units:
         folder = ROOT / paths.unit_folder(kind, uid) if kind == "playground" else None
         found |= understood.items(raw.get(unit["file"]) or {}, folder, kind, ROOT)
-        found |= {("core.variable", name) for name in (inputs.get("references") or {}).get(unit["file"], ())}
-        found |= {("core.image_variable", name) for name in (inputs.get("references") or {}).get(unit["file"], ())}
+        found |= {(what, name) for name in (inputs.get("references") or {}).get(unit["file"], ())
+                  for what in ("core.variable", "core.image_variable")}
         if kind == "playground" and RUN_BLOCK.search((inputs.get("guides") or {}).get(uid) or ""):
             found.add(("guide.block", "run"))
     return {item: rows[item] for item in found if item in rows}
@@ -859,6 +855,12 @@ def _catalog_keys(meta, rows):
         found.add(("catalog.key", f"{manifest.BLOCK}.{key}"))
         found |= {("catalog.key", f"{manifest.BLOCK}.{key}.{part}") for part in parts}
     return {item: rows[item] for item in found if item in rows}
+
+
+def _levels(units, raw, inputs, meta, rows):
+    """{item: the level it appeared at} of what these units use (`_used`) and the keys of their catalog.yml
+    (`_catalog_keys`): what `lab` must be the highest of."""
+    return {**_used(units, raw, inputs, rows), **_catalog_keys(meta, rows)}
 
 
 def _not_understood(kind, uid, config, partial=False):
@@ -882,7 +884,7 @@ def needed_lab(units, raw, inputs, meta=None):
     locked = _lock()
     if locked is None:
         return None
-    return max({**_used(units, raw, inputs, locked[2]), **_catalog_keys(meta, locked[2])}.values(), default=1)
+    return max(_levels(units, raw, inputs, meta, locked.rows).values(), default=1)
 
 
 def folder_lab(folder):
@@ -925,11 +927,10 @@ def _lab_lines(meta, units, raw, inputs):
     if locked is None:
         yield f"{LOCK_FILE} is not there or cannot be read, so `lab` cannot be verified"
         return
-    contract, _, rows = locked
-    used = {**_used(units, raw, inputs, rows), **_catalog_keys(meta, rows)}
+    used = _levels(units, raw, inputs, meta, locked.rows)
     needed = max(used.values(), default=1)
     fix = "older Gravitee Labs read it. Fix: run catalog.py upgrade --write, which writes it"
-    if type(level) is int and level > contract:
+    if type(level) is int and level > locked.contract:
         yield f"lab is {level}, more than any Gravitee Lab reads: {fix}"
     elif level != needed:
         at = [item for item, since in used.items() if since == needed]
@@ -1096,11 +1097,6 @@ def _history(ns):
     return read
 
 
-def _in_catalog(kind, name):
-    """The file of an item in its catalog, relative to the catalog."""
-    return f"setups/{name}.yml" if kind == "setup" else f"{kind}s/{name}/compose.yml"
-
-
 def _renamed_lines(meta, units, reads=None, history=None, outside=()):
     """What catalog.yml renames, against what the catalog holds: an old item is no item of it, and the item a chain of renames
     ends at is one. An old setting is read by no item any more (`reads`: {unit file: [settings]}), since the Lab renames it in
@@ -1117,7 +1113,7 @@ def _renamed_lines(meta, units, reads=None, history=None, outside=()):
     for old in sorted(pairs):
         if old in have:
             yield f"renamed.items: {old} is an item of this catalog: what is renamed away cannot be there too"
-    for new in sorted({manifest._chain_end(pairs, old) for old in pairs} - {None}):
+    for new in sorted({manifest.chain_end(pairs, old) for old in pairs} - {None}):
         if new not in have:
             yield f"renamed.items: {new} is not an item of this catalog"
     settings = renamed.get("settings") or {}
@@ -1129,14 +1125,14 @@ def _renamed_lines(meta, units, reads=None, history=None, outside=()):
         if readers:
             yield (f"renamed.settings: {old} is still read by {', '.join(readers)}: the Lab renames it in the .env of every item "
                    f"of the catalog, so read {settings[old]} there")
-    for old, new in sorted((renamed.get("items") or {}).items()):
+    for old, new in sorted(pairs.items()):
         if history is None or new not in have:
             continue
         kind, _, away = old.partition(":")
-        if history(_in_catalog(kind, new.partition(":")[2])) is not None:
+        if history(paths.in_catalog(kind, new.partition(":")[2])) is not None:
             yield (f"{WARNING_MARK}renamed.items: {new} is a name an earlier release gave another item: who updates from that "
                    f"release has both, so {old} is removed there, not renamed")
-        found = history(_in_catalog(kind, away), _in_catalog(kind, new.partition(":")[2]))
+        found = history(paths.in_catalog(kind, away), paths.in_catalog(kind, new.partition(":")[2]))
         if found is None:
             continue
         before, there, now = found
@@ -1208,11 +1204,10 @@ def catalog_problems(ns, project=None, inputs=None):
             except RecursionError:   # a file nested deeper than anyone writes one: it is said, not left to stop the check
                 here.append("is nested too deep to be checked")
             if kind != "setup":
-                written = unit if unit.get("services") or not unit.get("blocked") else {**unit, "services": _written(unit, raw)}
                 roots = _roots(file, _included(unit), products)
                 said_why = _meta(raw.get(file)).get("host_access")
-                here += _geometry(written, (inputs.get("configs") or {}).get(file), ROOT / paths.unit_folder(kind, uid),
-                                  said_why if isinstance(said_why, dict) else {},
+                here += _geometry(_own_services(unit, raw), (inputs.get("configs") or {}).get(file),
+                                  ROOT / paths.unit_folder(kind, uid), said_why if isinstance(said_why, dict) else {},
                                   {**_anchors(products), "closure": roots["closure"]})
         found += [(where, line) for line in here]
     for problem in (project.get("catalog_problems") or {}).get(ns, ()):
@@ -1252,8 +1247,7 @@ def compose_missing():
     if compose.plugin() is None:
         return NO_COMPOSE
     code, out, _ = compose.run([*compose.COMPOSE, "version", "--short"], timeout=20, environ=compose.scrubbed_environment())
-    found = re.match(r"v?(\d+)\.", out.strip()) if code == 0 else None
-    return None if found and int(found.group(1)) >= 5 else NO_COMPOSE
+    return NO_COMPOSE if code != 0 or compose.too_old(out.strip()) else None
 
 
 @contextlib.contextmanager
@@ -1386,7 +1380,7 @@ def audit_units(ns, project, inputs):
         written = (raw.get(unit["file"]) or {}).get("services")
         if not isinstance(written, dict):
             continue
-        names = unit.get("services") or (_written(unit, raw) if unit.get("blocked") else [])
+        names = _own_services(unit, raw)
         folder = os.path.join(os.fspath(ROOT), posixpath.dirname(unit["file"]))
         rows.append({"kind": kind, "id": paths.split_ref(uid)[1], "file": unit["file"][len(base):],
                      "config": {"services": {name: _spelled(written[name], folder) for name in names
@@ -1420,7 +1414,7 @@ def _blocked(reason, codes, ns, file):
     if not found or len({fixes.get(code, "") for code, _ in found}) > 1:
         return "", reason
     code, fields = found[0]
-    fields = {"NS": ns.upper().replace("-", "_"), "file": file, **fields}
+    fields = {"NS": trust.env_name(ns), "file": file, **fields}
     fix = re.sub(r"\{(\w+)\}", lambda blank: str(fields.get(blank.group(1), blank.group(0))), fixes.get(code, ""))
     return code, f"{reason}. Fix: {fix}" if fix and "{" not in fix else reason
 
@@ -1478,7 +1472,7 @@ def problems(sharing=None):
         kind, uid = paths.unit_of(sharing) or (None, None)
         if kind:
             found += [(sharing, message) for message in _unit(kind, uid, project, raw)]
-            if kind == "playground":
+            if kind == "playground" and sharing in raw:   # Compose could not read it: _noticed says why
                 found += [(sharing, message) for message in _alone(project["playgrounds"][uid])]
             extra = list(_ports(project, raw, sharing))
     return [*_noticed(project, raw, found, {CORE_FILE, sharing}), *found, *extra, *_skills(), *_agents()]

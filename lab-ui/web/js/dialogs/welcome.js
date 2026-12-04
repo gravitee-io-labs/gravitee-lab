@@ -4,8 +4,8 @@
 // it on your machine, unless where API Management runs was chosen on this machine already; the info button of the menu on How it works, or on
 // your machine while a line of it is red; the notices about Docker on your machine. What it says follows the lab while it is open.
 
-import { $, esc, icon, setHTML, recall, remember, api, store } from "../core.js";
-import { paintBusy, licenseForm, contentLead, setOff, statusHtml, progressBar, paintProgress, safeHref } from "../components/ui.js";
+import { $, esc, icon, setHTML, recall, remember, store } from "../core.js";
+import { paintBusy, LICENSE_FORM, contentLead, setOff, statusHtml, progressBar, paintProgress, safeHref, menuLogo } from "../components/ui.js";
 import { runPlatform, showOutput } from "../activity/jobs.js";
 import { CHOICES, coreOf, onCloud, movable, linkedPlaces, chooseCore, environmentControl, pickEnvironment, runCore, gatewayWhy } from "../platform/core-choice.js";
 import { License } from "./license.js";
@@ -43,10 +43,6 @@ const FLOW = [["Start or Stop", false], [".lab/on.yml", true], ["docker compose 
 // A page's name leads to it
 const page = (name, hash) => `<a class="text-link" href="${hash}">${name}</a>`;
 
-// Whether a person is invited to a Gravitee Cloud account: not with a license, nor as a Gravitee employee (GRAVITEE_EMPLOYEE), nor before
-// the license is read
-let invited = false;
-
 // Where API Management runs, as two cards of one choice. Gravitee Cloud says what it needs before it can be chosen (an account, an
 // environment set up), or the environment it is, with the picker of the linked ones when there are several; a person with no license, and
 // no Gravitee employee, is invited to an account.
@@ -63,7 +59,7 @@ function coreChoice() {
       <span class="core-card-text"><strong>${choice.card}</strong><span>${esc(choice.text(product()))}</span>${
         key === "cloud" && where ? `<span class="core-card-where">${where}</span>` : ""}</span></label>`;
   };
-  const invite = !store.platforms.length && invited
+  const invite = !store.platforms.length && License.invites()
     ? `<a class="text-link" href="${REGISTER}" target="_blank" rel="noopener">Create a Gravitee Cloud account</a>` : "";
   const more = picker || invite ? `<div class="core-more">${picker}${invite}</div>` : "";
   return `<div class="core-cards" role="radiogroup" aria-labelledby="welcome-core">${card("machine")}${card("cloud")}</div>${more}`;
@@ -130,8 +126,7 @@ function stepOf(id) {
   return failure() ? { state: "attention", line: "Did not start" } : { state: "todo", line: "Not started yet" };
 }
 
-const TITLE = { machine: "Your machine", core: () => product(), start: "Start" };
-const title = (id) => (typeof TITLE[id] === "function" ? TITLE[id]() : TITLE[id]);
+const title = (id) => (id === "core" ? product() : { machine: "Your machine", start: "Start" }[id]);
 
 function railHtml() {
   const mark = (id, i, { state }) => ({ done: icon("check"), attention: icon("alert"), checking: '<span class="spinner" aria-hidden="true"></span>' }[state]
@@ -143,7 +138,7 @@ function railHtml() {
       <span class="welcome-mark">${mark(id, i, step)}</span>
       <span class="welcome-step-text"><strong>${esc(title(id))}</strong><span>${esc(step.line)}</span></span></button></li>`;
   }).join("");
-  return `<button type="button" class="welcome-step guide" data-step="guide"${current === "guide" ? ' aria-current="step"' : ""}>
+  return `<button type="button" class="welcome-step" data-step="guide"${current === "guide" ? ' aria-current="step"' : ""}>
       <span class="welcome-mark">${icon("book")}</span><span class="welcome-step-text"><strong>How it works</strong><span>Layers, Start and Stop, pages</span></span></button>
     <ol class="welcome-steps">${items}</ol>`;
 }
@@ -168,7 +163,7 @@ function startPanel() {
   const cloud = onCloud(), why = failure();
   const unlicensed = store.state?.license?.status === "none";
   const license = unlicensed ? `<div class="welcome-license">${icon("key")}<span>No license: Enterprise features are off</span>
-      <button class="btn" ${licenseForm()}>Set license</button></div>` : "";
+      <button class="btn" ${LICENSE_FORM}>Set license</button></div>` : "";
   const first = cloud ? `Start all starts the hybrid gateway of ${esc(coreOf().name)} and the rest of the platform on this machine.`
     : "Its first start downloads about 15 GB of images: about 10 to 15 minutes.";
   if (running()) {
@@ -290,8 +285,7 @@ function paintLead(actions, state) {
 function render() {
   if (!steps().includes(current) && current !== "guide") current = "machine";
   if (current !== "machine" && current !== "guide" && stepOf(current).state === "locked") current = "machine";
-  const logo = $(".welcome-logo", dialog);
-  if (!logo.firstChild) logo.innerHTML = ($(".sidebar .logo")?.outerHTML || "").replace(/<defs>[\s\S]*?<\/defs>/, "");
+  menuLogo($(".welcome-logo", dialog));
   setHTML($(".welcome-rail-steps", dialog), railHtml());
   const panel = $(".welcome-panel", dialog), cards = () => $(".core-cards", panel);
   const focused = !!cards()?.contains(document.activeElement);
@@ -368,15 +362,10 @@ async function show(step = null) {
     if (!machine.report) await refreshMachine(true);
     step = stepOf("machine").state === "done" ? "guide" : "machine";
   }
-  current = step;
-  render();
   if (!dialog.open) dialog.showModal();
-  $(".welcome-actions .btn.primary, .welcome-actions .btn:last-child", dialog)?.focus();
+  go(step);
   store.refreshPlaces();
-  api("/api/license").then((info) => {
-    invited = !info.error && !info.present && !info.employee;
-    if (dialog.open) render();
-  }, () => {});
+  License.load();   // who is invited follows the license and GRAVITEE_EMPLOYEE, read again at each opening: its notify draws this again
 }
 
 $("#welcome").addEventListener("click", () => show());

@@ -3,6 +3,7 @@ how far a job is: from what each stage waits for, known before it begins, moved 
 what Docker says of the containers. Nothing is run: a command prints lines taken from real output, and Docker is a
 fixture that follows them."""
 
+import io
 import math
 import os
 import sys
@@ -40,7 +41,7 @@ def replay(job, *outputs, code=0, refresh=None):
 
     def command(cmd, **options):
         if prepull(cmd):
-            return mock.Mock(stdout=iter([]), wait=lambda: 0, returncode=0)
+            return mock.Mock(stdout=io.StringIO(), wait=lambda: 0, returncode=0)
 
         def lines():
             for line in next(printed):
@@ -145,7 +146,7 @@ class Running(Case):
 
         def command(cmd, **options):
             asked.append(options)
-            return mock.Mock(stdout=iter(["✓ Démo\n"]), wait=lambda: 0, returncode=0)
+            return mock.Mock(stdout=io.StringIO("✓ Démo\n"), wait=lambda: 0, returncode=0)
         job = Job("Start Kazoo", [["docker", "compose", "up"]], key="addon:kazoo", verb="start")
         with mock.patch.object(jobs.compose.subprocess, "Popen", command):
             job.run()
@@ -230,15 +231,14 @@ class Cut(Case):
     container Docker says keeps restarting. Real commands run, in a session of their own."""
 
     def run_job(self, step):
-        """A job of one step, a shell script or a function, run in a thread. The output of each command it ran is closed
-        once the test ends."""
+        """A job of one step, a shell script or a function, run in a thread, ended once the test ends."""
         job = Job("Start Malt", [["sh", "-c", step] if isinstance(step, str) else step], key="addon:malt",
                   verb="start")
         spawned, spawn = [], compose.spawn
         self.patch(compose, "spawn", lambda *args, **how: spawned.append(spawn(*args, **how)) or spawned[-1])
         thread = threading.Thread(target=job.run)
         thread.start()
-        self.addCleanup(lambda: (job.cancel(), thread.join(10), [process.stdout.close() for process in spawned]))
+        self.addCleanup(lambda: (job.cancel(), thread.join(10)))
         self.spawned = spawned
         return job, thread
 
@@ -258,8 +258,11 @@ class Cut(Case):
         self.folder(compose)
         job = Job("Update", [[sys.executable, "-c", "import os; print(os.getcwd()); print(os.getsid(0) == os.getpid())"]],
                   key="lab", verb="update")
+        spawned, spawn = [], compose.spawn
+        self.patch(compose, "spawn", lambda *args, **how: spawned.append(spawn(*args, **how)) or spawned[-1])
         job.run()
         self.assertEqual((job.ok, job.lines[-2:]), (True, [str(self.root), "True"]))
+        self.assertTrue(spawned[0].stdout.closed, "its output is closed once it ended")
 
     def test_a_command_that_says_nothing_for_long_is_ended(self):
         self.patch(jobs, "SILENT", 0.3)

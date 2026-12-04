@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { El, Ev, flush, installDom, reply, text, isOff, offWhy } from "./dom-stub.mjs";
+import { El, Ev, flush, installDom, reply, text, isOff, offWhy, saving } from "./dom-stub.mjs";
 import { HOSTILE, catalog as catalogRow, content, FIRST, origin } from "./fixtures.mjs";
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
@@ -18,8 +18,9 @@ const setTimer = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...rest) => setTimer(fn, ms ?? 0, ...rest);
 const found = { answers: true, frameable: true, reason: "" };
 const JOB = { id: "ab12cd34", for: "playground:hotels", verb: "start", title: "Start Acme Hostels", done: false, ok: null, progress: null, phases: [], started: 0 };
-// What the server answers beyond a guide: the places, the checks (for the place asked) and their dialog, and every call the page made
-const server = { places: [], down: false, checks: () => [], dialog: () => null, calls: [] };
+// What the server answers beyond a guide: the places, the checks (for the place asked) and their dialog, and every call the page made.
+// `guideDown`: the guide cannot be read.
+const server = { places: [], down: false, guideDown: false, checks: () => [], dialog: () => null, calls: [] };
 const page = installDom({
   fetch: async (path, options = {}) => {
     const [route, query = ""] = path.split("?");
@@ -27,7 +28,7 @@ const page = installDom({
     if (route !== "/api/state") server.calls.push(call);
     if (route === "/api/state") return reply(store.state);
     if (route === "/api/places") return server.down ? reply({ error: "Broken" }, 500) : reply(server.places);
-    if (route.endsWith("/guide")) return reply({ markdown: "# Guide\n\n## 1. One\n\nClick it.\n" });
+    if (route.endsWith("/guide")) return server.guideDown ? reply({ error: "Broken" }, 500) : reply({ markdown: "# Guide\n\n## 1. One\n\nClick it.\n" });
     if (route.endsWith("/check")) return reply({ checks: server.checks(query), dialog: server.dialog(query) });
     if (route.endsWith("/export")) return reply(call.body?.check ? server.exported : { ...server.exported, data: btoa("PK") });
     if (route.endsWith("/standalone")) return reply(call.body?.check ? server.standalone : { ...server.standalone, data: btoa("PK") });
@@ -44,7 +45,8 @@ globalThis.DOMPurify = { addHook() {}, sanitize: (html) => html };
 page.doc.head.append = (script) => { queueMicrotask(() => script.onload()); };
 globalThis.scrollBy = () => {};   // the guide of a playground that does not run comes into view under the page's head
 const { router, store } = await import("../../../web/js/core.js");
-const { playgroundPage, confirmStart, seeded } = await import("../../../web/js/pages/playground.js");
+const { playgroundPage } = await import("../../../web/js/pages/playground.js");
+const { seeded, startPlayground } = await import("../../../web/js/platform/places.js");
 
 const HEALTHY = { key: "healthy", label: "Healthy", running: true };
 const STOPPED = { key: "stopped", label: "Stopped", running: false };
@@ -175,6 +177,18 @@ test("a playground without a guide is the same page: the guide's place says so",
   await draw("no-guide");
   assert.ok(section.querySelector(".pg-split"));
   assert.match(section.querySelector("#pg-guide").innerHTML, /No guide/);
+  // A guide that cannot be read says why, and is read again at the next render
+  const before = store.state, asked = () => server.calls.filter((call) => call.path === "/api/playgrounds/flaky/guide").length;
+  store.state = { ...before, playgrounds: [...before.playgrounds, { ...PLAYGROUNDS[3], id: "flaky", guide: "flaky-v1" }] };
+  server.guideDown = true;
+  await draw("flaky");
+  assert.match(text(section.querySelector("#pg-guide")), /Broken/);
+  server.guideDown = false;
+  playgroundPage.render(store.state);
+  await flush();
+  assert.ok(section.querySelector("#pg-guide .guide-nav"), "the guide is drawn");
+  assert.equal(asked(), 2);
+  store.state = before;
 });
 
 test("before it runs there is no split and no Open: its details and its Start", async () => {
@@ -351,11 +365,20 @@ test("a place kept for a platform that is still being read, or cannot be used, i
 test("a platform that was still being read is read again until it has answered: the place kept comes back by itself", async () => {
   await visit({ ...off }, { kept: DEV.id, places: [UNREAD("Loading")] });
   assert.deepEqual(buttons(), [["Deploy to My Account", ""], ["Start", "Loading"]]);
-  server.places = PLACES;
+  server.down = true;
+  const errors = console.error;
+  console.error = () => {};
   server.calls = [];
-  mock.timers.tick(5000);
+  mock.timers.tick(2000);
   await flush();
   assert.equal(reads("/api/places").length, 1, "it asks again by itself");
+  server.down = false;
+  console.error = errors;
+  server.places = PLACES;
+  server.calls = [];
+  mock.timers.tick(2000);
+  await flush();
+  assert.equal(reads("/api/places").length, 1, "and again after a read that failed, well before the page's own refresh");
   playgroundPage.render(store.state);   // the router draws the page when the places change
   await flush();
   assert.deepEqual(buttons(), [["Deploy to Development (My Account)", ""], ["Start", ""]]);
@@ -856,13 +879,23 @@ test("with a record on This machine alone, Stop is today's: no place named", asy
 
 // --- Start, which stops another playground ------------------------------------------------------------------------------------------
 
+// The Start of This machine (no platform registered) of Acme Bakery, with `dialog` the plan the checks read and `offer` the start that
+// switches its images, if any. What it posts once the dialogs are answered (`startsSent`): the bodies of its POST /start, none when
+// canceled
+const BAKERY = { kind: "playground", id: "bank", name: "Acme Bakery" };
+async function startBakery(dialog, offer) {
+  server.calls = [];
+  startPlayground({ ...BAKERY, action: { do: "start", label: "Start", enabled: true, reason: null, dialog: null, offer } }, dialog);
+  await flush();
+}
+const startsSent = () => posts("/api/playgrounds/bank/start").map((c) => c.body);
+const NO_PLATFORM = { platforms: [], places: [] };
+
 test("a start that stops a playground asks what to do with what it created, as its Stop does, and says nothing when there is nothing to choose", async () => {
-  await visit({});   // Acme Hostels is on, and created 12 APIs
-  const other = { kind: "playground", id: "bank", name: "Acme Bakery" };
+  await visit({}, NO_PLATFORM);   // Acme Hostels is on, and created 12 APIs
   const goes = { kind: "playground", id: "hotels", name: "Acme Hostels apps" };
   const keeps = [{ kind: "data", id: "hotels", name: "What Acme Hostels created in Gravitee" }];
-  const asked = confirmStart(other, "Start", dialogOf({ stops: [goes], starts: [{ kind: "playground", id: "bank", name: "Acme Bakery apps" }], keeps }));
-  await flush();
+  await startBakery(dialogOf({ stops: [goes], starts: [{ kind: "playground", id: "bank", name: "Acme Bakery apps" }], keeps }));
   assert.equal(effects().title, "Start Acme Bakery");
   assert.deepEqual(effects().steps.map(([label]) => label), ["Stops", "Starts", "Deploys to"], "the steps are the start's own");
   assert.deepEqual(choices(), [["Keep what it created", "", []], ["Delete what it created", "", [["Deletes", ["12 APIs"]]]]]);
@@ -870,62 +903,65 @@ test("a start that stops a playground asks what to do with what it created, as i
   picks.onchange();
   assert.equal(text(page.ids["choice-ok"]), "Start and delete");
   await answer(true);
-  assert.deepEqual(await asked, { accept: ["playground:hotels"], remove: true });
+  assert.deepEqual(startsSent(), [{ accept: ["playground:hotels"], remove: true }]);
   second = false;
-  // Kept is the first choice, and the answer says so
-  const again = confirmStart(other, "Start", dialogOf({ stops: [goes], keeps }));
-  await flush();
+  // Kept is the first choice, and the answer says so: nothing is deleted
+  await startBakery(dialogOf({ stops: [goes], keeps }));
   await answer(true);
-  assert.deepEqual(await again, { accept: ["playground:hotels"], remove: false });
-  const canceled = confirmStart(other, "Start", dialogOf({ stops: [goes], keeps }));
-  await flush();
+  assert.deepEqual(startsSent(), [{ accept: ["playground:hotels"] }]);
+  await startBakery(dialogOf({ stops: [goes], keeps }));
   await answer(false);
-  assert.equal(await canceled, null);
-  // Nothing created by what goes, or no playground that goes: the dialog of the plan is enough
-  assert.equal(await confirmStart(other, "Start", dialogOf({ stops: [] })), undefined);
-  assert.equal(await confirmStart(other, "Start", dialogOf({ keeps: [{ kind: "data", id: "unknown", name: "x" }] })), undefined);
+  assert.deepEqual(startsSent(), [], "canceled, it starts nothing");
+  // Nothing created by what goes, or no playground that goes: the dialog of the plan is enough, with no choice
+  for (const dialog of [dialogOf({ stops: [] }), dialogOf({ keeps: [{ kind: "data", id: "unknown", name: "x" }] })]) {
+    await startBakery(dialog);
+    assert.equal(picks.classList.contains("single"), true, "one option: the plan's");
+    assert.deepEqual(effects().steps.map(([label]) => label), ["Deploys to"]);
+    await answer(true);
+    assert.deepEqual(startsSent(), [{ accept: [] }]);
+  }
   await leave();
 });
 
 test("a start on images it was not tested with is the start that switches them, as when it must, with a second button that keeps them", async () => {
-  await visit({});
-  const other = { kind: "playground", id: "bank", name: "Acme Bakery" };
+  await visit({}, NO_PLATFORM);
   const row = { kind: "version", id: "APIM", name: "API Management amp-demo-latest → 4.13.0-alpha.3" };
   const offer = dialogOf({ starts: [{ kind: "playground", id: "bank", name: "Acme Bakery apps" }], versions: [row],
     restarts: [{ kind: "service", id: "apim-gateway", name: "Gateway (API Management)" }] });
-  const asked = confirmStart(other, "Start", dialogOf({}), { offer });
-  await flush();
+  await startBakery(dialogOf({}), offer);
   assert.equal(effects().title, "Start Acme Bakery");
   assert.deepEqual(effects().steps.map(([label]) => label), ["Starts", "Changes versions", "Restarts", "Deploys to"], "the steps of the start that switches");
   assert.deepEqual([text(page.ids["choice-ok"]), text(page.ids["choice-alt"]), page.ids["choice-alt"].hidden], ["Switch and start", "Start without switching", false]);
   assert.equal(page.ids["choice-ok"].className.includes("danger"), false, "nothing goes back");
   await answer(true);
-  assert.deepEqual(await asked, { accept: ["version:APIM"], remove: false, switch: true });
-  // Without switching: the start's own dialog, and nothing of the versions sent back
-  const kept = confirmStart(other, "Start", dialogOf({ stops: [{ kind: "addon", id: "kazoo", name: "Kazoo" }] }), { offer });
-  await flush();
+  assert.deepEqual(startsSent(), [{ accept: ["version:APIM"], switch: true }]);
+  // Without switching: the start's own dialog, and nothing of the versions sent back, with no second dialog
+  await startBakery(dialogOf({ stops: [{ kind: "addon", id: "kazoo", name: "Kazoo" }] }), offer);
   await answer("alt");
-  assert.deepEqual(await kept, { accept: ["addon:kazoo"], remove: false });
+  assert.deepEqual(startsSent(), [{ accept: ["addon:kazoo"] }]);
   // A switch that goes back says it in the danger tone, and its button is the dangerous one
   const back = { ...offer, versions: [], goes_back: [{ ...row, name: "API Management master-latest → 4.13.0-alpha.3" }] };
-  const warned = confirmStart(other, "Start", dialogOf({}), { offer: back });
-  await flush();
+  await startBakery(dialogOf({}), back);
   assert.deepEqual(effects().steps.map(([label]) => label), ["Starts", "Goes back", "Restarts", "Deploys to"]);
   assert.equal(page.ids["choice-ok"].className.includes("danger"), true);
   await answer(false);
-  assert.equal(await warned, null, "canceled, it starts nothing");
+  assert.deepEqual(startsSent(), [], "canceled, it starts nothing");
   // Nothing offered: the dialog of the plan is enough, a switch it makes as one of its steps included
-  assert.equal(await confirmStart(other, "Start", dialogOf({}), {}), undefined);
-  assert.equal(await confirmStart(other, "Start", dialogOf({ versions: [row] })), undefined);
+  for (const [dialog, steps, accept] of [[dialogOf({}), ["Deploys to"], []], [dialogOf({ versions: [row] }), ["Changes versions", "Deploys to"], ["version:APIM"]]]) {
+    await startBakery(dialog);
+    assert.equal(page.ids["choice-alt"].hidden, true, "no second button");
+    assert.deepEqual(effects().steps.map(([label]) => label), steps);
+    await answer(true);
+    assert.deepEqual(startsSent(), [{ accept }]);
+  }
   await leave();
 });
 
 test("a choice with many items to delete folds them under one line that counts them, and lists them one by one when it opens", async () => {
   await visit({ created: [{ what: "domains", count: 1 }, { what: "scopes", count: 10 }, { what: "APIs", count: 3 }, { what: "Customer entities", count: 8 },
-    { what: "access rules", count: 12 }, { what: "users", count: 3 }] });
+    { what: "access rules", count: 12 }, { what: "users", count: 3 }] }, NO_PLATFORM);
   const keeps = [{ kind: "data", id: "hotels", name: "What Acme Hostels created in Gravitee" }];
-  const asked = confirmStart({ kind: "playground", id: "bank", name: "Acme Bakery" }, "Start", dialogOf({ stops: [{ kind: "playground", id: "hotels", name: "Acme Hostels apps" }], keeps }));
-  await flush();
+  await startBakery(dialogOf({ stops: [{ kind: "playground", id: "hotels", name: "Acme Hostels apps" }], keeps }));
   const details = picks.querySelectorAll("details.choice-more");
   assert.equal(details.length, 1, "one fold, in the option that deletes");
   assert.equal(text(details[0].querySelector(".choice-summary")), "37 items");
@@ -933,7 +969,7 @@ test("a choice with many items to delete folds them under one line that counts t
     [["1", "domain"], ["10", "scopes"], ["3", "APIs"], ["8", "Customer entities"], ["12", "access rules"], ["3", "users"]]);
   assert.equal(details[0].hasAttribute("open"), false, "folded until it is opened");
   await answer(false);
-  assert.equal(await asked, null);
+  assert.deepEqual(startsSent(), []);
   await leave();
 });
 
@@ -961,7 +997,7 @@ test("a service's ports say how another container of the lab reaches it, only wh
   const ports = (found, platforms) => {
     store.state = { ...plain, platforms, services: { ...plain.services, "malt-box": found } };
     const el = page.doc.createElement("div");
-    el.innerHTML = serviceCells(found);
+    el.innerHTML = serviceCells("malt-box");
     return el.querySelector(".s-ports").getAttribute("data-tip");
   };
   assert.equal(ports(service, []), null, "none without a platform");
@@ -1081,16 +1117,6 @@ const more = async (label) => {
   await flush();
 };
 const mine = (extra = {}) => visit({ ...off, personal: true, id: "local/hotels", held: { delete: "" }, ...extra }, { platforms: [], places: [], id: "local/hotels" });
-// What a browser would save of an Export: the click on its link is kept
-const saving = () => {
-  const saved = [], make = page.doc.createElement.bind(page.doc);
-  page.doc.createElement = (tag) => {
-    const el = make(tag);
-    if (tag === "a") el.click = () => saved.push(el.download);
-    return el;
-  };
-  return { saved, restore: () => { page.doc.createElement = make; } };
-};
 
 test("the address of a playground of a catalog is its page, with the step of its guide after the id, and a personal one's too", () => {
   const found = (hash) => playgroundPage.pattern.exec(hash)?.slice(1);
@@ -1172,7 +1198,7 @@ test("Delete of the page says what goes and what stays in Gravitee, deletes that
 });
 
 test("Export for Docker Compose says what the folder runs, leaves out and needs, then saves it; what comes from a private catalog is said, and the button says it too", async () => {
-  const { saved, restore } = saving();
+  const { saved, restore } = saving(page.doc);
   server.standalone = { name: "Acme Hostels", file: "hotels-docker-compose.zip", runs: ["API Management", "Databases", "Acme Hostels"],
     leaves_out: ["Alert Engine"], license: ["apim-feature"], host: ["Ollama with a model"], plugins_missing: ["acme-policy"], private: [],
     registries: [] };
@@ -1207,7 +1233,7 @@ test("Export for Docker Compose says what the folder runs, leaves out and needs,
 });
 
 test("Export says what the file carries, what it needs and what it leaves out, then saves it; what another Lab would block keeps it from being made", async () => {
-  const { saved, restore } = saving();
+  const { saved, files, held, restore } = saving(page.doc);
   server.exported = { name: "Acme Hostels", file: "hotels.zip", carries: [{ kind: "playground", id: "local/hotels", name: "Acme Hostels" },
     { kind: "addon", id: "local/kiosk", name: "Kiosk" }], needs: [{ id: "acme", name: "Acme public" }], problems: [], blocked: [],
   uses_machine: [{ name: "Kiosk", what: ["runs privileged"] }] };
@@ -1222,6 +1248,8 @@ test("Export says what the file carries, what it needs and what it leaves out, t
   await flush();
   assert.deepEqual(server.calls.at(-1).body, {}, "then the file");
   assert.deepEqual(saved, ["hotels.zip"]);
+  assert.deepEqual([files[0].type, await files[0].text()], ["application/zip", "PK"], "the bytes the server sent in base64, as a zip");
+  assert.equal(held(), 0, "the file's address is let go once saved");
   await leave();
   // What comes from a private catalog leaves with the file: it is said, and so is the button
   const plain = server.exported;
@@ -1270,10 +1298,13 @@ test("an imported playground moves to Personal from its menu: with what it bring
     ["With its setups and add-ons", "What nothing else uses", [["Moves", ["Acme Hostels", "Kiosk"]], ["Uses this machine", ["Kiosk"]], ["Stays", ["Ledger: Used by Notes"]]]],
     ["Only the playground", "Its setups and add-ons stay in Imported", [["Moves", ["Acme Hostels"]], ["Replaces", ["Acme Hostels"]]]]]);
   assert.equal(effects().action, "Allow and move", "what takes more of this machine is allowed by the person, here");
+  const replace = router.replace, replaced = [];
+  router.replace = (hash) => replaced.push(hash);
   await answer(true);
   await flush();
   assert.deepEqual(server.calls.map((call) => [call.path, call.body]), [["/api/playgrounds/@hostels/hotels/move", { check: true }],
     ["/api/playgrounds/@hostels/hotels/move", { together: true, allow: true }]]);
+  assert.deepEqual(replaced, ["#/playgrounds/local/hotels"], "the page of the one in Personal takes its place in the history");
   await leave();
   // What the import could not delete is said once the move is done
   page.doc.querySelectorAll(".toast").forEach((t) => t.remove());
@@ -1285,6 +1316,7 @@ test("an imported playground moves to Personal from its menu: with what it bring
   assert.deepEqual(page.doc.querySelectorAll(".toast").map(text), ["Moved. Some files were created by Docker and could not be deleted. Remove "
     + "the folder .lab/imports/hostels with administrator rights."]);
   server.moveDone = undefined;
+  router.replace = replace;
   await leave();
 });
 
@@ -1300,9 +1332,13 @@ test("a playground of a catalog is copied to Personal from its menu: alone, or w
     ["Only Acme Hostels", "What uses it keeps the original", [["Copies", ["Acme Hostels"]]]],
     ["Acme Hostels and what uses it", "Copied too, so that it uses your copy", [["Copies", ["Acme Hostels", "Tour"]], ["Uses the copy", ["Notes"]]]]]);
   assert.equal(effects().action, "Copy");
+  const replace = router.replace, replaced = [];
+  router.replace = (hash) => replaced.push(hash);
   await answer(true);
   await flush();
+  router.replace = replace;
   assert.deepEqual(server.calls.at(-1).body, { users: false }, "the first choice: the copy alone");
+  assert.deepEqual(replaced, ["#/playgrounds/local/hotels"], "the page of the copy takes its place in the history");
   await leave();
 });
 

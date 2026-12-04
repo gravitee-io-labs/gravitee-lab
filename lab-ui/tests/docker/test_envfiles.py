@@ -39,6 +39,15 @@ class EnvFiles(Case):
         (self.root / ".env").write_text("A=value # why\nB=with#hash\nC=\"quoted # kept\" # dropped\n", encoding="utf-8")
         self.assertEqual(envfiles.read(".env"), {"A": "value", "B": "with#hash", "C": "quoted # kept"})
 
+    def test_read_lines_as_compose_does(self):
+        (self.root / ".env").write_text("export A=1\n  B=2\nC = 3\n# D=4\n", encoding="utf-8")
+        self.assertEqual(envfiles.read(".env"), {"A": "1", "B": "2", "C": "3"})
+
+    def test_write_rewrites_an_export_line_in_place(self):
+        (self.root / ".env").write_text("export A=1\nB=2\n", encoding="utf-8")
+        envfiles.write(".env", {"A": "9"})
+        self.assertEqual(self.text(), "A=9\nB=2\n")
+
     def test_write_keeps_comments_and_order(self):
         envfiles.write(".env", {"APIM_VERSION": "4.13.0", "NEW_B": "2", "NEW_A": "1"})
         changed = CORE.replace("APIM_VERSION=4.12.20", "APIM_VERSION=4.13.0")

@@ -139,14 +139,15 @@ def candidates(unit, tags, follow=None):
     pres = [lines[key][1] for key in keys]
     if all(pres) and len({pre[0][:2] for pre in pres}) == 1:
         chosen.append(dict(zip(keys, pres)))
+    numeric = _numeric(unit, set(keys))
     have = {}
-    for found in _numeric(unit, set(keys)):
+    for found in numeric:
         versions = _versions(found, set(keys))
         if all(key in versions for key in keys):
             line = _line_of(versions, keys)
             if line not in have or _newer(versions, have[line], keys):
                 have[line] = versions
-    latest = _numeric(unit, set(keys))[-1] if _numeric(unit, set(keys)) else {}
+    latest = numeric[-1] if numeric else {}
     carried = {key: str(value) for key, value in latest.items()
                if key not in keys and key[:-len("_REGISTRY")] + "_VERSION" not in keys}
     extra = registries(unit, keys)
@@ -299,6 +300,8 @@ def write(text, sets):
     body = text[start.end():end]
     if not re.match(r"(?:[ \t]*(?:#[^\n]*)?\n)*  [A-Za-z_]", body):
         raise ValueError("the keys of its x-gravitee are not indented by two spaces")
+    if not body.endswith("\n"):
+        body += "\n"
     found = TESTED.search(body)
     if found:
         block = found.group(0)
@@ -310,8 +313,6 @@ def write(text, sets):
     else:
         if re.search(r"^  tested:", body, re.M):
             raise ValueError("its tested is not a list of sets indented under its key")
-        if not body.endswith("\n"):
-            body += "\n"
         keys = list(KEY.finditer(body))
         after = next((key for key in keys if key.group(0) == "  requires:"), None)
         place = next((key.start() for key in keys if after and key.start() > after.start()), None)

@@ -618,8 +618,9 @@ class Plans(Case):
         gateway.update(raw_image="graviteeio/apim-gateway:${APIM_VERSION:-4.12.20}")
         welcome["tested"] = []
         owner = gateway["owner"]["name"]
-        for asked, cases in (("4.12", (("4.13.0", True), ("4.13.7-debian", True), ("4.13.0-alpha.5", False), ("amp-demo-latest", False),
-                                       ("latest", False), ("4.13", False), ("4.13.0-amp-demo-SNAPSHOT", False))),
+        for asked, cases in (("4.12", (("4.13.0", True), ("4.13.7-debian", True), ("v4.13.0", True), ("4.13.0-alpha.5", False),
+                                       ("amp-demo-latest", False), ("latest", False), ("4.13", False),
+                                       ("4.13.0-amp-demo-SNAPSHOT", False))),
                              ("4.13.0-alpha.3", (("4.13.0-alpha.3", True), ("4.13.0-alpha.3-debian", True), ("4.13.0-alpha.5", False),
                                                  ("4.13.0", True))),
                              ("amp-demo-latest", (("amp-demo-latest", True), ("latest", False)))):

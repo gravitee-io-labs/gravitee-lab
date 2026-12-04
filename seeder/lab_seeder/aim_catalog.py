@@ -104,7 +104,8 @@ service that lists its models (Gemini, Anthropic) is tested against the service 
 a placeholder key cannot stand in for one.
 
 Gamma has no upsert and keeps no name unique, so each object is looked up first, by the name, slug or entity id the file
-gives it. What the seed finds and did not create is never adopted, changed or deleted: the seed stops and names it.
+gives it. What the seed finds and did not create is never adopted, changed or deleted: the seed stops and names it. Two
+models, documents or agents of the seed with one name stop it too: its record keeps an item under its name.
 
 The platform keeps the fields it knows, adds its own and never gives a secret back, so what it stores cannot be compared
 with what the seed sends. The record of an object keeps a fingerprint of what the seed sent last (`digest`): the same
@@ -116,13 +117,12 @@ of the providers. A credential's secret is sent when it is created and again whe
 the playground's settings): its record keeps the fingerprint of the secret, never the secret.
 """
 
+import hashlib
 import io
 import json
 import os
 import re
 import zipfile
-
-import yaml
 
 from . import aim_proxies
 from . import common
@@ -186,6 +186,16 @@ def noun(kind):
     return LABELS[kind][:-1]
 
 
+def distinct(kind, named):
+    """Stops the seed on two items of one kind with one name, (entity id, name) pairs: the record keeps an item under its
+    name, so the second would take the first one's record, and the first would be left in Gamma, neither kept nor removed."""
+    seen = {}
+    for entity, name in named:
+        if name in seen:
+            raise SeedError(f"The {LABELS[kind]} '{seen[name]}' and '{entity}' are both named '{name}': give each its own name")
+        seen[name] = entity
+
+
 def say(kind, did, name):
     log(SECTION, f"✓ {noun(kind)[0].upper()}{noun(kind)[1:]} {did}: {name}")
 
@@ -221,12 +231,11 @@ def own(kind, rows, what, name):
 
 # --- Credentials ----------------------------------------------------------------------------
 
-def find_credential(aim, name, with_record=False):
-    """The credential of the seed with this name, None when there is none: Gamma allows several, so one the seed did not
-    create is none of its business. With its record, `with_record`."""
+def find_credential(aim, name):
+    """The credential of the seed with this name and its record, (None, None) when there is none: Gamma allows several, so
+    one the seed did not create is none of its business."""
     rows = [c for c in aim.rows(PATHS["credential"], CATALOG) if c["name"] == name]
-    found = own("credential", rows, f"The credential '{name}'", name)
-    return found if with_record else found[0]
+    return own("credential", rows, f"The credential '{name}'", name)
 
 
 def seed_credentials(aim):
@@ -235,7 +244,7 @@ def seed_credentials(aim):
     for spec in specs("credentials", "name", "credentials"):
         name, secret = spec["name"], spec["credentials"]
         digest = digest_of({"credentials": secret, "service": spec.get("service")})
-        found, ours = find_credential(aim, name, with_record=True)
+        found, ours = find_credential(aim, name)
         if found and ours.get("digest") == digest:
             say("credential", "up to date", name)
             continue
@@ -256,7 +265,7 @@ def seed_credentials(aim):
 # --- Providers and the models they declare --------------------------------------------------
 
 def credential_id(aim, name):
-    found = find_credential(aim, name)
+    found, _ = find_credential(aim, name)
     if found is None:
         raise SeedError(f"The credential '{name}' is not there: a provider uses it, give it a file in aim/credentials")
     return found["id"]
@@ -353,6 +362,8 @@ def seed_item(aim, kind, spec, name, body, source, **extra):
     elif ours.get("digest") != digest:
         metadata = {**(found.get("metadata") or {}), **body.get("metadata", {})}
         aim.put(f"{PATHS[kind]}/{found['id']}", json={**body, **({"metadata": metadata} if metadata else {})})
+        if ours["name"] != name:   # renamed: its record goes under the new name
+            common.forget(ours)
         record(SECTION, kind, LABELS[kind], name, found["id"], source=spec["source"], digest=digest, **extra)
         did = "updated"
     else:
@@ -429,6 +440,7 @@ def seed_agents(aim, users):
     # The cards are read together
     cards = parallel(lambda spec: fetch_card(spec["url"]) if "url" in spec else None, asked)
     from_card = versions.variant("agent-registration") == "card"
+    bodies = []
     for spec, metadata, card in zip(asked, metadata_of, cards):
         if card is None:   # an entry made by hand, as Add agent > Custom makes it
             body = registered(spec["definition"], "CUSTOM", metadata)
@@ -440,6 +452,9 @@ def seed_agents(aim, users):
             body = {"definition": catalog_card(card), **({"metadata": metadata} if metadata else {})}
         if "sponsor" in spec:
             body["sponsorId"] = user_id(users, *user_of(spec["sponsor"]))
+        bodies.append(body)
+    distinct("agent", [(spec["entityId"], body["definition"]["name"]) for spec, body in zip(asked, bodies)])
+    for spec, body in zip(asked, bodies):
         seed_item(aim, "agent", spec, body["definition"]["name"], body, manual_source(aim, spec["source"]))
 
 
@@ -549,7 +564,7 @@ def seed_model_sources(aim):
             say("model-source", "created", name)
             continue
         if {k: v for k, v in found["definition"].items() if k != "slug"} == definition:   # 4.14.x adds a slug of its own
-            if ours.get("file") != file:   # recorded before the record named its file
+            if ours.get("file") != file:   # a file renamed: the record follows, so a later change of kind finds it
                 record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
             say("model-source", "up to date", name)
             continue
@@ -884,38 +899,40 @@ def seed_mcp_servers(aim):
 # --- Skills ---------------------------------------------------------------------------------
 
 def skill_files(folder):
-    """The text files of a skill folder, by their path in it, and the name SKILL.md gives the skill."""
-    texts = {path.relative_to(folder).as_posix(): path.read_text(encoding="utf-8") for path in sorted(folder.rglob("*"))
-             if path.is_file() and not path.name.startswith(".")}
-    head = re.match(r"---\n(.*?)\n---", texts.get("SKILL.md", ""), re.S)
+    """The files of a skill folder, as bytes by their path in it, and the name SKILL.md gives the skill. A skill may carry
+    scripts and images; what is hidden, and the __pycache__ that running a script locally leaves, stays out."""
+    contents = {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*"))
+                if path.is_file() and not any(part.startswith(".") or part == "__pycache__"
+                                              for part in path.relative_to(folder).parts)}
     try:
-        meta = common.parse_yaml(head.group(1), f"{folder.name}/SKILL.md") if head else None
-    except (yaml.YAMLError, ValueError) as e:   # ValueError: a value that YAML reads as a date that is none
-        raise SeedError(common.unreadable(f"{folder.name}/SKILL.md", e)) from None
+        skill = contents.get("SKILL.md", b"").decode("utf-8").replace("\r\n", "\n")
+    except UnicodeDecodeError:
+        raise SeedError(f"{folder.name}/SKILL.md is not UTF-8 text: save it as UTF-8") from None
+    head = re.match(r"---\n(.*?)\n---", skill, re.S)
+    meta = common.read_yaml(head.group(1), f"{folder.name}/SKILL.md", rendered=False) if head else None
     if not isinstance(meta, dict) or not meta.get("name") or not meta.get("description"):
         raise SeedError(f"{folder.name}/SKILL.md must start with a front matter that gives a name and a description")
-    return texts, meta["name"]
+    return contents, meta["name"]
 
 
-def skill_package(name, texts):
+def skill_package(name, contents):
     """The zip a skill is uploaded as: its files inside one folder, with fixed dates so the same files make the same zip."""
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as package:
-        for path, text in texts.items():
+        for path, data in contents.items():
             entry = zipfile.ZipInfo(f"{name}/{path}", date_time=(2026, 1, 1, 0, 0, 0))
             entry.external_attr = 0o644 << 16
-            package.writestr(entry, text, compress_type=zipfile.ZIP_DEFLATED)
+            package.writestr(entry, data, compress_type=zipfile.ZIP_DEFLATED)
     return buffer.getvalue()
 
 
 def seed_skills(aim):
     """A package cannot change in place: a skill whose files changed is deleted and uploaded again."""
-    folder = common.SEED_DIR / "aim" / "skills"
-    for path in sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []:
-        texts, name = skill_files(path)
+    for folder in common.folders("aim", "skills"):
+        contents, name = skill_files(common.SEED_DIR / "aim" / "skills" / folder)
         rows = [s for s in aim.rows(PATHS["skill"], CATALOG) if s["entityId"] == f"skill.{name}"]
         found, ours = own("skill", rows, f"The skill '{name}'", name)
-        digest = digest_of(texts)
+        digest = digest_of({file: hashlib.sha256(data).hexdigest() for file, data in contents.items()})
         if found and ours.get("digest") == digest:
             say("skill", "up to date", name)
             continue
@@ -923,7 +940,7 @@ def seed_skills(aim):
             aim.delete(f"{PATHS['skill']}/{found['id']}")
             common.forget(ours)   # gone: its upload is noted
         with common.making(SECTION, "skill", LABELS["skill"], name, missing=True):
-            uploaded = aim.post(PATHS["skill"], files={"file": (f"{name}.zip", skill_package(name, texts), "application/zip")},
+            uploaded = aim.post(PATHS["skill"], files={"file": (f"{name}.zip", skill_package(name, contents), "application/zip")},
                                 headers={"Content-Type": None}).json()
             record(SECTION, "skill", LABELS["skill"], name, uploaded["id"], digest=digest)
         say("skill", "replaced" if found else "uploaded", name)
@@ -1073,10 +1090,7 @@ def workflow_text(text, ids, name, what):
 def workflow_sources(spec, ids, document):
     """The sources of a workflow file, each one of the document's sourceDescriptions and read from the API it names."""
     name = spec["name"]
-    try:
-        parsed = common.parse_yaml(document, f"The document of the workflow '{name}'")
-    except (yaml.YAMLError, ValueError) as e:   # ValueError: a value that YAML reads as a date that is none
-        raise SeedError(common.unreadable(f"The document of the workflow '{name}'", e)) from None
+    parsed = common.read_yaml(document, f"The document of the workflow '{name}'")
     if not isinstance(parsed, dict):
         raise SeedError(f"Workflow '{name}': its arazzo is no Arazzo document")
     listed = parsed.get("sourceDescriptions") or []
@@ -1175,8 +1189,9 @@ def connect():
 
 
 def check():
-    """The files of the model sources, the models and the LLM proxies, read before any module changes anything: what Gamma
-    would refuse of them comes after the objects they need were written."""
+    """The files of the model sources, the models, the knowledge and the LLM proxies, read before any module changes
+    anything: what Gamma would refuse of them comes after the objects they need were written, and two models or documents
+    of one name would share one record."""
     if not has_seed(*FOLDERS):
         return
     agents = [agent_spec(spec) for spec in specs("agents", "entityId", quiet=True)]
@@ -1186,7 +1201,10 @@ def check():
                         f"{versions.where('agent-registration', 'card')} keeps them, this platform registers an agent "
                         "from its card")
     sources, skipped = model_sources()
-    models = {spec["entityId"]: spec["source"] for spec in specs("models", "entityId", "source", "definition", quiet=True)}
+    models = list(specs("models", "entityId", "source", "definition", quiet=True))
+    distinct("model", [(spec["entityId"], spec["definition"]["name"]) for spec in models if spec["source"] not in skipped])
+    distinct("knowledge", [(spec["entityId"], spec["name"]) for spec in specs("knowledge", "entityId", "name", quiet=True)])
+    models = {spec["entityId"]: spec["source"] for spec in models}
     for spec in specs("llm-proxies", "api", "providers", quiet=True):
         for entry in provider_entries(spec, sources, skipped):
             for model in entry["models"]:

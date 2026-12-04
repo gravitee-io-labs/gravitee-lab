@@ -26,7 +26,6 @@ Nothing here runs what it reads. A repository is read through a `Tree`, never op
 `upgrade_apply` only, through a temporary file and `os.replace`, never through a link. Standard library only."""
 
 import copy
-import hashlib
 import json
 import os
 import re
@@ -37,11 +36,12 @@ from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from .. import paths
-from . import defaults, gitx
+from . import defaults, gitx, trust
+from .manifest import name_refused, with_legacy
 from .report import ERROR, INFO, WARNING, Problem, printable
 from .rules import catalog_meta, say, table
 from .rules.codeowners import OwnerError, maintainers as parse_maintainers, parse as parse_owners
-from .tree import FolderTree, TreeError
+from .tree import REGULAR, FolderTree, TreeError
 
 TEMPLATE = Path(__file__).resolve().parents[2] / "templates" / "catalog"
 STANDARD = ".github/standard.json"
@@ -84,12 +84,11 @@ RULES = table([
     ("SD11", ERROR, "lab.ref is not the commit of a release of the Lab (a tag vX.Y.Z on its main) (CI)",
      "The Lab commit {sha7} is not a release of the Lab. Fix: pin the latest release (catalog.py upgrade --lab-ref latest)."),
 ])
-GOLDEN_MESSAGE = "The template changed. Raise level in manifest.json, add a note under levels, and refresh golden.json."
 
 
 class TemplateError(Exception):
-    """The template, or what `new` was given, cannot be rendered: one line for the person (3.4: a missing parameter stops `new`
-    with the list of what is missing)."""
+    """The template, or what `new` was given, cannot be rendered: one line for the person (a missing parameter stops `new` with
+    the list of what is missing)."""
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -103,7 +102,8 @@ def _clean(path) -> bool:
 
 def manifest() -> dict:
     """The template's `manifest.json` as a dict: `level`; `files`, each {path, class, since, when, scope} (and `local` for the
-    source a folder catalog uses, `tool`, `license`); `notes`, one for each level."""
+    source a folder catalog uses, `tool`, `license`), where `scope` is "full" (a full catalog only) or "both" (a folder catalog
+    too); `notes`, one for each level."""
     return json.loads((TEMPLATE / "manifest.json").read_text(encoding="utf-8"))
 
 
@@ -112,7 +112,7 @@ LEVEL = manifest()["level"]
 
 def entries(local: bool = False) -> List[dict]:
     """The files of the manifest in its order, for a full catalog or a folder catalog."""
-    return [each for each in manifest()["files"] if each["scope"] in (("local", "both") if local else ("full", "both"))]
+    return [each for each in manifest()["files"] if each["scope"] == "both" or (not local and each["scope"] == "full")]
 
 
 def managed_paths() -> Tuple[str, ...]:
@@ -244,12 +244,9 @@ def _listed() -> List[str]:
 
 
 def _name_taken(name: str, ident: str) -> bool:
-    """Whether the Lab refuses this name for the catalog `ident`, as `check` does: a name that reads as a seal the Lab never
-    gives (`Official`), or the name of a catalog the Lab lists that this one is not. Case and look-alikes do not matter."""
-    from . import manifest, registry   # here and not above: the template is rendered without them
-    shown = registry.shown(name, manifest.NAME_LIMIT).lower()
-    listed = {registry.shown(one["name"], manifest.NAME_LIMIT).lower() for one in defaults.read() if one["id"] != ident}
-    return shown in manifest.RESERVED_NAMES or shown in listed
+    """Whether the Lab refuses this name for the catalog `ident`, as `check` does (`manifest.name_refused`): a name that reads
+    as a seal the Lab never gives (`Official`), or the name of a catalog the Lab lists that this one is not."""
+    return name_refused(name, [one["name"] for one in defaults.read() if one["id"] != ident])
 
 
 def lab_repository_ok(value) -> bool:
@@ -290,7 +287,7 @@ def values(params: dict) -> dict:
         raise TemplateError(f"{printable(str(ident))[:SHOWN]} is not a catalog id: 2 to 24 letters, digits and dashes, the first a "
                             "letter, and not a word the Lab keeps.")
     out["id"] = ident
-    out["env"] = ident.upper().replace("-", "_")
+    out["env"] = trust.env_name(ident)   # the prefix of its own settings, as T20 reads it
     out["name"] = _words(params["name"], 40, "The name")
     if _name_taken(out["name"], ident):
         raise TemplateError(f"{printable(out['name'])[:SHOWN]} cannot be the name of a catalog: the Lab keeps it for itself or for "
@@ -369,17 +366,26 @@ def standard_for(given: dict) -> dict:
             "platforms": ["linux/amd64"], "standard": LEVEL}
 
 
+class _Refused(ValueError):
+    """JSON that the parser reads and the standard refuses: the message is the SD04 phrase."""
+
+
 def _no_twins(pairs):
     out = {}
     for key, value in pairs:
         if key in out:
-            raise ValueError(f"{printable(key)[:SHOWN]} is written twice")
+            raise _Refused(f"{printable(key)[:SHOWN]} is written twice")
         out[key] = value
     return out
 
 
 def _constant(name):
-    raise ValueError("it holds a number that is not one")
+    raise _Refused("it holds a number that is not one")
+
+
+def _level(value) -> Optional[int]:
+    """The declared level when it is a good one: a whole number (not a bool) from 1 to 999."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and 1 <= value <= 999 else None
 
 
 def parse_standard(raw: bytes) -> Tuple[Optional[dict], List[Tuple[str, str]]]:
@@ -393,16 +399,14 @@ def parse_standard(raw: bytes) -> Tuple[Optional[dict], List[Tuple[str, str]]]:
         return None, [(ERROR, "the file is nested too deep to be read")]
     except UnicodeDecodeError:
         return None, [(ERROR, "the file is not UTF-8 text")]
-    except ValueError as error:
-        message = str(error)
-        if "written twice" in message or "not one" in message:
-            return None, [(ERROR, message)]
+    except _Refused as error:
+        return None, [(ERROR, str(error))]
+    except ValueError:
         return None, [(ERROR, "the file is not JSON")]
     if not isinstance(data, dict):
         return None, [(ERROR, "the file is not a JSON object")]
     found: List[Tuple[str, str]] = []
-    level = data.get("standard")
-    if not isinstance(level, int) or isinstance(level, bool) or not 1 <= level <= 999:
+    if _level(data.get("standard")) is None:
         found.append((ERROR, "standard is a whole number from 1: the level of the managed files in this repository"))
     if data.get("form") != "inline":
         found.append((ERROR, "form is inline"))
@@ -445,13 +449,11 @@ def declared(tree) -> Declared:
     entry = tree.entry(STANDARD)
     if entry is None:
         return Declared(False, None, [], None)
-    raw = tree.read(STANDARD, STANDARD_LIMIT + 1) if entry.mode in ("100644", "100755") else None
+    raw = tree.read(STANDARD, STANDARD_LIMIT + 1) if entry.mode in REGULAR else None
     if raw is None:
         return Declared(True, None, [(ERROR, "it is not a file that can be read")], None)
     data, problems = parse_standard(raw)
-    level = data.get("standard") if data and isinstance(data.get("standard"), int) and not isinstance(data.get("standard"), bool) \
-        and 1 <= data["standard"] <= 999 else None
-    return Declared(True, data, problems, level)
+    return Declared(True, data, problems, _level(data.get("standard")) if data else None)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -462,15 +464,15 @@ def wanted(entry: dict, given: dict) -> bool:
     """Whether a file of the manifest belongs to a catalog with these parameters."""
     if entry["when"] == "images":
         return bool(given["images"])
-    if entry["when"] == "module:e2e":
-        return "e2e" in given["with"]
+    if entry["when"].startswith("module:"):
+        return entry["when"][len("module:"):] in given["with"]
     return True
 
 
 def render_new(params: dict) -> Dict[str, bytes]:
     """{path: bytes} of a new catalog at the Lab's level: the managed files verbatim, the seeded files with their placeholders
-    replaced, `.github/standard.json`, the two CODEOWNERS lines and the sample add-on. A folder catalog (`local`) gets the
-    files of 3.1 for one. Deterministic: the same parameters give the same bytes. A TemplateError says what is wrong."""
+    replaced, `.github/standard.json`, the two CODEOWNERS lines and the sample add-on. A folder catalog (`local`) gets the files
+    whose scope is `both`. Deterministic: the same parameters give the same bytes. A TemplateError says what is wrong."""
     given = values(params)
     local = given["local"]
     found: Dict[str, bytes] = {}
@@ -520,7 +522,7 @@ def _file(tree, path: str) -> Tuple[str, Optional[str]]:
     entry = tree.entry(path)
     if entry is None:
         return "missing", None
-    if entry.mode not in ("100644", "100755") or entry.size > TEXT_LIMIT:
+    if entry.mode not in REGULAR or entry.size > TEXT_LIMIT:
         return "odd", None
     data = tree.read(path, TEXT_LIMIT)
     return ("file", data.decode("utf-8", "replace")) if data is not None else ("odd", None)
@@ -534,6 +536,23 @@ def _images_set(tree) -> bool:
 def _issue(code: str, path: str, line: int = 0, **fields) -> Problem:
     rule = RULES[code]
     return Problem(code, rule.severity, path, line, say(rule.message, path=path, **fields))
+
+
+def _managed(tree, images: bool, modules: Iterable[str]) -> Iterable[Tuple[dict, str, Optional[str]]]:
+    """(entry, state, text) of each managed file of the repository in `tree`, the state one of `missing`, `odd`, `owned` (no
+    marker), `current` or `differs` (as `comparable` makes them). A missing file that publishes images when the catalog names
+    no registry (`images`), or of a module that is not in `modules`, is left out."""
+    for entry in entries():
+        if entry["class"] != "managed":
+            continue
+        when, (kind, text) = entry["when"], _file(tree, entry["path"])
+        if kind == "missing" and (when == "images" and not images
+                                  or when.startswith("module:") and when[len("module:"):] not in modules):
+            continue
+        if kind == "file":
+            kind = "owned" if marker_level(text, entry["path"]) is None \
+                else "current" if comparable(text) == comparable(_source("managed", entry["path"])) else "differs"
+        yield entry, kind, text
 
 
 def drift(tree) -> List[Problem]:
@@ -550,29 +569,15 @@ def drift(tree) -> List[Problem]:
         found.append(_issue("SD05", STANDARD, n=have, m=LEVEL))
         return found + _owned_checks(tree)
     asked = have if have is not None else LEVEL
-    for entry in entries():
-        if entry["class"] != "managed":
-            continue
+    for entry, kind, _ in _managed(tree, _images_set(tree), ()):
         path = entry["path"]
-        kind, text = _file(tree, path)
-        if entry["when"] == "images" and not _images_set(tree) and kind == "missing":
-            continue
-        if entry["when"] == "module:e2e" and kind == "missing":
-            continue
         if kind == "missing":
             found.append(_issue("SD03", path, have=asked, now=LEVEL) if asked < entry["since"] else _issue("SD01", path))
-            continue
-        if kind == "odd":
+        elif kind == "odd" or (kind == "differs" and asked >= LEVEL):
             found.append(_issue("SD02", path))
-            continue
-        if marker_level(text, path) is None:
+        elif kind == "owned":
             found.append(_issue("SD08", path))
-            continue
-        if comparable(text) == comparable(_source("managed", path)):
-            continue
-        if asked >= LEVEL:
-            found.append(_issue("SD02", path))
-        else:
+        elif kind == "differs":
             found.append(_issue("SD03", path, have=asked, now=LEVEL))
     return found + _owned_checks(tree)
 
@@ -588,6 +593,7 @@ def _owned_checks(tree) -> List[Problem]:
     found: List[Problem] = []
     kind, text = _file(tree, ".github/dependabot.yml")
     if kind == "file" and marker_level(text, ".github/dependabot.yml") is None:
+        text = text.replace("\r\n", "\n")
         starts = [found_.end() for found_ in _ECOSYSTEM.finditer(text)]
         blocks = [text[start:(starts[i + 1] if i + 1 < len(starts) else len(text))] for i, start in enumerate(starts)]
         mine = [block for block in blocks if _ACTIONS.match(block)]
@@ -599,45 +605,6 @@ def _owned_checks(tree) -> List[Problem]:
     if kind != "file" or not _INCLUDE.search(text.replace("\r\n", "\n")):
         found.append(_issue("SD10", "Makefile"))
     return found
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Golden hashes of the template
-# ---------------------------------------------------------------------------------------------------------------------
-
-def _sha(text: str) -> str:
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
-
-
-def golden_now() -> dict:
-    """The hashes of the template as it is: the sha256 of every managed file (normalized), the files a catalog keeps equal."""
-    return {"level": LEVEL, "managed": {each["path"]: _sha(normalize(_source("managed", each["path"])))
-                                        for each in manifest()["files"] if each["class"] == "managed"}}
-
-
-def golden_problems() -> List[str]:
-    """The sentences that say the template changed without a bump: empty when `golden.json` is what the template renders, else
-    the message of 3.4 as it is, followed by the files that differ, indented."""
-    try:
-        recorded = json.loads((TEMPLATE / "golden.json").read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return [GOLDEN_MESSAGE, "  golden.json cannot be read"]
-    if not isinstance(recorded, dict):
-        return [GOLDEN_MESSAGE, "  golden.json is not an object"]
-    now = golden_now()
-    found: List[str] = []
-    if recorded.get("level") != now["level"]:
-        found.append(f"  golden.json is for level {recorded.get('level')}, the template says {now['level']}")
-    before = recorded.get("managed") if isinstance(recorded.get("managed"), dict) else {}
-    found.extend(f"  {path}" for path in sorted(set(before) | set(now["managed"])) if before.get(path) != now["managed"].get(path))
-    return [GOLDEN_MESSAGE, *found] if found else []
-
-
-def write_golden() -> Path:
-    """Refreshes `golden.json` from the template: what a maintainer runs after raising the level."""
-    target = TEMPLATE / "golden.json"
-    target.write_text(json.dumps(golden_now(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
-    return target
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -687,6 +654,7 @@ def release_state(lab, ref: str, git=None) -> str:
 
 MANIFEST_IN_LAB = "lab-ui/templates/catalog/manifest.json"   # where a Lab says the level of the standard it ships
 NOT_RELEASED = "Standard {n} is not in a released Gravitee Lab yet. Fix: release the Lab first, then run this again."
+NO_RELEASE = "--lab-ref latest: the Lab checkout that runs this has no release to name. Fix: git fetch --tags, then run again."
 
 
 def release_level(lab, ref: str, git=None) -> Optional[int]:
@@ -736,12 +704,10 @@ def latest_release(lab, git=None) -> str:
     return commit if _COMMIT.fullmatch(commit) else ""
 
 
-def _derived(tree, state: Declared, options: dict) -> dict:
-    """The parameters `--adopt` renders the missing seeded files with, read from the repository: `catalog.yml` for the id, the
-    name, the description, the license and the registry; the `*` line of CODEOWNERS (or `--maintainers`) for the owners; the
-    Lab from `standard.json` (or the options)."""
-    data = tree.read("catalog.yml", TEXT_LIMIT)
-    meta = catalog_meta(data.decode("utf-8", "replace")) if data is not None else {}
+def _derived(tree, meta: dict, options: dict) -> dict:
+    """The parameters `--adopt` renders the missing seeded files with: `meta`, what `catalog.yml` says, for the id, the name,
+    the description, the license and the registry; the `*` line of CODEOWNERS (or `--maintainers`) for the owners; the Lab
+    from the options."""
     owners = options.get("maintainers")
     if not owners:
         raw = tree.read(".github/CODEOWNERS", TEXT_LIMIT)
@@ -749,12 +715,9 @@ def _derived(tree, state: Declared, options: dict) -> dict:
             for line in parse_owners(raw.decode("utf-8", "replace")):
                 if line.pattern == "*" and line.owners:
                     owners = ",".join(line.owners)
-    lab = (state.data or {}).get("lab") if state.data else None
-    lab = lab if isinstance(lab, dict) else {}
     return {"id": meta.get("id"), "name": meta.get("name"), "description": meta.get("description"), "license": meta.get("license"),
-            "images": meta.get("images"), "maintainers": owners,
-            "lab_repository": options.get("lab_repository") or lab.get("repository"),
-            "lab_ref": options.get("lab_ref") or lab.get("ref")}
+            "images": meta.get("images"), "maintainers": owners, "lab_repository": options["lab_repository"],
+            "lab_ref": options["lab_ref"]}
 
 
 def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
@@ -801,7 +764,7 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
     lab_checkout = options.get("lab")
     if ref_new and lab_checkout is not None and release_state(lab_checkout, ref_new) != "yes":
         return refuse(say(RULES["SD11"].message, sha7=ref_new[:7]))
-    old = (state.data or {}).get("lab", {}) if state.data else {}
+    old = (state.data or {}).get("lab", {})
     ref = ref_new or old.get("ref") or ""
     if lab_checkout is not None and _COMMIT.fullmatch(ref):
         problem = pin_problem(lab_checkout, ref, LEVEL)
@@ -819,24 +782,17 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
     extra = tuple(dict.fromkeys((*extra, *(entry["when"][len("module:"):] for entry in data["files"]
                                            if entry["when"].startswith("module:") and _file(tree, entry["path"])[0] != "missing"))))
     files: List[dict] = []
-    for entry in data["files"]:
-        if entry["class"] != "managed":
-            continue
+    for entry, kind, text in _managed(tree, images, extra):
         path = entry["path"]
-        kind, text = _file(tree, path)
-        if entry["when"] == "images" and not images and kind == "missing":
-            continue
-        if entry["when"] == "module:e2e" and kind == "missing" and "e2e" not in extra:
-            continue
         want = _source("managed", path)
         if kind == "missing":
             files.append(_entry(path, ADD, "managed", "missing", want.encode("utf-8")))
         elif kind == "odd":
             files.append(_entry(path, UPDATE, "managed", "it is not a file", want.encode("utf-8")))
-        elif marker_level(text, path) is None:
+        elif kind == "owned":
             plan["owned"].append(path)
             files.append(_entry(path, OWNED, "managed", "the catalog removed the marker"))
-        elif comparable(text) == comparable(want):
+        elif kind == "current":
             files.append(_entry(path, CURRENT, "managed"))
         else:
             files.append(_entry(path, UPDATE, "managed", "behind" if (state.level or LEVEL) < LEVEL else "differs",
@@ -853,14 +809,13 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
     else:
         files.append(_entry(STANDARD, CURRENT, "seeded"))
     if "legacy_lab" in options:   # what `catalog.py check` names as the fix of a `lab` that is not true
-        from .manifest import with_legacy   # here and not above: the reader of catalog.yml, which nothing else here needs
         text = meta_raw.decode("utf-8", "replace")
         legacy = with_legacy(text, options["legacy_lab"])
         if legacy != text:
             files.append(_entry("catalog.yml", UPDATE, "seeded", "the lines older Gravitee Labs read",
                                 legacy.encode("utf-8")))
     if adopt:
-        problem = _adopt(tree, state, options, repo, ref, files, extra)
+        problem = _adopt(tree, meta, options, repo, ref, files, extra)
         if problem:
             return refuse(problem)
     plan["files"] = files
@@ -872,9 +827,9 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
     return plan
 
 
-def _adopt(tree, state: Declared, options: dict, repo: str, ref: str, files: List[dict], extra: tuple) -> str:
+def _adopt(tree, meta: dict, options: dict, repo: str, ref: str, files: List[dict], extra: tuple) -> str:
     """Adds the seeded files a repository made by hand lacks (never overwrites one): '' when it worked, else why not."""
-    given = _derived(tree, state, {**options, "lab_repository": repo, "lab_ref": ref})
+    given = _derived(tree, meta, {**options, "lab_repository": repo, "lab_ref": ref})
     given["with"] = list(extra)
     missing = [each["path"] for each in entries() if each["class"] == "seeded" and each["path"] not in (
         "catalog.yml", STANDARD) and tree.entry(each["path"]) is None]
@@ -884,16 +839,10 @@ def _adopt(tree, state: Declared, options: dict, repo: str, ref: str, files: Lis
         return ("--maintainers is required to add .github/CODEOWNERS: name the people or the team that own this catalog, for "
                 "example --maintainers @acme/maintainers.")
     try:
-        rendered = values({**given, "maintainers": given.get("maintainers") or ["@OWNER"]})
+        rendered = render_new({**given, "maintainers": given.get("maintainers") or ["@OWNER"]})
     except TemplateError as error:
         return f"catalog.yml cannot be used to add the missing files: {error}"
-    for each in entries():
-        if each["path"] in missing and each["class"] == "seeded":
-            if each.get("license"):
-                text = license_text(rendered)
-            else:
-                text = fill(_source("seeded", each["path"]), rendered, each["path"])
-            files.append(_entry(each["path"], ADD, "seeded", "missing", text.encode("utf-8")))
+    files.extend(_entry(path, ADD, "seeded", "missing", rendered[path]) for path in missing)
     return ""
 
 
@@ -990,8 +939,8 @@ def _parser(prog: str):
     return Parser(prog=prog)
 
 
-def _say(text: str = "", out=None) -> None:
-    print(printable(text, keep=("\n",)), file=out or sys.stdout, flush=True)
+def _say(text: str = "") -> None:
+    print(printable(text, keep=("\n",)), flush=True)
 
 
 def _complain(text: str) -> None:
@@ -1000,22 +949,19 @@ def _complain(text: str) -> None:
 
 def _lab_head(lab: Path) -> str:
     """The commit the Lab checkout is at, or ''."""
-    try:
-        result = gitx.run(["rev-parse", "HEAD"], cwd=str(lab), timeout=20)
-    except (gitx.CatalogError, OSError):
-        return ""
-    found = result.out.decode("utf-8", "replace").strip() if result.code == 0 else ""
+    result = _lab_git(lab)(["rev-parse", "HEAD"])
+    found = result.out.decode("utf-8", "replace").strip() if result is not None and result.code == 0 else ""
     return found if _COMMIT.fullmatch(found) else ""
 
 
 def _lab_origin(lab: Path) -> str:
     """OWNER/NAME of the `origin` of the Lab checkout, or ''."""
+    result = _lab_git(lab)(["remote", "get-url", "origin"])
+    if result is None or result.code != 0:
+        return ""
     try:
-        result = gitx.run(["remote", "get-url", "origin"], cwd=str(lab), timeout=20)
-        if result.code != 0:
-            return ""
         return gitx.parse_address(result.out.decode("utf-8", "replace").strip()).repo or ""
-    except (gitx.CatalogError, OSError, ValueError):
+    except (gitx.CatalogError, ValueError):
         return ""
 
 
@@ -1070,8 +1016,8 @@ def main_new(argv: List[str], lab: Optional[Path] = None) -> int:
                     ref = _lab_head(lab)
                     warning = (f"The Lab checkout has no release, so CI refuses its commit {ref[:7]} (SD11). Fetch its tags "
                                "(git fetch --tags), then run catalog.py upgrade --lab-ref latest --write.")
-                elif pin_problem(lab, ref, LEVEL):
-                    raise Usage(pin_problem(lab, ref, LEVEL))
+                elif problem := pin_problem(lab, ref, LEVEL):
+                    raise Usage(problem)
         params = {"id": args.id, "name": args.name, "maintainers": args.maintainers, "license": args.license, "images": args.images,
                   "description": args.description, "lab_repository": repository, "lab_ref": ref, "with": args.with_, "local": args.local}
         written = create(args.dir, params)
@@ -1158,20 +1104,19 @@ def main_upgrade(argv: List[str], lab: Optional[Path] = None) -> int:
         if ref == "latest":
             ref = latest_release(lab)
             if not ref:
-                raise Usage("--lab-ref latest: the Lab checkout that runs this has no release to name. Fix: git fetch --tags, then "
-                            "run again.")
+                raise Usage(NO_RELEASE)
         tree = FolderTree(root)
         if args.adopt and not ref and tree.entry(STANDARD) is None:
             # a repository made by hand has no pin yet: it gets the latest release of the Lab this command runs from
-            ref = latest_release(lab) or _lab_head(lab)
+            ref = latest_release(lab)
+            if not ref:
+                raise Usage("--adopt: the Lab checkout that runs this has no release to pin. Fix: git fetch --tags, then run "
+                            "again.")
         plan = upgrade_plan(tree, {"lab_ref": ref, "adopt": args.adopt, "with": args.with_,
                                    "maintainers": args.maintainers,
                                    "lab_repository": args.lab_repo or (_lab_origin(lab) if args.adopt else ""),
                                    "lab": lab, "legacy_lab": legacy_lab(root)})
-    except Usage as error:
-        _complain(str(error))
-        return 2
-    except TreeError as error:
+    except (Usage, TreeError) as error:
         _complain(str(error))
         return 2
     except (TemplateError, UpgradeError, OSError) as error:
@@ -1195,7 +1140,7 @@ def main_upgrade(argv: List[str], lab: Optional[Path] = None) -> int:
                                "them, then run again.")
         written = upgrade_apply(root, plan)
     except (UpgradeError, gitx.CatalogError) as error:
-        _complain(getattr(error, "message", None) or str(error))
+        _complain(str(error))
         return 2
     except OSError as error:
         _complain(f"catalog.py upgrade: {error.strerror or error}")

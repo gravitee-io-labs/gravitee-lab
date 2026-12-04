@@ -174,6 +174,13 @@ class Scanning(Fixture):
         self.assertEqual(self.run_stage(), 2)
         self.assertIn("could not be pulled: Error response from daemon: denied", self.err.getvalue())
 
+    def test_a_network_failure_whose_text_holds_404_is_not_an_image_that_is_not_there(self):
+        self.docker.failures[f"{PREFIX}/bakery-api:latest"] = (
+            1, "", 'Error response from daemon: Get "https://ghcr.io/v2/": dial tcp: lookup ghcr.io on 127.0.0.11:53: '
+               'read udp 127.0.0.1:40404->127.0.0.11:53: i/o timeout')
+        self.assertEqual(self.run_stage(), 2)
+        self.assertIn("could not be pulled", self.err.getvalue())
+
     def test_a_catalog_that_names_no_registry_has_nothing_to_scan(self):
         (self.repo / "catalog.yml").write_text(catalog_yml(""), encoding="utf-8")
         self.assertEqual(self.run_stage(), 0)

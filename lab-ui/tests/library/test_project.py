@@ -39,7 +39,7 @@ class AsOwn(Case):
     def setUpClass(cls):
         super().setUpClass()
         for target, name, how in ((paths, "default_ns", {"return_value": "fixture"}), (project, "_tier", {"return_value": "local"}),
-                                  (project, "_apart", {"side_effect": lambda problems, given: (problems, {})})):
+                                  (project, "_split_problems", {"side_effect": lambda problems, given: (problems, {})})):
             patcher = mock.patch.object(target, name, **how)
             patcher.start()
             cls.addClassCleanup(patcher.stop)
@@ -379,9 +379,11 @@ class Build(AsOwn):
             {"key": "KAZOO_DESK_THEME", "default": None, "required": True, "comment": "Light or dark",
              "secret": False}])
         self.assertEqual(self.project["addons"]["kazoo"]["settings"], [])   # KAZOO_VERSION belongs to Images
-        # A personal access token is a secret, a name with PAT inside a word is not
+        # A personal access token is a secret, as is every name the catalog check takes for one (PASSWD, PASSPHRASE, APIKEY);
+        # a name with PAT inside a word is not
         given, secret = inputs(), {"AZURE_ARTIFACTS_PAT": True, "GITHUB_PAT_READ": True, "GH_PAT": True, "PAT": True, "KAZOO_PATH": False,
-                                   "ID_PATTERN": False, "NGROK_AM_PATHS": False, "X_PATCH": False, "COMPAT_MODE": False}
+                                   "ID_PATTERN": False, "NGROK_AM_PATHS": False, "X_PATCH": False, "COMPAT_MODE": False,
+                                   "ACME_DB_PASSWD": True, "VAULT_PASSPHRASE": True, "OPENAI_APIKEY": True}
         given["variables"][CONSOLE] = [variable(name, "") for name in secret]
         settings = project.build(given)["addons"]["kazoo-desk"]["settings"]
         self.assertEqual({setting["key"]: setting["secret"] for setting in settings}, secret)
@@ -1529,7 +1531,7 @@ class Gathered(AsOwn):
     def test_the_environment_of_the_process_is_gathered(self):
         self.folder(paths, project, envfiles, files={CORE: ""})
         self.patch(project, "_resolved", return_value={})
-        self.patch(project, "_raw", lambda path: ({"services": {}}, None))
+        self.patch(project, "_raw", lambda path, **how: ({"services": {}}, None))
         self.patch(compose, "includes", return_value=[])
         self.patch(compose, "variables", return_value=[])
         with mock.patch.dict("os.environ", {"WELCOME_PASSWORD": "shell"}):
@@ -1546,7 +1548,7 @@ class License(AsOwn):
         self.folder(paths, project, envfiles, files={CORE: ""})
         self.patch(project, "_cache", {"key": None, "project": None, "inputs": None})
         self.patch(project, "_resolved", return_value={})
-        self.patch(project, "_raw", lambda path: (self.CORE_LICENSE, None))
+        self.patch(project, "_raw", lambda path, **how: (self.CORE_LICENSE, None))
         self.patch(compose, "includes", return_value=[])
         self.patch(compose, "variables", return_value=[])
         # A license is genuine when its text says so
@@ -1565,7 +1567,7 @@ class License(AsOwn):
                 self.assertIs(project.gather()["license_usable"], usable)
 
     def test_nothing_reads_a_license_when_no_core_service_does(self):
-        self.patch(project, "_raw", lambda path: ({"services": {"gateway": {}}}, None))
+        self.patch(project, "_raw", lambda path, **how: ({"services": {"gateway": {}}}, None))
         self.write(".env", "GRAVITEE_LICENSE=genuine\n")
         self.assertIs(project.gather()["license_usable"], False)
 
@@ -1763,6 +1765,7 @@ class Needs(Case):
         mine = built["addons"]["local/uses"]
         self.assertEqual([need["reason"] for need in mine["needs_catalogs"]], ["missing"])
         self.assertEqual(built["problems"], [], "it loaded: a missing include is not a problem of its file")
+        self.assertEqual(mine["verdict"], trust.verdict(name=mine["name"]), "not judged: ok, with nothing to say")
         self.assertNotIn(mine["file"], inputs["configs"])
         self.assertIn(mine["file"], inputs["raw"])
 
@@ -2312,6 +2315,18 @@ class Allowed(Case):
         self.assertTrue(built["addons"]["gateway"]["blocked"])
         self.assertEqual(built["platform"]["gateways"], {"cloud": "local/mygate"})
 
+    def test_where_a_unit_can_go_is_judged_on_the_gateway_of_the_first_catalog_in_precedence(self):
+        # The partner's gateway, allowed, mounts the plugins of API Management and comes first by id; the default
+        # catalog's mounts none, and shop's API needs a plugin
+        mounted = self.GATEWAY.replace("FIXTURE_GATEWAY", "PARTNER_GATEWAY").replace(
+            "    networks:", "    volumes: [../../../../../plugins/apim:/opt/graviteeio-gateway/plugins-ext:ro]\n    networks:")
+        built = read(self, catalogs={"partner": {"files": {"addons/gateway/compose.yml": mounted}, "host": True}})[1]
+        self.assertEqual(built["addons"]["@partner/gateway"]["gateway"]["service"], "partner-gateway")
+        self.assertIsNone(built["addons"]["@partner/gateway"]["blocked"])
+        self.assertEqual(built["platform"]["gateways"], {"cloud": "gateway"})
+        shop = built["playgrounds"]["shop"]
+        self.assertEqual((shop["deploys_to"], shop["cannot"]), ([], {"cloud": PLUGINS}))
+
 
 @unittest.skipUnless(fixtures.have_compose(), "the Docker CLI with Compose 5 or later is not installed")
 class Shared(Case):
@@ -2405,19 +2420,30 @@ class Own(Case):
                                      .replace("build: ../../../../../seeder", "build: ./seed"))
         self.assertEqual(found["verdict"]["notes"], [trust.line("N01")])
         self.assertEqual((found["blocked"], found["verdict"]["state"], found["verdict"]["reasons"]), (None, "ok", []))
-        self.assertEqual(places.seed_refused(found), trust.SEED_OWN)
+        self.assertEqual(places.seed_refused(found), trust.line("N01"))
         self.assertEqual(found["verdict"]["surface"]["seed"], "custom")
 
     def test_a_personal_playground_whose_seed_data_reads_a_token_is_refused_it_and_not_blocked(self):
         inputs, found = self.sandbox(seed={"apim/token.txt": "token=${APIM_TOKEN}\n"})
         self.assertEqual(inputs["seed_references"][found["file"]], ["APIM_TOKEN", "SANDBOX_BACKEND_URL"])
         self.assertEqual((found["verdict"]["notes"], found["blocked"]), ([trust.line("N02")], None))
-        self.assertEqual(places.seed_refused(found), trust.SEED_TOKEN)
+        self.assertEqual(places.seed_refused(found), trust.line("N02"))
         # A personal access token is one too, a name with PAT inside a word is not
         for name, notes in (("GH_PAT", [trust.line("N02")]), ("PAT", [trust.line("N02")]), ("SANDBOX_PATTERN", [])):
             with self.subTest(name):
                 inputs, found = self.sandbox(seed={"apim/token.txt": "token=${%s}\n" % name})
                 self.assertEqual(found["verdict"]["notes"], notes)
+        with self.subTest("no unit of a catalog on the machine"):   # the core is still read to judge it against
+            def more(case):
+                (fixtures.local(case, "sandbox") / "seed" / "apim" / "token.txt").write_text("token=${APIM_TOKEN}\n", encoding="utf-8")
+                scratch = case.root / ".lab/catalogs/local/addons/scratch/compose.yml"
+                scratch.write_text(scratch.read_text(encoding="utf-8").replace(
+                    "include:\n  - ../../../fixture/addons/echo/compose.yml\n", ""), encoding="utf-8")
+                for sub in ("addons", "setups", "playgrounds"):
+                    shutil.rmtree(case.root / ".lab/catalogs/fixture" / sub, True)
+            inputs, built = read(self, local=("scratch",), more=more)
+            found = built["playgrounds"]["local/sandbox"]
+            self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.line("N02"), None))
 
     def test_a_seed_the_screen_cannot_read_whole_is_a_seed_that_may_read_the_token(self):
         for name, make in (("a link", lambda folder, outside: (folder / "seed" / "apim" / "link").symlink_to(outside)),
@@ -2434,7 +2460,7 @@ class Own(Case):
                 if name == "a link":
                     self.assertEqual(places.seed_refused(found), None, "a link in it is skipped, as for a catalog: what it leads to is not read")
                 else:
-                    self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.SEED_TOKEN, None))
+                    self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.line("N02"), None))
 
     def test_the_services_of_a_personal_unit_are_the_aggregate_s_and_its_alone_configuration_is_only_for_its_notes(self):
         inputs, found = self.sandbox()
@@ -2813,6 +2839,17 @@ class ReadAgain(Case):
         self.edited(file, json.dumps(definition), 5)
         self.assertIn("AUDIT_FIXTURE_TOKEN", project.loaded()[1]["seed_references"][sandbox])
 
+    def test_a_project_none_of_whose_files_changed_is_not_read_again(self):
+        # The first load watches what it read too: the closures and the seed's files
+        gathered = self.patch(project, "gather", wraps=project.gather)
+        project.loaded()
+        project.loaded()
+        self.assertEqual(gathered.call_count, 0)
+        self.edited(".lab/catalogs/local/playgrounds/sandbox/seed/apim/apis/sandbox.json", "{}", 6)
+        project.loaded()
+        project.loaded()
+        self.assertEqual(gathered.call_count, 1)
+
 
 class Exclusive(Case):
     """The project's one lock, held by whoever changes the catalogs."""
@@ -2822,7 +2859,7 @@ class Exclusive(Case):
         loads = []
         self.patch(project, "gather", lambda: loads.append("gather") or {})
         self.patch(project, "build", lambda inputs: {"built": len(loads)})
-        self.patch(project, "fingerprint", lambda: "same")
+        self.patch(project, "fingerprint", lambda inputs=None: "same")
         done = threading.Event()
         with project.exclusive():
             project.forget()
@@ -3333,6 +3370,9 @@ class Reading(Case):
             self.assertEqual(project._seed_scan("many")[1], ["Reads files outside its folder"])
         with mock.patch.object(project, "SEED_BYTES", 2):
             self.assertEqual(project._seed_scan("many")[1], ["Reads files outside its folder"])
+        with mock.patch.object(project, "SEED_BYTES", 4):   # bytes, not characters
+            self.write("wide/a.yaml", "ééé")
+            self.assertEqual(project._seed_scan("wide")[1], ["Reads files outside its folder"])
         with mock.patch.object(project, "SEED_DEPTH", 1):
             self.write("deep/a/b/c.yaml", "x")
             self.assertEqual(project._seed_scan("deep")[1], ["Reads files outside its folder"])

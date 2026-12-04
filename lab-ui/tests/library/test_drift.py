@@ -30,6 +30,13 @@ class Changes(Case):
 
     def test_a_setting_that_differs_is_named_by_the_setting_that_holds_it(self):
         self.assertEqual(self.ask(), {"engine": ["GRAVITEE_LICENSE"]})
+        # a file is read with what it includes: a playground that includes the file shows the same text
+        drift._found.clear()
+        self.assertEqual(self.ask({**RAW, "playgrounds/p/compose.yml": RAW["docker-compose.yml"]}), {"engine": ["GRAVITEE_LICENSE"]})
+        # a file that writes it otherwise leaves the variable's own name
+        drift._found.clear()
+        other = {"services": {"engine": {"environment": {"gravitee_license_key": "${OTHER_LICENSE:-}"}}}}
+        self.assertEqual(self.ask({**RAW, "playgrounds/p/compose.yml": other}), {"engine": ["gravitee_license_key"]})
 
     def test_a_dollar_that_is_no_variable_is_the_same_on_both_sides(self):
         # `compose config` writes it twice, the container has it once: it is no difference, whatever else changed

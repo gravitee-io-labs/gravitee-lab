@@ -11,8 +11,9 @@ of what is tried and what is kept are the Lab's (`lab_ui/compat.py`). Each step 
         Writes in the catalog at PATH the sets that passed: each file of DIR is `{item, versions, code}`, which a run wrote, and only
         a job of the plan (FILE, the matrix the plan wrote) whose code is 0 counts. Prints a line for each playground it wrote,
         with the sets it kept. A file it does not write the way a person writes it is left out and said (with `$GITHUB_OUTPUT`,
-        `left_out`, how many): the others are recorded. Each file is read again by the Lab once written: a `tested` that is not
-        the sets it meant, or any other change, puts every file back and fails (exit 1), so that nothing is pushed.
+        `left_out`, how many): the others are recorded. A job of the plan that wrote no result, a run that stopped before it
+        (cancelled, out of time), is said the same way (`missing`). Each file is read again by the Lab once written: a `tested`
+        that is not the sets it meant, or any other change, puts every file back and fails (exit 1), so that nothing is pushed.
         Every job that ran, passed or failed, is written in the matrix of the catalog, docs/compatibility.json, and in its page,
         docs/compatibility.md. With `$GITHUB_OUTPUT`: `tested` (true when a `tested` was written: the catalog has news for the
         Labs), `failing` and `fixed`, the issues to open and to close, one for each playground and minor version of Gravitee.
@@ -31,10 +32,11 @@ import datetime
 import hashlib
 import json
 import os
-import subprocess
 from pathlib import Path
 
 from ... import compat, e2e, paths
+from ...docker import compose
+from ...library import project, updates
 from .. import release as releases
 from ..rules import catalog_meta
 from . import Parser, Unavailable, Usage, entry, json_line, parsed, write_outputs
@@ -48,10 +50,9 @@ def _catalog(path):
 
 
 def _project():
-    from ...library import project
     try:
         return project.load()
-    except (e2e.compose.ComposeError, OSError) as error:
+    except (compose.ComposeError, OSError) as error:
         raise Unavailable(f"The Lab cannot read its project: {' '.join(str(error).split())[:200]}") from None
 
 
@@ -81,11 +82,8 @@ def fingerprint(folder):
 
 def lab_commit():
     """What a result was had on, of the Lab: its commit, since a seeder that changed may make a set work."""
-    try:
-        return subprocess.run(["git", "-C", str(paths.ROOT), "rev-parse", "HEAD"], capture_output=True, text=True,
-                              timeout=10).stdout.strip()
-    except (OSError, subprocess.SubprocessError):
-        return ""
+    code, out = updates._git("rev-parse", "HEAD")
+    return out if code == 0 else ""
 
 
 def read_matrix(folder):
@@ -175,14 +173,16 @@ def outcomes(planned, results, err):
 
 
 def record_matrix(folder, built, planned, results, err, lab):
-    """Writes each job that ran in the matrix and its page; (lines said, the issues to open, the issues to close). An exit code of
-    2 is a run that was not tried (a login or a setting only a person can give): it says nothing of the versions."""
+    """Writes each job that ran in the matrix and its page; (lines said, the issues to open, the issues to close, how many jobs of
+    the plan wrote no result, each said on `err`). An exit code of 2 is a run that was not tried (a login or a setting only a
+    person can give): it says nothing of the versions."""
     matrix = read_matrix(folder)
     server, repository, run_id = (os.environ.get(name, "") for name in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
     run = f"{server}/{repository}/actions/runs/{run_id}" if server and repository and run_id else ""
     today = datetime.date.today().isoformat()
-    said, failing, fixed = [], {}, {}
+    said, failing, fixed, ran = [], {}, {}, set()
     for job, code in outcomes(planned, results, err):
+        ran.add((job["item"], job["versions"]))
         kind, uid = e2e.parse(job["item"])
         unit = built["playgrounds"].get(uid)
         if kind != "playground" or unit is None or code == 2:
@@ -202,9 +202,11 @@ def record_matrix(folder, built, planned, results, err, lab):
     fixed = {title: issue for title, issue in fixed.items() if title not in failing}
     if said or fixed:
         (folder / MATRIX).parent.mkdir(exist_ok=True)
-        (folder / MATRIX).write_text(json.dumps(matrix, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        (folder / PAGE).write_text(page(matrix), encoding="utf-8")
-    return said, list(failing.values()), list(fixed.values())
+        paths.write_atomic(folder / MATRIX, json.dumps(matrix, indent=2, sort_keys=True) + "\n")
+        paths.write_atomic(folder / PAGE, page(matrix))
+    missing = [job["name"] for job in planned if (job["item"], job["versions"]) not in ran]
+    err.write("".join(f"No result: {name}\n" for name in missing))
+    return said, list(failing.values()), list(fixed.values()), len(missing)
 
 
 def _plain(sets):
@@ -234,7 +236,7 @@ def record_main(argv, out, err, **seams) -> int:
             unit = built["playgrounds"].get(uid)
             if kind != "playground" or unit is None or unit.get("catalog") != ns:
                 continue
-            local = uid.split("/", 1)[1] if uid.startswith("@") else uid
+            local = _local(uid)
             path = (folder / "playgrounds" / local / "compose.yml").resolve()
             if folder not in path.parents:
                 continue
@@ -249,7 +251,7 @@ def record_main(argv, out, err, **seams) -> int:
                 left_out += 1
                 continue
             written[path] = text
-            path.write_bytes(changed.encode("utf-8"))
+            paths.write_atomic(path, changed, path.stat().st_mode & 0o777)
             meant[uid] = (unit, tested)
             kept = [one for one in sets if one in tested]
             keys = compat.variables(unit, follow) or sorted(key for one in kept for key in one if compat.VERSION_KEY.fullmatch(key))
@@ -259,20 +261,19 @@ def record_main(argv, out, err, **seams) -> int:
             _check(meant, seams.get("reload") or _reload)
     except RuntimeError as error:
         for path, text in written.items():
-            path.write_bytes(text.encode("utf-8"))
+            paths.write_atomic(path, text, path.stat().st_mode & 0o777)
         err.write(f"{error}\n")
         return 1
-    lines, failing, fixed = record_matrix(folder, built, planned, results, err, seams.get("lab", lab_commit()))
+    lines, failing, fixed, missing = record_matrix(folder, built, planned, results, err, seams.get("lab", lab_commit()))
     out.write("".join(f"{line}\n" for line in [*said, *lines]))
     if os.environ.get("GITHUB_OUTPUT"):
-        write_outputs({**({"left_out": str(left_out)} if left_out else {}), **({"tested": "true"} if said else {}),
+        write_outputs({**({"left_out": str(left_out)} if left_out else {}), **({"missing": str(missing)} if missing else {}),
+                       **({"tested": "true"} if said else {}),
                        **({"failing": json_line(failing)} if failing else {}), **({"fixed": json_line(fixed)} if fixed else {})})
     return 0
 
 
 def _reload():
-    from ...docker import compose
-    from ...library import project
     compose.CACHE.drop()
     project.forget()
     return _project()
@@ -301,14 +302,19 @@ def release_main(argv, out, err, **seams) -> int:
     file = folder / "catalog.yml"
     if not file.is_file():
         raise Usage(f"{args.path} has no catalog.yml")
-    latest = releases.latest_tag(folder)
-    text = file.read_text(encoding="utf-8")
-    current = catalog_meta(text).get("version")
-    if latest is None or (current and releases.numbers(current) > releases.numbers(latest[1:])):
-        return 0   # no release to make: commit by commit, or a release its maintainers prepared
-    numbers = releases.numbers(latest[1:])
-    version = f"{numbers[0]}.{numbers[1]}.{numbers[2] + 1}"
-    text, _ = releases.edit_version(text, version)
-    file.write_text(releases.with_legacy(folder, text), encoding="utf-8")
+    try:
+        latest = releases.latest_tag(folder)
+        text = file.read_bytes().decode("utf-8")   # as it is: read_text would make CRLF line ends LF unseen
+        current = catalog_meta(text).get("version")
+        if latest is None or (current and releases.numbers(current) > releases.numbers(latest[1:])):
+            return 0   # no release to make: commit by commit, or a release its maintainers prepared
+        numbers = releases.numbers(latest[1:])
+        version = f"{numbers[0]}.{numbers[1]}.{numbers[2] + 1}"
+        text, _ = releases.edit_version(text, version)
+    except releases.ReleaseError as error:
+        raise Usage(str(error)) from None
+    except UnicodeDecodeError:
+        raise Usage("catalog.yml is not UTF-8 text") from None
+    paths.write_atomic(file, releases.with_legacy(folder, text), file.stat().st_mode & 0o777)
     out.write(f"{version}\n")
     return 0

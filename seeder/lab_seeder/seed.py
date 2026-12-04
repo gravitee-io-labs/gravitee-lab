@@ -41,7 +41,7 @@ from . import openfga
 from . import refills
 from . import versions
 from . import common
-from .common import KEYS, SeedError, created, forget, has_seed, log, owned
+from .common import SeedError, created, forget, has_seed, key, log, owned
 from .gamma import require_modules
 
 # Each module finds what it needs, by name or id, in what the modules before it made; OpenFGA's stores for AM's
@@ -61,10 +61,6 @@ def gamma_modules():
     """The Gamma modules the playground's seed fills: those its folders ask for, and none for one that seeds no Gamma."""
     return {name for module in AFTER_AM if has_seed(*getattr(module, "FOLDERS", ()))
             for name in getattr(module, "GAMMA", ())}
-
-
-def key(record):
-    return tuple(record[name] for name in KEYS)
 
 
 def main():

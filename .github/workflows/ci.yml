@@ -1,8 +1,10 @@
 # Pins that Dependabot does not update, to review by hand:
 #   Compose     the default version of .github/actions/compose; the step "Check with the newest Compose" of the job
 #               "Compose files" says when a newer release breaks the lab
-#   Node image  NODE_IMAGE in the Makefile (tag and digest), read by the catalogs' app tests
+#   Node image  NODE_IMAGE in lab-ui/lab_ui/catalogs/ci/apptests.py (tag and digest), the image of the catalogs' app tests
 #   ruff        the ruff~=0.17.0 requirement in the Makefile, installed by make setup
+#   Databases   MONGODB_VERSION, ELASTICSEARCH_VERSION and REDIS_VERSION, the defaults of the core's databases in
+#               docker-compose.yml, and MONGO in seeder/compat.py
 name: CI
 
 on:

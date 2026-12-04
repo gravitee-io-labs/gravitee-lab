@@ -386,7 +386,7 @@ def delete(project, kind, uid, deployed=()):
     else:
         shutil.rmtree(target.parent)
     starred.moved(kind, uid)
-    tested.moved(kind, uid)
+    tested.deleted(kind, uid)
     return {}
 
 
@@ -395,13 +395,8 @@ def _including(path):
     return [file for file in moves._personal_files() if path in compose.includes(file)]
 
 
-def follow(old, new):
-    """Writes again, in the files of this machine that name the file or folder `old` (relative to the project, as an include or
-    a path), the place `new` it has now (`renames._includes`)."""
-    renames._includes(old, new, renames._quiet)
-
-
 def _move(path, target):
-    """Moves the file of a setup of this machine, then writes again the includes of it in the files that name it."""
+    """Moves the file of a setup of this machine, then writes again the includes of it in the files that name it, and their
+    copies for a platform (`renames.follow_file`)."""
     (paths.ROOT / path).rename(paths.ROOT / target)
-    follow(path, target)
+    renames.follow_file(path, target)

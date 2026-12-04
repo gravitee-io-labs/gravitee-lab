@@ -343,10 +343,10 @@ def _same(path):
 
 
 def pipeline(root, listed=False, realpath=_same, **more):
-    """What the Lab makes of the hostile catalog, step by step as project.build does (6.3): every unit judged alone, the names
-    claimed in the order of 6.5 after an earlier unit of the default catalog that holds the service `fixture-echo` (the
-    reason `t21-name-clash` is blocked), the audience (the hostile catalog is public, the partner catalog private: T24), and
-    each verdict combined with those of the units it brings (T25). {name: the verdict, plus `closure`}."""
+    """What the Lab makes of the hostile catalog, step by step as project.build does: every unit judged alone, the names
+    claimed in the order of resolve.precedence_order after an earlier unit of the default catalog that holds the service
+    `fixture-echo` (the reason `t21-name-clash` is blocked), the audience (the hostile catalog is public, the partner catalog
+    private: T24), and each verdict combined with those of the units it brings (T25). {name: the verdict, plus `closure`}."""
     resolve, trust = _lab()
     core = load("core")
     verdicts = {name: judged(name, root, listed=listed, realpath=realpath, **more) for name in names()}

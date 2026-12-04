@@ -432,8 +432,9 @@ def spawn(cmd, env=None):
 
 
 def release(process):
-    """A command that spawn() started has ended: the Lab UI has nothing more to end of it."""
+    """A command that spawn() started has ended: the Lab UI has nothing more to end of it, nor to read from it."""
     _running.discard(process)
+    process.stdout.close()
 
 
 def end(process):
@@ -674,6 +675,15 @@ def alike(value):
     return value
 
 
+def _project_path(folder, name):
+    """The project path of the file `name` in `folder`; None when the folder is not in the project."""
+    try:
+        rel = Path(folder).relative_to(ROOT).as_posix()
+    except ValueError:
+        return None
+    return name if rel == "." else f"{rel}/{name}"
+
+
 def x_gravitee(text, folder, name="compose.yml"):
     """The x-gravitee block of a compose text as Compose reads it in `folder`, where the item is, the way raw() reads the item for
     gather: what it includes is found from there, and what it includes under the catalogs' folder that is not there is left out
@@ -683,17 +693,13 @@ def x_gravitee(text, folder, name="compose.yml"):
     answered, None for no block. ComposeError when Compose cannot read it, takes more than ALONE_TIMEOUT seconds, or answers more
     than ALONE_OUTPUT: never a wait without end. `name`: the file's name in `folder`, by which Compose's words name it."""
     folder = Path(folder)
-    try:
-        rel = folder.relative_to(ROOT).as_posix() if folder.is_absolute() else None
-    except ValueError:
-        rel = None
+    path = _project_path(folder, name)
     asked = ["config", "--format", "json", "--no-interpolate", "--no-consistency", "--no-env-resolution"]
     quiet = {"timeout": ALONE_TIMEOUT, "environ": scrubbed_environment()}
-    if rel is None:   # not a folder of the project: nothing there is the Lab's to include
+    if path is None:   # not a folder of the project: nothing there is the Lab's to include
         rc, out, err = _read(["--project-directory", str(folder), "--env-file", str(_empty_env()), "-f", "-", *asked],
                              cwd=folder if folder.is_dir() else None, given=_policies_written(text), **quiet)
     else:
-        path = f"{rel}/{name}" if rel != "." else name
         with _readable(path, left_out(text, path), text) as (arguments, originals):
             rc, out, err = _read(["--env-file", str(_empty_env()), *arguments, *asked], **quiet)
             for written, original in originals.items():   # Compose names the copy it read: the file is the original
@@ -789,12 +795,10 @@ def explained(error, known=(), defined=(), file="", fine_here=False):
 
 def named_by(text, folder, name="compose.yml"):
     """The project files a refusal may name (cause) of the compose `text`, the file `name` in `folder` of the project: the file
-    itself, its folder's .env, which Compose reads with it, and the files its includes reach. None outside the project."""
-    try:
-        rel = Path(folder).relative_to(ROOT).as_posix()
-    except ValueError:
+    itself, its folder's .env, which Compose reads with it, and the files its includes reach. An empty list outside the project."""
+    path = _project_path(folder, name)
+    if path is None:
         return []
-    path = f"{rel}/{name}" if rel != "." else name
     return [path, f"{posixpath.dirname(path)}/.env" if "/" in path else ".env", *_closure(path, (), text)[1:]]
 
 
@@ -900,7 +904,8 @@ def target_names(copy):
 def own_services(names, core_names, theirs):
     """The services a file runs itself among `names`: not the core's (`core_names`) nor those of what it includes
     (`theirs`), which it may extend."""
-    return [name for name in names if name not in set(core_names) and name not in set(theirs)]
+    excluded = {*core_names, *theirs}
+    return [name for name in names if name not in excluded]
 
 
 def top_keys(text, block):
@@ -1373,7 +1378,7 @@ def docker_info():
         info = info if isinstance(info, dict) else {}
         if rc != 0 or not info.get("ServerVersion"):
             raise ComposeError(next(iter(info.get("ServerErrors") or []), None)
-                               or (err.strip().splitlines() or ["Docker is not reachable"])[-1])
+                               or _last_line(err, "Docker is not reachable"))
         return {"engine": info["ServerVersion"], "os": info.get("OperatingSystem"), "cpus": info.get("NCPU"),
                 "memory": info.get("MemTotal"), "root": info.get("DockerRootDir")}
     return CACHE.get("docker:info", INFO_TTL, ask)
@@ -1388,6 +1393,9 @@ def docker_memory():
 
 
 NO_DOCKER = "docker not found"   # what compose_version() raises when there is no `docker` to run
+# An add-on or a playground changes core services from an included file: Compose merges them from 5.0 on, earlier versions
+# refuse them ("conflicts with imported resource")
+COMPOSE_MIN = (5, 0)
 
 
 def compose_version():
@@ -1401,3 +1409,9 @@ def compose_version():
             raise ComposeError(_last_line(err))
         return out.strip().lstrip("v")
     return CACHE.get("docker:compose", DOCKER_TTL, ask)
+
+
+def too_old(text):
+    """Whether a version of Compose as `docker compose version --short` prints it ("5.6.1", "v2.40.3", "") is older than
+    COMPOSE_MIN, or no version at all."""
+    return tuple(int(number) for number in re.findall(r"\d+", text or "")[:2]) < COMPOSE_MIN

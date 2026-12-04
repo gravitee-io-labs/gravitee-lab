@@ -33,6 +33,22 @@ export function setHTML(el, html) {
   return true;
 }
 
+// A file made in the page, saved where the browser saves downloads
+export function download(name, blob) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// Bytes as base64, in pieces, which a long argument list would not take whole
+export const base64 = (bytes) => {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+};
+
 export function loading(text) {
   return `<span class="loading"><span class="spinner"></span>${esc(text)}</span>`;
 }
@@ -282,7 +298,6 @@ export const store = {
     if (kind === "platform") return platform;
     if (kind === "group") return platform?.groups.find((g) => g.id === id);
     if (kind === "service") return store.service(id);
-    // A catalog by its namespace, whose download has a progress; "content" is what the lists wait for while one is on its way
     if (kind === "catalog") return store.state?.catalogs.find((c) => c.id === id);
     if (kind === "content") return store.state?.content;
     return ["addon", "setup", "playground"].includes(kind) ? store.item(kind, id) : undefined;
@@ -297,13 +312,17 @@ export const store = {
   },
 
   // What each Gravitee Cloud platform's last check answered (`checks`, by platform id) and when (`at`, in milliseconds): one record for the
-  // Dashboard and the Gravitee Cloud page, so that what one read or changed is what the other says. `read` asks the platform, through the
-  // server, one read at a time: whoever asks meanwhile gets the one on its way. A read that fails is said as the state of the platform, and
-  // an account that does not answer keeps what it said before, with its new state: a moment of trouble does not empty its card.
+  // Dashboard, the Gravitee Cloud page and the dialogs of a platform, so that what one read or changed is what the others say. `read`, the
+  // one way they ask the platform, through the server, makes one read at a time: whoever asks meanwhile gets the one on its way. `fresh`:
+  // what was just done must show (a gateway made, then started), so a read on its way, which may have begun before it, is waited for and
+  // the platform asked again. A read that fails is said as the state of the platform, and an account that does not answer keeps what it
+  // said before, with its new state: a moment of trouble does not empty its card.
   cloud: {
     checks: new Map(), at: new Map(), reading: new Map(),
-    read(id) {
+    read(id, fresh = false) {
       const { checks, at, reading } = store.cloud;
+      // Whoever else asked for a fresh one meanwhile shares the read that follows: it began after them all
+      if (fresh && reading.has(id)) return reading.get(id).then(() => store.cloud.read(id));
       const keep = (answer) => {
         const before = checks.get(id);
         checks.set(id, answer.state === "unreachable" && before?.environments?.length ? { ...before, state: answer.state, message: answer.message, stale: true } : answer);
@@ -325,8 +344,8 @@ export const store = {
   // Every place a playground can be deployed to besides this machine, as GET /api/places says it (the environments of the
   // platforms, with what each lacks); [] until it is read, and for a lab with no platform, which never asks. A place that
   // changed redraws the pages. A platform the server has not read yet is one place that says "Loading": it is asked for
-  // again shortly, until it has said. `placesRead`: the list was read once, with a platform registered; a place a page kept
-  // is unknown before.
+  // again shortly, until it has said, and so is a list that could not be read. `placesRead`: the list was read once, with a
+  // platform registered; a place a page kept is unknown before.
   places: [],
   placesRead: false,
   async refreshPlaces() {
@@ -337,7 +356,11 @@ export const store = {
       try {
         found = await api("/api/places");
       } catch (err) {
-        console.error(err);   // the list read last stands
+        console.error(err);   // the list read last stands, and is asked for again while it is still owed
+        if (!store.placesRead || store.places.some((p) => p.reason === "Loading")) {
+          clearTimeout(placesTimer);
+          placesTimer = setTimeout(store.refreshPlaces, PLACES_AGAIN);
+        }
         return;
       }
     }

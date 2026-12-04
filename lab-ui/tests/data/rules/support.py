@@ -54,7 +54,7 @@ GOOD: Dict[str, object] = {
     "addons/hello/README.md": "# Hello\n",
 }
 
-# The same, as a folder catalog (3.1): no .github/, so the files that need GitHub are not asked for
+# The same, as a folder catalog: no .github/, so the files that need GitHub are not asked for
 FOLDER: Dict[str, object] = {key: value for key, value in GOOD.items() if not key.startswith((".github/", ".catalog/"))
                              and key not in ("SECURITY.md", "CONTRIBUTING.md", "REVIEWING.md")}
 

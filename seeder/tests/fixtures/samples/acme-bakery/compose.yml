@@ -26,7 +26,7 @@ services:
       AM_PASSWORD: *am-password
       APIM_GATEWAY_URL: http://localhost:8082               # The gateway, as you reach it
       GATEWAY_INTERNAL_URL: http://apim-gateway:8082        # The gateway, as the seed reaches it
-      GATEWAY_READY_TIMEOUT: ${ACME_BAKERY_GATEWAY_READY_TIMEOUT:-300}  # Seconds the seed waits for the gateway to serve each API (the first start downloads the AI models)
+      GATEWAY_READY_TIMEOUT: ${ACME_BAKERY_GATEWAY_READY_TIMEOUT:-300}  # Seconds the seed waits for the gateway (one deadline for the APIs; the first start downloads the AI models)
       AM_GATEWAY_URL: http://am-gateway:8092                # Access Management, as the gateway reaches it
       AM_PUBLIC_URL: http://localhost:8092                  # Access Management, as your browser reaches it
       BAKERY_MCP_URL: http://bakery-mcp:8000                    # The MCP server, without a trailing slash

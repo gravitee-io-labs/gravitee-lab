@@ -85,6 +85,13 @@ PARTIAL = ("Some files were created by Docker and could not be deleted. Remove t
            "administrator rights.")
 
 
+def refuse_linked(entry, held):
+    """`linked` for a catalog that a working copy stands in for: a git one marked `shadowed`, or the folder that
+    shadows it."""
+    if held.get("shadowed") or (entry["kind"] == "folder" and entry.get("shadows")):
+        raise CatalogError("linked", LINKED, 409)
+
+
 def _step(label):
     if STEP is not None:
         STEP(label)
@@ -100,14 +107,6 @@ def _transient(error) -> bool:
         or gitx.ENDING in str(detail.get("output") or "")
 
 
-def _relative(text):
-    """A text with the project folder taken off the paths in it: what `detail` holds is for the log and the dialog's
-    "Show output", and the place of the project on this machine is for neither."""
-    for root in {os.fspath(paths.ROOT), os.path.realpath(paths.ROOT)}:
-        text = text.replace(root + os.sep, "")
-    return text
-
-
 class Unsafe(CatalogError):
     """A write the Lab refuses because something other than the Lab changed the folder it was to write in: a link where
     a folder must be, a file where one is to be made, a folder where a file goes. Nothing is written. It is the
@@ -115,21 +114,8 @@ class Unsafe(CatalogError):
     folder."""
 
     def __init__(self, why, ns=None):
-        name = _called(ns) if ns else "This catalog"
-        super().__init__("damaged", DAMAGED.format(name=name), 409, why=_relative(why), id=ns)
-
-
-def _called(ns):
-    """The name a person knows catalog `ns` by: what the lock cached of its catalog.yml, else its namespace."""
-    return registry.lock_of(ns).get("name") or ns
-
-
-def _utc():
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
-def _compact(offset=0):
-    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(time.time() + offset))
+        name = registry.name_of(ns) if ns else "This catalog"
+        super().__init__("damaged", DAMAGED.format(name=name), 409, why=paths.unrooted(why), id=ns)
 
 
 def _exclusive():
@@ -643,7 +629,7 @@ def _aside(ns, root) -> str:
     for the next Add, and answers the new path. The newest of these is merged into the install at an Add."""
     offset = 0
     while True:
-        target = os.path.join(os.path.dirname(os.fspath(root)), f".removed-{ns}-{_compact(offset)}")
+        target = os.path.join(os.path.dirname(os.fspath(root)), f".removed-{ns}-{paths.stamp(time.time() + offset)}")
         if not os.path.lexists(target):
             os.rename(root, target)
             return target
@@ -727,7 +713,8 @@ def already(address) -> str:
     for other in registry.entries():
         there = defaults.effective(other)[0] if other["kind"] == "git" else other.get("path")
         if shown and registry.display_address(there or "") == shown:
-            raise CatalogError("already_added", f"Already added as {_called(other['id'])}.", 409, id=other["id"])
+            raise CatalogError("already_added", f"Already added as {registry.name_of(other['id'])}.", 409,
+                               id=other["id"])
     return shown
 
 
@@ -738,7 +725,7 @@ def _free(ns, entry, held, address):
     if entry is not None:
         if entry.get("kind") == "git" and not held.get("pin"):
             return
-        raise CatalogError("already_added", f"Already added as {_called(ns)}.", 409, id=ns)
+        raise CatalogError("already_added", f"Already added as {registry.name_of(ns)}.", 409, id=ns)
     shown = already(address)
     listed = {row["id"] for row in defaults.read() if registry.display_address(row["url"]) == shown}
     registry.check_namespace(ns, taken=[one["id"] for one in registry.entries()], listed=listed)
@@ -771,9 +758,7 @@ def _lock_fields(meta) -> dict:
 
 
 def _config_with(entry):
-    config = registry.read_config() or {"schema": 1, "catalogs": []}
-    config["catalogs"] = [one for one in config["catalogs"] if one["id"] != entry["id"]] + [entry]
-    registry.write_config(config)
+    registry.change_entries(lambda entries: [one for one in entries if one["id"] != entry["id"]] + [entry])
 
 
 def commit_add(staged: Staged, address: gitx.Address, branch: Optional[str], audience: str, roots: list,
@@ -820,7 +805,7 @@ def commit_add(staged: Staged, address: gitx.Address, branch: Optional[str], aud
             _place(ns, staged)
             _follow(ns, renames.resolve(None, renames.declared(meta)), "add")
         _step("add:placed")
-        now = _utc()
+        now = paths.utc()
         _step("add:lock")
         registry.set_lock(ns, pin=staged.commit, previous=None, installed=now, checked=now, error=None, pending=None)
         row = entry
@@ -871,7 +856,7 @@ def _commit_folder(staged, address, audience, meta):
     registry.set_lock(ns, pin=None, previous=None, tip=None, roots=[], audience=audience, installed=None, checked=None,
                       error=None, pending=None, **_lock_fields(meta))
     _step("add:config")
-    row = {"id": ns, "kind": "folder", "path": address.path, "added": _utc()}
+    row = {"id": ns, "kind": "folder", "path": address.path, "added": paths.utc()}
     _config_with(row)
     _step("add:done")
     return {"entry": row, "lock": registry.lock_of(ns)}
@@ -922,8 +907,7 @@ def movable(ns: str, frm: str, to: str, label: str) -> dict:
     them (an update that stopped half way has taken its file already). Docker is not asked when nothing would move."""
     found, base = _moving(ns, registry.store_dir(ns), frm, to, label)
     moving = sorted(old for old in found["items"] if old.partition(":")[0] != "setup"
-                    and (paths.ROOT / paths.CATALOG_FILES[old.partition(":")[0]].format(
-                        ns=ns, name=old.partition(":")[2])).parent.is_dir())
+                    and (paths.ROOT / renames.file_of(ns, old)).parent.is_dir())
     if CONTAINERS is not None and moving:
         units = {key: _unit_at(ns, key, base) for key in moving}
         busy = sorted(CONTAINERS(ns, {key: unit["services"] for key, unit in units.items()}))
@@ -937,8 +921,7 @@ def movable(ns: str, frm: str, to: str, label: str) -> dict:
 def _unit_at(ns, key, commit) -> dict:
     """A unit (`kind:name`) in the version `commit` of its catalog: {services: those it runs itself (`compose.own_services`:
     not the core's nor those of what it includes, which it may extend), name: what it is called, None when not said}."""
-    kind, _, name = key.partition(":")
-    file, inside = paths.CATALOG_FILES[kind].format(ns=ns, name=name), f"{paths.CATALOGS_DIR}/{ns}/"
+    file, inside = renames.file_of(ns, key), f"{paths.CATALOGS_DIR}/{ns}/"
 
     def text(path):   # a file of the catalog as that version has it, any other as it is on disk
         try:
@@ -960,7 +943,7 @@ def _unit_at(ns, key, commit) -> dict:
 
 def _damaged(ns, error=None):
     """Marks catalog `ns` damaged, which Repair clears. An operation a hold stopped (`held`: an item it renames has a
-    container) stays under way: Repair finishes it once nothing runs, and the row says what holds it."""
+    container) stays under way: Repair says what holds it, and finishes it once nothing runs."""
     registry.set_lock(ns, error="damaged", **({} if getattr(error, "code", None) == "held" else {"pending": None}))
 
 
@@ -1227,7 +1210,7 @@ def apply_update(ns: str, plan: dict, confirm_history: bool = False) -> None:
         including = including() if callable(including) else {}
         if including:   # an item that is on includes a renamed one where the Lab cannot write it again
             raise CatalogError("held", f"Turn off {next(iter(including.values()))} first.", 409)
-        movable(ns, plan["from"], plan["to"], plan["op"])
+        movable(ns, plan["from"], plan["to"], plan["op"])   # reads the renames now: a refusal changes nothing
         if plan["rewritten"] and not confirm_history:
             raise CatalogError("history_changed", "This catalog was rewritten or moved. Confirm to update anyway.", 409)
         going, ours = set(plan["files"]["remove"]), set((registry.read_manifest(ns) or {}).get("files") or ())
@@ -1237,7 +1220,6 @@ def apply_update(ns: str, plan: dict, confirm_history: bool = False) -> None:
             if blocking:   # the machine's file where the catalog now puts one of its own: nothing is started
                 raise Unsafe(f"{blocking} is in the way of {path}", ns)
         label = plan["op"]
-        renames.between(registry.store_dir(ns), plan["from"], plan["to"], label == "undo")   # read now: a refusal changes nothing
         _step(f"{label}:pending")
         registry.set_lock(ns, pending={"op": label, "from": plan["from"], "to": plan["to"]})
         _roll(ns, plan["from"], plan["to"], label, plan.get("meta"))
@@ -1260,7 +1242,7 @@ def _roll(ns, frm, to, label, meta=None):
     found = movable(ns, frm, to, label)
     prepared = _prepared(ns, to, kept, ignored)
     with _exclusive():   # what follows the files (the renames), that a reader must see with them
-        _apply(ns, to, kept, label, prepared)
+        _apply(ns, kept, label, prepared)
         _follow(ns, found, label)
     if meta is not None:
         fields = _lock_fields(meta)
@@ -1270,7 +1252,7 @@ def _roll(ns, frm, to, label, meta=None):
     if frm != to:   # the release a pin is, said when it moves: a repair keeps what was said, even of a tag moved since
         fields["release"] = manifest.release_of(store_path, to, fields.get("version"))
     _step(f"{label}:lock")
-    registry.set_lock(ns, pin=to, installed=_utc(), error=None, pending=None, **change, **fields)
+    registry.set_lock(ns, pin=to, installed=paths.utc(), error=None, pending=None, **change, **fields)
     _remove_tree(registry.stage_dir(ns))
     _step(f"{label}:done")
 
@@ -1306,8 +1288,8 @@ def _prepared(ns, commit, kept, ignored):
     return stage_dir, _document(ns, commit, kept, ignored, _write_stage(stage_dir, registry.store_dir(ns), kept))
 
 
-def _apply(ns, commit, kept, label, prepared):
-    """Brings the install of `ns` to exactly the files `kept` of `commit` from the staging folder `prepared` made, and
+def _apply(ns, kept, label, prepared):
+    """Brings the install of `ns` to exactly the files `kept` from the staging folder `prepared` made, and
     writes its manifest last. The caller holds the project lock. Only the files that differ are replaced, each in one
     step. The files the old manifest listed and `kept` does not are deleted first, and the folders they leave empty, so that a
     file that becomes a folder finds its place free. A file that is not listed anywhere is the machine's and is not touched."""
@@ -1362,9 +1344,7 @@ def repair(ns: str) -> None:
     (`store.MissingObject`): the caller fetches again and repairs again. Nothing to do for a folder catalog."""
     with registry.flock():
         entry = registry.entry(ns)
-        if entry is None:
-            raise ValueError(f"{ns} is not a catalog of this machine")
-        if entry["kind"] == "folder" and not registry.lock_of(ns).get("shadowed"):
+        if entry is not None and entry["kind"] == "folder" and not registry.lock_of(ns).get("shadowed"):
             return
         _git_entry(ns)
         _settle(ns)
@@ -1399,13 +1379,7 @@ def verify(ns: str, names: Iterable[str]) -> List[str]:
         raise Unsafe("no manifest the pin accepts", ns)
     wanted = {None, *names}
     return sorted(_differing(os.fspath(registry.install_dir(ns)),
-                             {path: record for path, record in found["files"].items() if unit_key(path) in wanted}))
-
-
-def unit_key(path):
-    """`kind:name` of the unit a path of a catalog belongs to, None for catalog.yml and what belongs to no unit."""
-    unit = bare._unit_of(path.split("/"))
-    return f"{unit[0]}:{unit[1]}" if unit else None
+                             {path: record for path, record in found["files"].items() if bare.unit_key(path) in wanted}))
 
 
 # ---------------------------------------------------------------- removing
@@ -1423,8 +1397,8 @@ def remove(ns: str, keep_settings: bool = True) -> dict:
         raise ValueError(f"{ns!r} is not a catalog")
     with registry.flock():
         entry, held = registry.entry(ns), registry.lock_of(ns)
-        if entry is not None and (held.get("shadowed") or (entry["kind"] == "folder" and entry.get("shadows"))):
-            raise CatalogError("linked", LINKED, 409)
+        if entry is not None:
+            refuse_linked(entry, held)
         if entry is None and registry.config_problem():
             raise Unsafe("the file that lists the catalogs cannot be read", ns)
         if entry is not None:
@@ -1439,9 +1413,7 @@ def remove(ns: str, keep_settings: bool = True) -> dict:
         units = [(kind, name) for kind, names in registry.units_of(ns).items() for name in names]
         if entry is not None:
             _step("remove:config")
-            config = registry.read_config() or {"schema": 1, "catalogs": []}
-            config["catalogs"] = [one for one in config["catalogs"] if one["id"] != ns]
-            registry.write_config(config)
+            registry.change_entries(lambda entries: [one for one in entries if one["id"] != ns])
         root, warning = os.fspath(registry.install_dir(ns)), None
         with _exclusive():
             _step("remove:store")
@@ -1457,9 +1429,8 @@ def remove(ns: str, keep_settings: bool = True) -> dict:
         _step("remove:lock")
         registry.drop_lock(ns)
         _step("remove:stars")
-        default = paths.default_ns()
         for kind, name in units:
-            starred.moved(kind, name if ns == default else f"@{ns}/{name}")
+            starred.moved(kind, paths.unit_id(ns, name))
         _step("remove:done")
         return {"warning": warning}
 
@@ -1498,7 +1469,8 @@ def _declared_id(folder) -> Optional[str]:
 def shadow(ns: str, folder: str) -> dict:
     """A working copy `folder` (whose catalog.yml declares `ns`) stands in place of the git install of `ns`. The
     machine entries of the install move to the same paths in the folder with `moves.relocate` (never over a file there:
-    the install's copy goes to `.lab/migration/kept/` and is reported); the install's content files and folder are
+    the install's copy goes to `.lab/migration/kept/` and is reported, or waits with what could not be moved when that
+    place is taken too); the install's content files and folder are
     removed (what could not be moved or removed waits in a `.removed-<ns>-*` folder); the folder is linked at
     `.lab/catalogs/<ns>`; the entry becomes a folder entry that remembers the git one in `shadows`; the lock entry is
     marked `shadowed` (the store and the pin stay). What is done is recorded in `.shadow-<ns>.json` first, so that a
@@ -1527,41 +1499,56 @@ def shadow(ns: str, folder: str) -> dict:
 
 
 def _kept_path(ns, rel):
-    return os.path.join(paths.ROOT, moves.MIGRATION, "kept", "catalogs", ns, rel)
+    return os.path.join(paths.ROOT, moves.KEPT, "catalogs", ns, rel)
 
 
-def _relocate_into(source, target, rel, found):
-    """`moves.relocate` of `source/rel` to `target/rel`; where a folder is in both places it goes entry by entry (a
-    `.state` or `secrets` folder only moves whole). Adds (path, result) to `found` for what was moved or could not be.
-    """
+def _plan_into(source, target, rel, plan):
+    """What a link does with `source/rel`, decided before anything moves: "moving" to `target/rel` when that is free,
+    "keeping" (to `.lab/migration/kept/`) when the working copy has it; a folder in both places goes entry by entry (a
+    `.state` or `secrets` folder only whole). Adds {path, result} to `plan`."""
     here, there = os.path.join(source, rel), os.path.join(target, rel)
-    result = moves.relocate(here, there)
     whole = os.path.basename(rel).lower() in _SECRET_DIRS
-    if result == "conflict" and _real_dir(here) and _real_dir(there) and not whole:
+    if os.path.lexists(there) and _real_dir(here) and _real_dir(there) and not whole:
         for child in sorted(os.listdir(here)):
-            _relocate_into(source, target, f"{rel}/{child}", found)
+            _plan_into(source, target, f"{rel}/{child}", plan)
     else:
-        found.append((rel, result))
+        plan.append({"path": rel, "result": "keeping" if os.path.lexists(there) else "moving"})
+
+
+def _carry(ns, root, target, one):
+    """Does one planned entry of a link and writes its result into it; done again after a stop, judged by the disk."""
+    here = os.path.join(root, one["path"])
+    if one["result"] == "keeping":   # the working copy's file wins; the install's is kept, or waits aside with the install
+        kept = moves.relocate(here, _kept_path(ns, one["path"]))
+        one["result"] = "kept" if kept in ("moved", "copied", "gone") else "aside"   # gone: it was kept before a stop
+    else:   # gone: it moved before a stop; conflict: free when planned, so the Lab's own copy, made before a stop
+        result = moves.relocate(here, os.path.join(target, one["path"]))
+        one["result"] = {"gone": "moved", "conflict": "copied"}.get(result, result)
+    _step("shadow:moved")
 
 
 def _shadow_run(ns, record) -> dict:
     """The steps of `shadow` after the record is written. Each is judged by the disk, so a run that was stopped is run
-    again from the top."""
+    again from the top. What a machine entry becomes is in the record before it moves: a stop between the rename and the
+    record's write would otherwise leave an entry in the working copy that no unlink takes back."""
     root, target = os.fspath(registry.install_dir(ns)), record["folder"]
+    for one in record["moves"]:   # planned before a stop: finished by the disk
+        if one["result"] in ("moving", "keeping"):
+            _carry(ns, root, target, one)
     done = {one["path"] for one in record["moves"]}
     if _real_dir(root):
         for top in _machine(ns, root):
             if top in done:
                 continue
             _step("shadow:move")
-            found = []
-            _relocate_into(root, target, top, found)
-            for rel, result in found:
-                if result == "conflict":   # the working copy's file wins; the install's is kept, not lost
-                    moves.relocate(os.path.join(root, rel), _kept_path(ns, rel))
-                    result = "kept"
-                record["moves"].append({"path": rel, "result": result})
-                done.add(rel)
+            plan = []
+            _plan_into(root, target, top, plan)
+            plan = [one for one in plan if one["path"] not in done]
+            record["moves"] += plan
+            _write_record(ns, record)
+            for one in plan:
+                _carry(ns, root, target, one)
+                done.add(one["path"])
             _write_record(ns, record)
     with _exclusive():   # the install, the link, the entry and the lock change together for a reader
         if _real_dir(root):
@@ -1574,14 +1561,12 @@ def _shadow_run(ns, record) -> dict:
         elif not (os.path.islink(root) and os.readlink(root) == target):
             raise Unsafe("something other than the link is where the working copy goes", ns)
         _step("shadow:config")
-        config = registry.read_config() or {"schema": 1, "catalogs": []}
         row = {"id": ns, "kind": "folder", "path": target,
                "shadows": {key: record["git"][key] for key in ("url", "branch", "added") if key in record["git"]}}
-        row["added"] = record["git"].get("added") or _utc()
+        row["added"] = record["git"].get("added") or paths.utc()
         if record["git"].get("host"):
             row["host"] = True
-        config["catalogs"] = [row if one["id"] == ns else one for one in config["catalogs"]]
-        registry.write_config(config)
+        registry.change_entries(lambda entries: [row if one["id"] == ns else one for one in entries])
         _step("shadow:lock")
         registry.set_lock(ns, shadowed=True)
     record["phase"] = "linked"
@@ -1608,7 +1593,8 @@ def unshadow(ns: str) -> dict:
         _need(ns, pin)   # the store holds the pin or nothing is started: the link stays, and the caller fetches again
         record = _read_record(ns) or {"schema": 1, "folder": entry["path"], "moves": [], "git": dict(entry["shadows"])}
         record["phase"] = "unlinking"
-        record["git"] = {**entry["shadows"], **{key: entry[key] for key in ("host",) if key in entry}}
+        kept = {key: record["git"][key] for key in ("auto",) if key in record.get("git", {})}   # the row keeps no more than the address
+        record["git"] = {**kept, **entry["shadows"], **{key: entry[key] for key in ("host", "auto") if key in entry}}
         _step("unshadow:record")
         _write_record(ns, record)
         return _unshadow_run(ns, record)
@@ -1627,7 +1613,7 @@ def _unshadow_run(ns, record) -> dict:
         if os.path.islink(root):
             os.unlink(root)
         _step("unshadow:install")
-        _apply(ns, held["pin"], kept, "unshadow", prepared)
+        _apply(ns, kept, "unshadow", prepared)
         for one in record["moves"]:
             if one["result"] not in ("moved", "copied"):
                 continue
@@ -1635,16 +1621,14 @@ def _unshadow_run(ns, record) -> dict:
             if moves.relocate(os.path.join(record["folder"], one["path"]), os.path.join(root, one["path"])) == "moved":
                 moved.append(one["path"])
         _step("unshadow:config")
-        config = registry.read_config() or {"schema": 1, "catalogs": []}
         git = record["git"]
         row = {"id": ns, "kind": "git", "url": git["url"], "auto": git.get("auto", True),
-               "added": git.get("added") or _utc()}
+               "added": git.get("added") or paths.utc()}
         if git.get("branch"):
             row["branch"] = git["branch"]
         if git.get("host"):
             row["host"] = True
-        config["catalogs"] = [row if one["id"] == ns else one for one in config["catalogs"]]
-        registry.write_config(config)
+        registry.change_entries(lambda entries: [row if one["id"] == ns else one for one in entries])
         _step("unshadow:lock")
         registry.set_lock(ns, shadowed=None)
     _remove_tree(registry.stage_dir(ns))
@@ -1688,7 +1672,7 @@ def _finish(ns):
             _restore(ns, root)
             with _exclusive():
                 _follow(ns, renames.between(registry.store_dir(ns), None, to), "add")
-            now = _utc()
+            now = paths.utc()
             registry.set_lock(ns, pin=to, previous=None, installed=now, checked=now, error=None, pending=None)
             _remove_tree(registry.stage_dir(ns))
         else:

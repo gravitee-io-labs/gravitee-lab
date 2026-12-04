@@ -299,7 +299,7 @@ class Calls(LabUI):
         ("GET", "/api/places", None, api.places, "places", (PROJECT,), {}),
         # A platform
         ("POST", "/api/platforms", {"url": "u", "token": "t"}, api.platforms, "add", (), {"url": "u", "token": "t", "account": None}),
-        ("POST", "/api/platforms/p/check", {}, api.platforms, "check", ("p", PROJECT), {}),
+        ("POST", "/api/platforms/p/check", {}, api.places, "check", (PROJECT, "p"), {}),
         ("POST", "/api/platforms/p/token", {"token": "new"}, api.platforms, "replace_account_token", ("p", "new"), {}),
         ("POST", "/api/platforms/p/token", {}, api.platforms, "replace_account_token", ("p", None), {}),
         ("POST", "/api/platforms/p/environments/e/token", {"token": "t"}, api.platforms, "set_cloud_token", ("p", "e", "t"), {}),
@@ -855,7 +855,7 @@ class Logs(Case):
         self.patch(api.project, "load", return_value=PROJECT)
         self.patch(api, "_started", return_value=(False, None))
         popen = self.patch(subprocess, "Popen")
-        popen.return_value.stdout = iter([])
+        popen.return_value.stdout = io.StringIO()
 
         def until_spawned(req, lines):
             deadline = time.time() + 5
@@ -968,7 +968,8 @@ class PlatformRoutes(LabUI):
         """Add, check, replace the Account Token, set and delete a Cloud Token, create and delete a gateway, forget the
         platform: the places the page asks for next are those of now. A check that refuses changes nothing."""
         record = {"id": "gravitee-cloud"}
-        for function, answer in (("add", record), ("check", {"state": "ok"}), ("replace_account_token", record),
+        for function, answer in (("add", record), ("find", record), ("annotate", {"state": "ok"}),
+                                 ("replace_account_token", record),
                                  ("set_cloud_token", {}), ("delete_cloud_token", {}),
                                  ("create_gateway", {"gateway": {}}),
                                  ("delete_gateway", {}), ("remove", {})):
@@ -986,7 +987,7 @@ class PlatformRoutes(LabUI):
                 self.invalidate.assert_called_once_with("gravitee-cloud")
         api.platforms.remove.assert_called_once_with("gravitee-cloud", PROJECT)
         self.invalidate.reset_mock()
-        self.patch(api.platforms, "check", side_effect=paths.NotFound("No platform nope"))
+        self.patch(api.platforms, "find", side_effect=paths.NotFound("No platform nope"))
         self.assertEqual(self.request("POST", "/api/platforms/nope/check")[0], 404)
         self.invalidate.assert_not_called()
 
@@ -1045,7 +1046,10 @@ class PlatformFlow(LabUI):
                          ("my-account", {"id": fake_cloud.ACCOUNT["id"], "hrid": "my-account",
                                              "name": "My Account"}, True))
         self.assertEqual(self.ask("GET", "/api/platforms"), {"platforms": [record]})
+        before = len(self.fake.state.asked)
         found = self.ask("POST", "/api/platforms/my-account/check", {})
+        self.assertEqual([path for _, path in self.fake.state.asked[before:] if path.endswith("/environments")],
+                         [f"/accounts/{fake_cloud.ACCOUNT['id']}/environments"], "a Check reads the Cloud once")
         self.assertEqual((found["state"], [e["name"] for e in found["environments"]], found["gateways"]),
                          ("ok", ["Development", "Test", "Production"], []))
         made = self.ask("POST", "/api/platforms/my-account/gateways",
@@ -1660,6 +1664,7 @@ class CommandLine(LabUI):
         old = "Docker Compose 5.0 or later is needed, found: {} (see Prerequisites in docs/installation.md)"
         for answer, expected in [((0, "2.40.3\n", ""), old.format("2.40.3")),
                                  ((0, "v4.9.1\n", ""), old.format("4.9.1")),
+                                 ((0, "4.99.0\n", ""), old.format("4.99.0")),
                                  ((0, "dev\n", ""), old.format("dev")),
                                  ((0, "5.0.0-desktop.1\n", ""), ""), ((0, "v5.4.0\n", ""), ""),
                                  ((1, "", "docker: 'compose' is not a docker command"), old.format("none")),
@@ -2099,6 +2104,20 @@ class DockerDown(Case):
         api._docker_down(body)
         self.assertEqual(body["docker"], {"error": "Docker Desktop is not running", "warning": None, "title": "Docker is not reachable"})
         self.assertEqual((body["problems"], body["wait"]), ([other], "Docker is not reachable"))
+
+    def test_a_core_that_does_not_load_because_docker_is_not_installed_is_docker_s_notice(self):
+        self.lacking.return_value = "docker not found"
+        self.row.update(state="error", detail="Docker is not installed")
+        problem = {"file": "docker-compose.yml", "message": "[Errno 2] No such file or directory: 'docker'"}
+        body = self.body([problem])
+        api._docker_down(body)
+        self.assertEqual((body["problems"], body["docker"]["title"]), ([], "Docker is not ready"))
+        # The words inside another message, as Compose quotes a file, are a file that does not load
+        self.lacking.return_value = None
+        quoted = {"file": "docker-compose.yml", "message": "services.a.volumes: [Errno 2] No such file or directory: 'docker'"}
+        body = self.body([quoted])
+        api._docker_down(body)
+        self.assertEqual(body, self.body([quoted]))
 
     def test_a_compose_too_old_is_said_though_the_core_loads(self):
         self.lacking.return_value = "Docker Compose 5.0 or later is needed, found: 2.29.7"

@@ -8,14 +8,13 @@ what a playground deployed in a place are in its own folder, under that id."""
 
 import json
 import os
-import stat
 import threading
 import time
 
 from . import cloud, platforms
 from .. import paths
 from ..library import project as projects
-from ..catalogs import trust
+from ..catalogs import registry, trust
 
 TTL = 60   # seconds a read of a platform is served before it is made again
 RECORD, META = "created.json", "meta.json"   # in a place's folder: what the seed created, and the name of its environment
@@ -48,7 +47,8 @@ _newest = {}    # platform id -> when the read that answered last began: one tha
 
 def _load(uid):
     """Reads a platform now and keeps what it said, unless a read that began after this one answered first: a read of the
-    background that was on its way when an action asked for a fresh one says what was before the action."""
+    background that was on its way when an action asked for a fresh one says what was before the action. Answers what it
+    read, None for a platform that is gone."""
     began = time.monotonic()
     record = next((record for record in platforms.read() if record["id"] == uid), None)
     try:
@@ -57,12 +57,13 @@ def _load(uid):
         found = {"state": "unreachable", "message": type(error).__name__, "environments": [], "gateways": []}
     with _lock:
         if _newest.get(uid, began) > began:
-            return
+            return found
         _newest[uid] = began
         if found:
             _cache[uid] = (began, found)
         else:
             _cache.pop(uid, None)
+    return found
 
 
 def _background(uid):
@@ -86,10 +87,17 @@ def _read(record):
 
 def invalidate(uid):
     """Forgets what a platform said and reads it again now: the page asks for the places right after an action on a
-    platform. A platform that is gone is forgotten."""
+    platform. A platform that is gone is forgotten. Answers what it read (_load)."""
     with _lock:
         _cache.pop(uid, None)
-    _load(uid)
+    return _load(uid)
+
+
+def check(project, uid):
+    """A platform read again now, with what this machine knows of it (platforms.annotate): a click asks. Raises
+    paths.NotFound for a platform that is not there."""
+    record = platforms.find(uid)
+    return platforms.annotate(record, invalidate(uid) or LOADING, project)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -115,7 +123,7 @@ def seed_refused(playground):
     that nobody checked it with, and the Lab cannot see what it does with it. Every place other than This machine is off
     for such a playground, with this reason."""
     notes = (playground.get("verdict") or {}).get("notes") or []
-    return next((line for line in (trust.SEED_OWN, trust.SEED_TOKEN) if line in notes), None)
+    return next((line for line in (trust.line("N01"), trust.line("N02")) if line in notes), None)
 
 
 def _cannot(project, offers, kind):
@@ -199,11 +207,7 @@ def gateway(project, uid, gateway_id):
     platform is read again now, because a click asks. Raises paths.NotFound for a platform, a gateway or an add-on that
     is not there, ValueError with the platform's own words when it cannot be read and 'Its token is not kept here'
     for a gateway the Lab cannot start."""
-    record = platforms.find(uid)
-    invalidate(uid)
-    with _lock:
-        said = _cache.get(uid)
-    found = platforms.annotate(record, said[1], project) if said else LOADING
+    record, found = platforms.find(uid), check(project, uid)
     if found["state"] != "ok":
         raise ValueError(found["message"])
     # A gateway that Cloud hosts is none that runs here
@@ -258,14 +262,10 @@ def read_state(pid, file):
     target = _folder(pid) / file
     if not inside(pid, target):
         return None
-    flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)   # a pipe would wait for a writer
+    data = registry._read(target, STATE_LIMIT, follow=False)[0]   # no link, no wait on a pipe, never over the limit
     try:
-        with open(target, "rb", opener=lambda name, how: os.open(name, how | flags)) as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return None
-            data = handle.read(STATE_LIMIT + 1)
-        return data.decode("utf-8") if len(data) <= STATE_LIMIT else None
-    except (OSError, UnicodeDecodeError):
+        return None if data is None else data.decode("utf-8")
+    except UnicodeDecodeError:
         return None
 
 

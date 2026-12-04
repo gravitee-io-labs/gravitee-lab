@@ -3,7 +3,7 @@
 
 import { $, esc, icon, setHTML, loading, ago, compareVersions, api, store, drafts, recall, remember, VARIANTS, ofPlatform, bareTag } from "../core.js";
 import { toast, emptyHtml, applyBadge, dockerDown, paintProgress, paintBusy, refocus, actionButton,
-  paintActions, statusHtml, noteBadge, progressBar, setOff } from "../components/ui.js";
+  paintActions, statusHtml, noteBadge, noteHtml, progressBar, setOff } from "../components/ui.js";
 import { runJob, runPlatform, busy, confirmApply, savedOnly } from "../activity/jobs.js";
 import { Combo } from "../components/combo.js";
 
@@ -148,7 +148,6 @@ function tagMissing(c) {
 }
 
 const pill = (tone, text) => `<span class="pill ${tone}">${text}</span>`;
-const note = (text, tone = "") => `<span class="list-note ${tone}" data-tip="${esc(text)}" data-tip-cut>${esc(text)}</span>`;
 
 // The State cell, as on a list: the state component (a dot and its word) and what it adds on its line. A change of the draft says
 // what it will do, as a pill; while a job starts or stops what owns the component, its state says how far it is under its word; what
@@ -159,8 +158,8 @@ function status(c) {
   const changed = isChanged(c), key = ownerKey(c);
   let html;
   if (changed && !imageChanged(c)) html = pill("warn", followOf(c) ? "Will link" : "Will unlink");
-  else if (changed && tagMissing(c)) html = pill("warn", "Will change") + note("Tag not listed", "warn");
-  else if (changed) html = pill("warn", "Will change") + note(`from ${c.version_resolved}${regChanged(c) ? ` (${c.registry_resolved})` : ""}`);
+  else if (changed && tagMissing(c)) html = pill("warn", "Will change") + noteHtml({ note: "Tag not listed", note_tone: "warn" });
+  else if (changed) html = pill("warn", "Will change") + noteHtml({ note: `from ${c.version_resolved}${regChanged(c) ? ` (${c.registry_resolved})` : ""}` });
   else if (store.progress(key) !== null) {
     const { key: dot, label } = ownerOf(c).state;
     html = statusHtml(dot, label, { extra: progressBar(key) });
@@ -270,11 +269,10 @@ function reveal(c) {
 
 // The draft's buttons, in the page head as in the editor, and the pill that says there is one. Save only writes
 // .env: it waits for nothing. Applying recreates containers: there is nothing to apply when none of them changes.
-// The second button is "Save & apply" while there is a draft, else Apply, the platform's, usable while something runs behind
-// what is saved: one word for each, whatever is read yet. Then, as on Plugins and the Dashboard, the badge Apply needed beside the
-// title says why. Save and "Save & apply" show their action at work: each is written again only when what it says changes, and the
-// new one takes at once the look of its action (paintActions). Save says so on its own key; "Save & apply" and Apply
-// on the platform's, where they apply.
+// The second button is "Save & apply" while there is a draft, else Apply, gray ("No changes"): one word for each, whatever is read
+// yet. The Apply of what runs behind what is saved is the banner's, as on Plugins and the Dashboard. Save and "Save & apply" show
+// their action at work: each is written again only when what it says changes, and the new one takes at once the look of its action
+// (paintActions). Save says so on its own key; "Save & apply" and Apply on the platform's, where they apply.
 function renderActions() {
   const changed = dirty(), wait = store.wait(), idle = changed && !restarted().length;
   const why = wait || (!changed ? "No changes" : idle ? "No running container changes" : "");

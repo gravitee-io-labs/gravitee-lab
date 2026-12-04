@@ -10,7 +10,7 @@ from typing import Dict, List, NamedTuple, Tuple
 
 from . import standard, trust
 from .report import ERROR, INFO, WARNING, printable
-from .rules import FAMILIES, codeowners, commits, dockerfiles, guides, images, secrets, structure, workflows
+from .rules import FAMILIES, codeowners, commits, dockerfiles, family, guides, images, secrets, structure, workflows
 
 # Why a rule exists, for the rules of this package
 DETAILS: Dict[str, str] = {
@@ -176,7 +176,7 @@ def codes() -> List[str]:
 
 
 def _family_index(code: str) -> int:
-    letters = code.rstrip("0123456789")
+    letters = family(code)
     return FAMILIES.index(letters) if letters in FAMILIES else len(FAMILIES)
 
 
@@ -185,7 +185,7 @@ def explain(code: str) -> str:
     wanted = (code or "").strip().upper()
     entry = table().get(wanted)
     if entry is None:
-        known = sorted({each.rstrip("0123456789") for each in table()})
+        known = sorted({family(each) for each in table()})
         return f"{printable(code)} is not a rule code. The families are {', '.join(known)}; try make explain CODE=ST05.\n"
     lines = [f"{entry.code} ({entry.severity})", "", f"Rule     {entry.rule}", f"Message  {entry.message}"]
     lines += [f"         {more}" for more in entry.more]
@@ -217,16 +217,16 @@ def document() -> str:
              "`make explain CODE=ST05` prints the same for one code. A finding is an error, which fails the check, or a warning, which "
              "says what to look at.", ""]
     order = (*FAMILIES, "BD", "MF", "TS", "ND", "SM", "PB", "E2E", "LK", "SC", "T", "N")
+    known = codes()
+    found = {letters: [code for code in known if family(code) == letters] for letters in order}
     lines += ["## Families", "", "| Family | Codes |", "|---|---|"]
-    for family in order:
-        found = [code for code in codes() if code.rstrip("0123456789") == family]
-        lines.append(f"| [{FAMILY_NAMES[family]}](#{FAMILY_NAMES[family].lower().replace(' ', '-').replace(chr(39), '')}) "
-                     f"| {'`' + found[0] + '`' + (' to `' + found[-1] + '`' if len(found) > 1 else '')} |")
+    for letters, listed in found.items():
+        lines.append(f"| [{FAMILY_NAMES[letters]}](#{FAMILY_NAMES[letters].lower().replace(' ', '-').replace(chr(39), '')}) "
+                     f"| {'`' + listed[0] + '`' + (' to `' + listed[-1] + '`' if len(listed) > 1 else '')} |")
     lines.append("")
-    for family in order:
-        found = [code for code in codes() if code.rstrip("0123456789") == family]
-        lines += [f"## {FAMILY_NAMES[family]}", ""]
-        for code in found:
+    for letters, listed in found.items():
+        lines += [f"## {FAMILY_NAMES[letters]}", ""]
+        for code in listed:
             entry = entries[code]
             rule = entry.rule if entry.rule.endswith((".", ":", "?")) else entry.rule + "."
             lines += [f"### {code}", "", f"*{entry.severity.capitalize()}.* {_text(rule[0].upper() + rule[1:])}", "", f"- **Message**: {_text(entry.message)}"]

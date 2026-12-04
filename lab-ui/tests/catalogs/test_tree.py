@@ -150,6 +150,13 @@ class FolderTrees(WithGit):
         self.patch(tree, "MAX_ENTRIES", 3)
         with self.assertRaises(tree.TreeError):
             tree.FolderTree(folder).entries()
+        deep = self.holder / "deep"
+        self.put(deep, "a/b/f.txt", "x")
+        self.patch(tree, "MAX_DEPTH", 2)
+        self.assertEqual([each.path for each in tree.FolderTree(deep).entries()], ["a/b/f.txt"], "as deep as it reads, it lists")
+        self.put(deep, "a/b/c/f.txt", "x")
+        with self.assertRaises(tree.TreeError, msg="deeper, it is refused, not cut short"):
+            tree.FolderTree(deep).entries()
 
 
 class GitTrees(WithGit):
@@ -221,6 +228,11 @@ class GitTrees(WithGit):
             for entry in listing.entries():
                 self.assertEqual(f"file {int(entry.path[-7:-4])}\n".encode(), listing.read(entry.path))
         self.assertLessEqual(spy.call_count, 8, "250 files were read with a git for each, not a batch")
+        repo, commit = self.commit_of({"a.txt": "a" * 50, "b.txt": "b" * 60, "c.txt": "c" * 60})
+        self.patch(tree, "CACHE_BYTES", 100)
+        listing = tree.GitTree(repo, commit)
+        self.assertEqual(b"a" * 50, listing.read("a.txt"), "the files read ahead fill the cache: the one asked for stays")
+        self.assertEqual(b"b" * 60, listing.read("b.txt"))
 
     def test_a_blob_over_the_limit_is_not_read(self):
         repo, commit = self.commit_of({"big.txt": "x" * 200, "small.txt": "x"})
@@ -394,19 +406,22 @@ class Histories(WithGit):
         self.assertFalse((repo / "x").exists())
         self.assertIsNone(tree.resolve(self.holder, "main"), "not a repository")
 
-    def test_the_git_directory_of_a_clone_and_of_a_linked_work_tree(self):
+    def test_the_git_directories_of_a_clone_and_of_a_linked_work_tree(self):
         repo = self.history_repo()
         self.assertEqual(os.path.realpath(repo / ".git"), os.path.realpath(tree.git_dir_of(repo)))
+        self.assertEqual(os.path.realpath(repo / ".git"), tree.common_dir_of(repo))
         linked = self.holder / "linked"
         self.git(repo, "worktree", "add", "-q", "-b", "feature", str(linked))
         self.assertTrue((linked / ".git").is_file(), "a linked work tree has a file where a clone has a folder")
         where = tree.git_dir_of(linked)
         self.assertEqual(os.path.realpath(repo / ".git" / "worktrees" / "linked"), os.path.realpath(where))
+        self.assertEqual(os.path.realpath(repo / ".git"), tree.common_dir_of(linked), "the objects and the refs are the main one's")
         self.assertEqual(self.third, tree.resolve(linked, "HEAD"))
         listing = tree.GitTree(where, self.base)
         self.assertEqual(["a.txt", "docs/b.md"], [each.path for each in listing.entries()])
         self.assertEqual(b"one\ntwo\nthree\n", listing.read("a.txt"), "the objects are the repository's, found from the linked git directory")
         self.assertIsNone(tree.git_dir_of(self.holder))
+        self.assertIsNone(tree.common_dir_of(self.holder))
 
     def test_an_empty_repository_has_no_head(self):
         repo = self.work(commit=False)

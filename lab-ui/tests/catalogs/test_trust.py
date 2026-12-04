@@ -695,6 +695,10 @@ HIDDEN = {
     "include-binary": "!!binary aW5jbHVkZQ==:\n  - @INC@\n",
     "include-escaped": '"inc\\x6cude":\n  - @INC@\n',
     "include-comment-then-nel": "services: {}\u0085# note\u0085include: [@INC@]\n",
+    # A line that starts with `#` is content inside a quoted scalar: the quote may close on it, and the rest of it is read
+    "comment-in-a-double-quote": '{services: {a: {image: busybox, x-a: "a\n #", env_file: @SECRET@}}}\n',
+    "comment-in-a-single-quote": "{services: {a: {image: busybox, x-a: 'a\n #', env_file: @SECRET@}}}\n",
+    "include-comment-in-a-quote": '{x-b: "a\n #", include: [@INC@]}\n',
     "extends-file": "services:\n  a:\n    extends:\n      file: @BASE@\n      service: b\n",
     "extends-binary": "services:\n  a:\n    extends:\n      !!binary ZmlsZQ==: @BASE@\n      service: b\n",
     # A `\x0a` replaced makes the rest of its line a comment: only the text as written, or its escapes without its folds, shows the key
@@ -707,6 +711,7 @@ ODD = (
     "services:\n  a:\n    ?\tenv_file\n    : /outside\n", 'services:\n  a:\n    "env_\\\n      file": /outside\n',
     "include:\n  - ok.yml\n  - ../x]y\n  - /outside/inc.yml\n", "include:\n  - a, 'b\n  - /outside/inc.yml\n  - c'\n",
     "services:\n  a:\n    env_file: [a 'q, [ x 'r, y ],\n  /outside/secret.env]\n",
+    '{services: {a: {image: x, extends: {service: "b\n #", file: /outside/base.yml}}},\n x-z: q"}\n',
 )
 PLACES = {"@SECRET@": "/outside/secret.env", "@INC@": "/outside/inc.yml", "@BASE@": "/outside/base.yml"}
 
@@ -1197,7 +1202,8 @@ class Screen(Case):
             sample = ("explicit-key-alone", "alias-key", "comment-then-nel", "comment-then-cr", "quote-in-a-word", "binary-key",
                       "binary-percent", "tag-directive", "escaped", "include-explicit", "include-binary", "include-comment-then-nel",
                       "extends-binary", "newline-escape-hides-the-key", "newline-escape-and-fold-hide-the-key",
-                      "include-newline-escape-and-fold")
+                      "include-newline-escape-and-fold", "comment-in-a-double-quote", "comment-in-a-single-quote",
+                      "include-comment-in-a-quote")
             for name in sample + ("plain",):
                 text = HIDDEN.get(name, "services:\n  a:\n    image: busybox\n    env_file: @SECRET@\n")
                 for place, real in (("@SECRET@", base / "outside" / "secret.env"), ("@INC@", base / "outside" / "inc.yml"),
@@ -1242,7 +1248,8 @@ class Settings(Golden):
         self.assertEqual(trust.judge(**arguments)["reasons"], [line("T20", names="KAZOO_X, OTHER_X, T20_DEMO_X")])
 
     def test_t20_a_namespace_prefix_writes_dashes_as_underscores(self):
-        for ns, name, ok in (("acme-hub", "ACME_HUB_X", True), ("acme-hub", "ACME_X", False), ("hostile", "HOSTILE_X", True)):
+        for ns, name, ok in (("acme-hub", "ACME_HUB_X", True), ("acme-hub", "ACME_X", False), ("hostile", "HOSTILE_X", True),
+                             ("my--cat", "MY_CAT_X", True), ("my--cat", "MY__CAT_X", False)):
             def edit(arguments, ns=ns, name=name):
                 arguments["unit"]["references"] = [name]
                 arguments["context"]["ns"] = ns
@@ -1327,7 +1334,8 @@ class Overlays(Golden):
 
     def test_t22_a_port_must_be_loopback(self):
         for port, state in (({"host_ip": "127.0.0.1", "target": 1, "published": "2"}, "ok"), ({"target": 1, "published": "2"}, "blocked"),
-                            ({"host_ip": "0.0.0.0", "target": 1}, "blocked"), ("127.0.0.1:2:1", "ok"), ("2:1", "blocked")):
+                            ({"host_ip": "0.0.0.0", "target": 1}, "blocked"), ("127.0.0.1:2:1", "ok"), ("[::1]:2:1", "ok"),
+                            ("2:1", "blocked")):
             def edit(arguments, port=port):
                 arguments["overlaid"] = {"apim-gateway": {"ports": [port]}}
             with self.subTest(port=port):
@@ -1491,7 +1499,7 @@ class Notes(Golden):
             service = arguments["unit_config"]["services"]["hostile-clean-seed"]
             del service["build"]
             service["image"] = "example.invalid/other/seeder:1"
-        self.assertEqual(self.changed(PLAYGROUND, other)["notes"], [trust.SEED_OWN])
+        self.assertEqual(self.changed(PLAYGROUND, other)["notes"], [line("N01")])
 
     def test_n01_a_build_of_its_own_under_the_name_of_the_seeder_is_still_its_own(self):
         def edit(arguments):
@@ -1499,7 +1507,7 @@ class Notes(Golden):
             service["build"] = {"context": arguments["roots"]["unit"] + "/seed-image"}
             service["image"] = "example.invalid/hostile/seeder"
         verdict = self.changed(PLAYGROUND, edit)
-        self.assertEqual((verdict["notes"], verdict["surface"]["seed"]), ([trust.SEED_OWN], "custom"))
+        self.assertEqual((verdict["notes"], verdict["surface"]["seed"]), ([line("N01")], "custom"))
 
     def seed(self, edit):
         """The clean playground with `edit(seed service, arguments)` applied: the verdict."""
@@ -1531,18 +1539,18 @@ class Notes(Golden):
         ):
             with self.subTest(override=label):
                 verdict = self.seed(edit)
-                self.assertEqual((verdict["notes"], verdict["surface"]["seed"]), ([trust.SEED_OWN], "custom"))
+                self.assertEqual((verdict["notes"], verdict["surface"]["seed"]), ([line("N01")], "custom"))
 
     def test_n01_the_variables_that_make_an_interpreter_load_code_from_a_folder(self):
         for name in ("PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PYTHONUSERBASE", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
                      "PATH", "HOME", "OPENSSL_CONF", "GCONV_PATH", "LOCPATH"):
             with self.subTest(name=name):
                 verdict = self.seed(lambda service, arguments, name=name: service["environment"].update({name: "/seed"}))
-                self.assertEqual(verdict["notes"], [trust.SEED_OWN])
+                self.assertEqual(verdict["notes"], [line("N01")])
                 as_list = self.seed(lambda service, arguments, name=name: service.update(environment=[f"{name}=/seed", "A=b"]))
-                self.assertIn(trust.SEED_OWN, as_list["notes"])
+                self.assertIn(line("N01"), as_list["notes"])
                 bare = self.seed(lambda service, arguments, name=name: service.update(environment=[name]))
-                self.assertIn(trust.SEED_OWN, bare["notes"])
+                self.assertIn(line("N01"), bare["notes"])
 
     def test_n01_a_seed_may_set_what_it_likes_that_is_not_one_of_those(self):
         def edit(service, arguments):
@@ -1556,7 +1564,7 @@ class Notes(Golden):
         def edit(service, arguments):
             del service["build"]
             service.update(image="example.invalid/hostile/seeder:1", entrypoint=["sh"])
-        self.assertEqual(self.seed(edit)["notes"], [trust.SEED_OWN])
+        self.assertEqual(self.seed(edit)["notes"], [line("N01")])
 
     def test_n01_every_seed_service_of_the_unit_is_held_to_it(self):
         def two(arguments):
@@ -1564,7 +1572,7 @@ class Notes(Golden):
             seed["entrypoint"] = ["sh"]
             arguments["unit_config"]["services"]["hostile-second-seed"] = seed
             arguments["own"] = [*arguments["own"], "hostile-second-seed"]
-        self.assertEqual(self.changed(PLAYGROUND, two)["notes"], [trust.SEED_OWN])
+        self.assertEqual(self.changed(PLAYGROUND, two)["notes"], [line("N01")])
 
     def test_the_seeder_function_holds_a_seed_to_the_same(self):
         arguments = self.args(PLAYGROUND)
@@ -1590,7 +1598,7 @@ class Notes(Golden):
         def token(arguments):
             arguments["unit"]["seed_references"] = ["APIM_TOKEN"]
             arguments["unit_config"]["services"]["hostile-clean-seed"]["environment"]["APIM_TOKEN"] = "x"
-        self.assertEqual(self.changed(PLAYGROUND, token)["notes"], [trust.SEED_TOKEN])
+        self.assertEqual(self.changed(PLAYGROUND, token)["notes"], [line("N02")])
 
     def test_n02_the_names_that_are_not_secrets_do_not(self):
         for name in ("APIM_GATEWAY_URL", "AM_TOKEN_URL", "KAFKA_TLS_TYPE", "SECRET_MANAGER_HOST", "TOKEN_TIMEOUT", "REDIS_PASSWORD_FILE"):
@@ -1599,7 +1607,7 @@ class Notes(Golden):
                 arguments["unit_config"]["services"]["hostile-clean-seed"]["environment"][name] = "x"
                 arguments["unit_config"]["services"]["hostile-clean-seed"]["environment"].pop(name)
             with self.subTest(name=name):
-                self.assertNotIn(trust.SEED_TOKEN, self.changed(PLAYGROUND, edit, core_variables=[name])["notes"])
+                self.assertNotIn(line("N02"), self.changed(PLAYGROUND, edit, core_variables=[name])["notes"])
 
 
     def test_n03_a_host_check_is_held_to_the_same(self):
@@ -1650,7 +1658,7 @@ class Notes(Golden):
                 self.assertEqual(self.changed(PLAYGROUND, edit)["notes"], notes)
 
     def test_the_notes_of_a_unit_of_this_machine_stay_but_its_gateway_is_its_own(self):
-        self.assertEqual(self.judge("n01-own-seed-code", local=True)["notes"], [trust.SEED_OWN])
+        self.assertEqual(self.judge("n01-own-seed-code", local=True)["notes"], [line("N01")])
         self.assertEqual(self.judge("n03-external-console", local=True)["notes"], [line("N03")])
         self.assertEqual(self.judge("n05-foreign-terminal", local=True)["notes"], [line("N05")])
         self.assertEqual(self.judge("n04-foreign-gateway", local=True)["notes"], [])
@@ -1763,9 +1771,6 @@ class Vocabulary(Case):
         for code, rule in trust.RULES.items():
             self.assertIn(rule["class"], "PHN")
             self.assertEqual(rule["class"] == "H", code in {f"T{n:02d}" for n in range(3, 12)})
-
-    def test_the_words_other_modules_use_are_the_words_of_the_notes(self):
-        self.assertEqual((trust.SEED_OWN, trust.SEED_TOKEN), (line("N01"), line("N02")))
 
     def test_no_line_says_a_machine_made_thing(self):
         for rule in trust.RULES.values():

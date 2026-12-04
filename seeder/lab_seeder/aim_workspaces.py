@@ -24,9 +24,9 @@ from urllib.parse import quote
 from . import controls
 from . import gamma
 from . import refills
-from .apim import users_named
-from .common import (Api, HttpError, SeedError, adopted, contains, excerpt, files, forget, has_seed, load, log, making, owned, record,
-                     recorded, setting, wait_until, waits_for_gateway)
+from .apim import find_user
+from .common import (Api, HttpError, SeedError, adopted, contains, excerpt, files, forget, gateway_timeout, has_seed, load, log, making,
+                     owned, record, recorded, wait_until, waits_for_gateway)
 
 SECTION = "aim-workspaces"
 # The folder of the seed it owns
@@ -41,6 +41,11 @@ def budget_body(spec):
     """Budgets are kept in millionths of a dollar: 5 dollars are 5,000,000."""
     return {"costBudget": round(float(spec["dollars"]) * 1_000_000), "period": spec["period"],
             "requestRate": spec.get("requestRate")}
+
+
+def governance(spec):
+    """The `modelGovernance` of a component, with the prefix policy its file gives."""
+    return {"aliasOnly": False, "modelPattern": "", "prefixPolicy": {"policy": spec.get("prefixPolicy", "PREFIXED_BOTH")}}
 
 
 def step(spec):
@@ -89,23 +94,20 @@ class AiWorkspaces:
         """Creates the workspace with its first budget, or updates its details. Its gateway path comes from its name
         when it is created and never changes."""
         name, version, description = spec["name"], str(spec.get("version", "1.0")), spec.get("description")
+        described = {"description": description} if description else {}
         found = next((w for w in self.aim.rows("/ai-workspaces", gamma.WORKSPACES, q=name) if w["name"] == name), None)
         if found and not recorded(SECTION, "workspace", found["id"]) and not adopted(SECTION, "workspace", name, found["id"]):
             raise SeedError(f"AI workspace {name} exists and the seed did not create it")
         if found is None:
-            body = {"name": name, "version": version, "defaultBudget": budget_body(spec["budgets"][0])}
-            if description:
-                body["description"] = description
+            body = {"name": name, "version": version, "defaultBudget": budget_body(spec["budgets"][0]), **described}
             with making(SECTION, "workspace", "AI workspaces", name, missing=True):
                 found = self.aim.post("/ai-workspaces", json=body).json()
                 record(SECTION, "workspace", "AI workspaces", name, found["id"])
             controls.touched()
             log(SECTION, f"✓ AI workspace created: {name}")
         elif (found.get("version"), found.get("description")) != (version, description):
-            body = {"name": name, "version": version, "tags": found.get("tags", [])}
-            if description:
-                body["description"] = description
-            self.aim.put(f"/ai-workspaces/{found['id']}", json=body)
+            self.aim.put(f"/ai-workspaces/{found['id']}",
+                         json={"name": name, "version": version, "tags": found.get("tags", []), **described})
             controls.touched()
             log(SECTION, f"✓ AI workspace updated: {name}")
         return found
@@ -152,8 +154,7 @@ class AiWorkspaces:
                 continue
             wanted = {"kind": "managed", "providerId": self.provider_id(spec["provider"]),
                       "models": [{"name": m["name"], "aliases": m.get("aliases", [])} for m in spec["models"]],
-                      "modelGovernance": {"aliasOnly": False, "modelPattern": "",
-                                          "prefixPolicy": {"policy": spec.get("prefixPolicy", "PREFIXED_BOTH")}}}
+                      "modelGovernance": governance(spec)}
             found = next((c for c in live if c["kind"] == "managed" and c["providerId"] == wanted["providerId"]), None)
             if found is None:
                 self.aim.post(f"{base}/models/_bulk", json=[wanted])
@@ -171,8 +172,7 @@ class AiWorkspaces:
                   "authentication": spec.get("authentication", {"type": "NONE"}),
                   "models": [{"name": m["name"], "aliases": m.get("aliases", []), "inputPrice": float(m["inputPrice"]),
                               "outputPrice": float(m["outputPrice"])} for m in spec["models"]],
-                  "modelGovernance": {"aliasOnly": False, "modelPattern": "",
-                                      "prefixPolicy": {"policy": spec.get("prefixPolicy", "PREFIXED_BOTH")}}}
+                  "modelGovernance": governance(spec)}
         found = next((c for c in live if c.get("kind") == "inline" and c.get("name") == spec["name"]), None)
         if found is not None and contains(found, wanted):
             return
@@ -202,7 +202,7 @@ class AiWorkspaces:
 
     # --- Router and reporter settings ---------------------------------------------------------
 
-    def router(self, base, spec, found=()):
+    def router(self, base, spec, found):
         """The steps are checked against their policy's schema when saved: a wrong one is a 400 with its JSON path. The
         steps a control names are written enabled or not, as the mode says, in both modes: one someone switched is put back."""
         wanted = {"request": [step(s) for s in spec.get("request", [])], "response": [step(s) for s in spec.get("response", [])]}
@@ -213,7 +213,7 @@ class AiWorkspaces:
             controls.touched()
             log(SECTION, f"  ✓ Router: {len(wanted['request'])} request steps, {len(wanted['response'])} response steps")
         if found:
-            log(SECTION, f"  Router controls are {'on' if controls.protected() else 'off'}: {controls.named(found)}")
+            log(SECTION, f"  Router controls are {controls.mode()}: {controls.named(found)}")
 
     def analytics(self, base, wanted):
         if not contains(self.aim.get(f"{base}/analytics").json()["analytics"], wanted):
@@ -227,7 +227,7 @@ class AiWorkspaces:
         """The id of a platform user, created in the Gravitee directory (no password: nobody signs in as them, but they
         own an application and a key like anyone) unless it belongs to another source, which is only found."""
         source, source_id = spec.get("source", "gravitee"), spec["sourceId"]
-        found = next((u for u in users_named(self.g.org_v1, source_id) if u.get("source") == source), None)
+        found = find_user(self.g.org_v1, source, source_id)
         if found:
             adopted(SECTION, "workspace-user", source_id, found["id"])   # one an earlier seed made and lost the answer of, if any
             return found["id"]
@@ -295,7 +295,7 @@ class AiWorkspaces:
             if answer.status_code not in (200, 429) or answer.headers.get("X-Cost-Rate-Limit-Limit") != str(budget["costBudget"]):
                 raise SeedError(f"HTTP {answer.status_code} {excerpt(answer.text, 200)}")
 
-        wait_until(SECTION, f"{name} on the gateway ({path})", accepted, int(setting("GATEWAY_READY_TIMEOUT", "300")))
+        wait_until(SECTION, f"{name} on the gateway ({path})", accepted, gateway_timeout())
         controls.settle()
 
     # --- Removal ------------------------------------------------------------------------------
@@ -311,8 +311,10 @@ class AiWorkspaces:
         return applications
 
     def delete_application(self, application_id):
-        """Only when no subscription uses it any more."""
-        subscriptions = self.g.v1.get(f"/applications/{application_id}/subscriptions", params={"size": 1}).json()
+        """Only when no subscription uses it any more: deleting it archives it, which ends a paused or pending one too,
+        and the route lists accepted ones alone unless asked."""
+        subscriptions = self.g.v1.get(f"/applications/{application_id}/subscriptions",
+                                      params={"size": 1, "status": "ACCEPTED,PENDING,PAUSED"}).json()
         if not subscriptions.get("data"):
             self.g.v1.delete(f"/applications/{application_id}")
 

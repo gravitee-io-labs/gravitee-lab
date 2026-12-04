@@ -19,6 +19,7 @@ import re
 import shutil
 import stat
 import struct
+import threading
 import unicodedata
 
 from .. import paths
@@ -28,9 +29,12 @@ from .. import paths
 STEP = None
 
 MIGRATION = f"{paths.LAB_DIR}/migration"   # what was kept aside
+KEPT = f"{MIGRATION}/kept"   # an entry whose place was taken: <catalog>/ by a rename, local/ by Use the catalog version, catalogs/<catalog>/ by a link
 STARRED = f"{paths.LAB_DIR}/starred.json"
 TESTED = f"{paths.LAB_DIR}/tested.json"
 TESTED_KEPT = 20   # per playground: the latest sets
+# The writes of the two files above, one at a time: each reads its file and writes it again, and none loses what another set
+RECORDS = threading.Lock()
 # What a whole entry is at the top of a folder that is merged: a folder of seed records or of credential files moves in one
 # piece and is never merged into another, since records are not meant to be mixed. Any other folder is a container.
 WHOLE = (".state", "secrets")
@@ -67,11 +71,6 @@ def _rel(path):
     return absolute[len(root) + 1:] if absolute.startswith(root + os.sep) else absolute
 
 
-def _inside(path, folder):
-    """Whether `path` is `folder` or below it, by name."""
-    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
-
-
 def _parents(target):
     """Makes the folders above `target` that are missing: 0700 where only the person reads, else as `mkdir` does. A private
     folder that exists with a wider mode is closed."""
@@ -83,7 +82,7 @@ def _parents(target):
             break
         current = above
     top = _abs(MIGRATION)
-    private = _inside(target, top)
+    private = paths.under(target, top)
     for folder in reversed(missing):
         os.mkdir(folder, 0o700 if private else 0o777)
     if private and os.path.isdir(top) and not os.path.islink(top):
@@ -296,10 +295,12 @@ def _copy_file(origin, copy, info):
 
 def _kept_copy(source, target):
     """The rename was refused for want of a right (a folder a container made as root, a read-only folder): the readable
-    part is copied next to `target` and renamed to it, and the original stays."""
+    part is copied next to `target` and renamed to it, and the original stays; "stayed" when none of it can be read."""
     partial = target + ".partial"
     _discard(partial)
     _copy_readable(source, partial)
+    if not os.path.lexists(partial):
+        return "stayed"
     os.rename(partial, target)
     if os.path.isdir(target) and not os.path.islink(target):
         _sealed(target, os.lstat(source))
@@ -337,7 +338,7 @@ def _holds_project(path):
     a link."""
     path = os.path.normpath(path)
     root, (parent, name) = os.path.normpath(str(paths.ROOT)), os.path.split(path)
-    return _inside(root, path) or _inside(os.path.realpath(root), os.path.join(os.path.realpath(parent), name))
+    return paths.under(root, path) or paths.under(os.path.realpath(root), os.path.join(os.path.realpath(parent), name))
 
 
 def relocate(src, dst) -> str:
@@ -345,9 +346,10 @@ def relocate(src, dst) -> str:
     by one rename. A path is relative to the project or absolute. Answers "gone" when `src` is not there (already moved),
     "conflict" when `dst` is (nothing is overwritten or merged), "moved", "copied" when the rename was refused for a right
     and the readable part was copied while the original stays, and "stayed" for a folder on another filesystem or one that
-    is busy. A link moves as a link, never followed. Refused (raises) when a path is empty, when `src` is the
-    project folder or one above it, when git tracks `src`, when `dst` is `src` or inside it; any other error of the
-    disk is raised, never swallowed. The caller's locks keep another writer away between the check and the rename."""
+    is busy, and for a file that can neither be renamed nor read. A link moves as a link, never followed. Refused (raises)
+    when a path is empty, when `src` is the project folder or one above it, when git tracks `src`, when `dst` is `src` or
+    inside it; any other error of the disk is raised, never swallowed. The caller's locks keep another writer away
+    between the check and the rename."""
     if not os.fspath(src).strip() or not os.fspath(dst).strip():   # `_abs` would make of it the project folder
         raise Refused("A path to move is empty")
     source, target = _abs(src).rstrip(os.sep) or os.sep, _abs(dst).rstrip(os.sep) or os.sep
@@ -355,7 +357,7 @@ def relocate(src, dst) -> str:
         raise Refused("The project folder is not moved")
     if not os.path.lexists(source):
         return "gone"
-    if _inside(os.path.normpath(target), os.path.normpath(source)):
+    if paths.under(os.path.normpath(target), os.path.normpath(source)):
         raise Refused(f"{_rel(source)} cannot be moved to {_rel(target)}, which is the same place or inside it")
     if tracked(source):
         raise Refused(f"{_rel(source)} is tracked by git: it is not moved")
@@ -478,6 +480,12 @@ def _replaced(file, text):
     paths.write_atomic(path, text, mode=stat.S_IMODE(path.stat().st_mode))
 
 
+def _record(file, data):
+    """Replaces a record of this machine whole (paths.write_record), with the mode it has, as _replaced."""
+    path = paths.ROOT / file
+    paths.write_record(path, data, mode=stat.S_IMODE(path.stat().st_mode))
+
+
 def _stars(pairs):
     """starred.json with every old id of the pairs replaced by the new one."""
     found = _object(STARRED)
@@ -489,7 +497,7 @@ def _stars(pairs):
             changed = True
     if changed:
         _step("rekey:starred")
-        _replaced(STARRED, json.dumps(found, indent=2) + "\n")
+        _record(STARRED, found)
 
 
 def _union(old, new):
@@ -516,7 +524,7 @@ def _tested(pairs):
             changed = True
     if changed:
         _step("rekey:tested")
-        _replaced(TESTED, json.dumps(found, indent=2, sort_keys=True))
+        _record(TESTED, found)
 
 
 def rekey(mapping: dict) -> None:
@@ -526,8 +534,9 @@ def rekey(mapping: dict) -> None:
     file is replaced whole, and only when it changes; a file that does not read is not touched; an id nothing refers
     to is not an error. Repeating it changes nothing."""
     pairs = _pairs(mapping)
-    _stars(pairs)
-    _tested(pairs)
+    with RECORDS:
+        _stars(pairs)
+        _tested(pairs)
 
 
 # ---------------------------------------------------------------------------------------------------------------------

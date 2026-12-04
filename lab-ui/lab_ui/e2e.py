@@ -24,6 +24,7 @@ import json
 import os
 import re
 import secrets
+import ssl
 import threading
 import time
 from http.server import ThreadingHTTPServer
@@ -33,6 +34,7 @@ from .docker import compose
 from .library import playgrounds, project
 from . import paths
 from .catalogs import gitx, manifest, registry
+from .catalogs.report import escape_data, escape_property
 from .paths import ON_FILE, ROOT
 
 OK, FAILED, CANNOT = 0, 1, 2
@@ -155,7 +157,7 @@ def clean_machine():
     for what, command in (("containers", ["docker", "ps", "-aq"]), ("volumes", ["docker", "volume", "ls", "-q"])):
         rc, out, err = compose.run([*command, "--filter", f"label=com.docker.compose.project={name}"], timeout=30)
         if rc != 0:
-            return f"Docker does not answer: {(err or out).strip().splitlines()[-1] if (err or out).strip() else 'no reason given'}"
+            return f"Docker does not answer: {compose._last_line(err or out, 'no reason given')}"
         if out.strip():
             return (f"This machine already has {what} of the lab ({name}): a run starts from nothing and removes what it made, "
                     "so that it does not touch yours. Run it in CI, or remove the lab first (make reset)")
@@ -210,9 +212,15 @@ class Run:
         return next(unit for unit in (state or self.state())[f"{self.kind}s"] if unit["id"] == self.uid)
 
     def _get(self, url):
-        """The status a console answers, 0 when it does not answer: a redirect is an answer, a server error is not."""
+        """The status a console answers, 0 when it does not answer: a redirect is an answer, a server error is not. An https
+        console is asked over TLS without checking its certificate: a local demo certificate is self-signed."""
         parts = urlsplit(url)
-        connection = http.client.HTTPConnection(parts.hostname, parts.port or 80, timeout=5)
+        if parts.scheme.lower() == "https":
+            context = ssl.create_default_context()
+            context.check_hostname, context.verify_mode = False, ssl.CERT_NONE
+            connection = http.client.HTTPSConnection(parts.hostname, parts.port, timeout=5, context=context)
+        else:
+            connection = http.client.HTTPConnection(parts.hostname, parts.port, timeout=5)
         try:
             connection.request("GET", parts.path or "/")
             return connection.getresponse().status
@@ -249,8 +257,8 @@ class Run:
     def start(self, timeout):
         """Asks for the start as the item's button does, then waits for its job. A start the Lab UI itself says cannot happen
         here (no license, a setting to give) is Unable: nothing was tried. A container that Compose waits for and that stays
-        in an issue ends the job, which says which (jobs.STUCK). A job that outlasts the time it was given is canceled, and
-        has ended before anything is removed."""
+        in an issue ends the job, which says which (jobs.STUCK). A job whose wait ends any other way than with the job (out
+        of time, a refusal of the Lab UI, Ctrl+C) is canceled, and has ended before anything is removed."""
         item = self.unit()
         action = item.get("action") or {}
         if not action.get("enabled", True):
@@ -269,7 +277,7 @@ class Run:
             try:
                 done = self.wait(lambda state: state["job"] if state.get("job") and state["job"]["id"] == job["id"]
                                  and state["job"]["done"] else None, timeout, "the start")
-            except Failed:
+            except BaseException:
                 self.cancel(job["id"])
                 raise
             if not done["ok"]:
@@ -281,7 +289,7 @@ class Run:
             self.lab.call("POST", f"/api/jobs/{jid}/cancel")
             self.wait(lambda state: (state.get("job") or {}).get("done") or (state.get("job") or {}).get("id") != jid,
                       CANCEL_WAIT, "the end of the canceled job")
-        except (Failed, RuntimeError):   # what is removed next ends what is left of it
+        except (Failed, RuntimeError, OSError):   # what is removed next ends what is left of it
             pass
 
     def settle(self):
@@ -359,7 +367,7 @@ class Run:
     def stop(self):
         """Removes what the run made: containers, networks and volumes of the project, which a free machine held none of."""
         rc, _, err = self.shell([*compose.by_name(), "down", "--volumes", "--remove-orphans", "--timeout", "30"], timeout=600)
-        return None if rc == 0 else (err.strip().splitlines() or ["docker compose down failed"])[-1]
+        return None if rc == 0 else compose._last_line(err, "docker compose down failed")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -409,12 +417,6 @@ def summary(run, outcome, versions_used, message="", logs=None):
     return "\n".join(text) + "\n"
 
 
-def escaped(text):
-    """Text for the message of a workflow command: GitHub reads `%`, a carriage return and a line feed in it as the end of the
-    command or as itself."""
-    return str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-
-
 @contextlib.contextmanager
 def data(out, github):
     """What is printed in this block is data. What a hostile unit makes its containers say, or its seed fail with, can look
@@ -451,7 +453,7 @@ def report(run, outcome, versions_used, message="", logs=None, out=print):
         except OSError as error:   # the page of the job is a courtesy: it never changes what the run found
             out(f"The summary could not be written: {error.strerror or error}")
     if outcome == CANNOT and github:
-        out(f"::warning title={run.kind}:{run.uid} not tried::{escaped(message)}")
+        out(f"::warning title={escape_property(f'{run.kind}:{run.uid} not tried')}::{escape_data(message)}")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -502,7 +504,7 @@ def _tried(lab, built, kind, uid, used, out):
         outcome, message = CANNOT, str(error)
     except Failed as error:
         outcome, message, logs = FAILED, str(error), attempt.logs()
-    except RuntimeError as error:   # what the Lab UI refused, or Docker did not answer
+    except (RuntimeError, OSError) as error:   # what the Lab UI refused or did not answer, or Docker did not answer
         outcome, message = FAILED, str(error)
     finally:
         removal = attempt.stop()

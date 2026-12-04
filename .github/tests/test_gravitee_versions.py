@@ -3,6 +3,7 @@ of the compose file and of the tags, without the network."""
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import gravitee_versions  # noqa: E402
@@ -35,6 +36,12 @@ class GraviteeVersions(unittest.TestCase):
         tags = {"apim-management-api": ["4.13.1", "4.13.0"], "am-management-api": ["4.13.1", "4.12.10", "4.12.7"]}
         self.assertEqual(gravitee_versions.newer(gravitee_versions.defaults(COMPOSE), tags.get),
                          [("AM_VERSION", "4.12.7", "4.13.1")])
+
+    def test_the_tags_are_the_names_the_images_page_reads_of_the_graviteeio_repository_on_docker_hub(self):
+        read = [{"name": "4.13.2", "updated": "2026-12-01"}, {"name": "4.13.2-debian", "updated": "2026-12-01"}]
+        with mock.patch.object(gravitee_versions.images, "_hub_tags", return_value=read) as hub:
+            self.assertEqual(gravitee_versions.tags("apim-gateway"), ["4.13.2", "4.13.2-debian"])
+        hub.assert_called_once_with("graviteeio/apim-gateway")
 
 
 if __name__ == "__main__":

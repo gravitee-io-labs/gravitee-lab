@@ -168,7 +168,7 @@ def note(product, said):
         if not all(release(text) for text in texts):
             raise SeedError(f"{product} states several versions ({', '.join(texts)}): a build is seeded alone")
         log(SECTION, f"{product} states {', '.join(sorted(texts, key=release))}: seeded as the oldest")
-    text = min(texts, key=release) if len(texts) > 1 else texts[0]
+    text = min(texts, key=release)
     build = BUILDS.get((product, text))
     if build:
         _found[product] = (text, numbers(build.like), build)

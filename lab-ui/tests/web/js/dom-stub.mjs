@@ -22,15 +22,15 @@ class Text {
 
 const dashed = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
-/* ---- selectors: tag#id.class[attr][attr=value][attr^=value]:not(...):first-child:last-child:disabled:checked:hover:focus-within:focus-visible, with " " and ">" ------------------- */
+/* ---- selectors: tag#id.class[attr][attr=value][attr^=value]:not(...):is(...):first-child:last-child:disabled:checked:hover:focus-within:focus-visible, with " " and ">" ------------------- */
 function compound(source) {
   const parts = [];
-  const pattern = /(\*|[a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^$*]?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]|:not\(([^)]*)\)|:(first-child|last-child|disabled|checked|hover|focus-within|focus-visible)/y;
+  const pattern = /(\*|[a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^$*]?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]|:not\(([^)]*)\)|:is\(([^)]*)\)|:(first-child|last-child|disabled|checked|hover|focus-within|focus-visible)/y;
   pattern.lastIndex = 0;
   while (pattern.lastIndex < source.length) {
     const found = pattern.exec(source);
     if (!found) throw new Error(`selector not supported: ${source}`);
-    const [, tag, id, cls, attr, op, dq, sq, bare, not, pseudo] = found;
+    const [, tag, id, cls, attr, op, dq, sq, bare, not, is, pseudo] = found;
     if (tag) parts.push((el) => tag === '*' || el.tag === tag.toLowerCase());
     else if (id) parts.push((el) => el.id === id);
     else if (cls) parts.push((el) => el.classList.contains(cls));
@@ -42,7 +42,8 @@ function compound(source) {
         const have = el.getAttribute(attr);
         return op === '=' ? have === want : op === '^=' ? have.startsWith(want) : op === '$=' ? have.endsWith(want) : have.includes(want);
       });
-    } else if (not !== undefined) { const inner = compound(not); parts.push((el) => !inner(el)); }
+    } else if (not !== undefined) { const inner = selector(not); parts.push((el) => !inner(el)); }
+    else if (is !== undefined) parts.push(selector(is));
     else if (pseudo === 'first-child') parts.push((el) => el.parent && el.parent.children.find((c) => c instanceof El) === el);
     else if (pseudo === 'last-child') parts.push((el) => el.parent && [...el.parent.children].reverse().find((c) => c instanceof El) === el);
     else if (pseudo === 'disabled') parts.push((el) => el.disabled);
@@ -54,7 +55,7 @@ function compound(source) {
 }
 
 function complex(source) {
-  const tokens = source.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/);
+  const tokens = source.trim().replace(/\s*>\s*/g, ' > ').split(/\s+(?![^(]*\))/);   // not inside :is(a, b)
   const steps = [];
   let combinator = ' ';
   for (const token of tokens) {
@@ -354,7 +355,8 @@ export function installDom({ stored = {}, fetch = async () => { throw new Error(
       const state = { matches: false, listeners: [] };
       const list = new Target();
       Object.defineProperty(list, 'matches', { get: () => state.matches });          // a getter: setMedia changes it for everything that holds the list
-      Object.assign(list, { media: query, addEventListener: (type, fn) => state.listeners.push(fn), removeEventListener() {} });
+      Object.assign(list, { media: query, addEventListener: (type, fn) => state.listeners.push(fn),
+        removeEventListener: (type, fn) => { if (state.listeners.includes(fn)) state.listeners.splice(state.listeners.indexOf(fn), 1); } });
       queries.set(query, { state, list });
     }
     return queries.get(query).list;
@@ -439,6 +441,21 @@ export const text = (node) => node.textContent.replace(/\s+/g, ' ').trim();
 // What a fetch answers
 export const reply = (body, status = 200) => ({ ok: status < 400, status, statusText: '', headers: { get: () => '' }, json: async () => body });
 export const flush = () => new Promise((resolve) => setImmediate(resolve));
+// What the browser would save of a download (core.js download): the name of each link clicked and the file it points to; `held` is how
+// many addresses of a file were made and not let go
+export function saving(doc) {
+  const saved = [], files = [], urls = new Map(), make = doc.createElement.bind(doc), { createObjectURL, revokeObjectURL } = URL;
+  let made = 0;
+  doc.createElement = (tag) => {
+    const el = make(tag);
+    if (tag === 'a') el.click = () => { saved.push(el.download); files.push(urls.get(el.href)); };
+    return el;
+  };
+  URL.createObjectURL = (blob) => { const url = `blob:${made += 1}`; urls.set(url, blob); return url; };
+  URL.revokeObjectURL = (url) => urls.delete(url);
+  return { saved, files, held: () => urls.size,
+    restore: () => { doc.createElement = make; Object.assign(URL, { createObjectURL, revokeObjectURL }); } };
+}
 // What the bubble of a tooltip or a popover says, a line each: a tooltip's line; a popover's title, its sentence, then each line of
 // its rows (a row's subject is a line of its own), then its foot
 export function bubble(tip) {

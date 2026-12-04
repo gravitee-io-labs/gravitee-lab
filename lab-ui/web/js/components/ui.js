@@ -3,7 +3,7 @@
 // tooltip, where a link to the license leads, the button of an action that shows it at work, the keys of a segmented control, rows kept from one refresh to the next, the
 // pager and what an empty list says, the keys of the search, the focus given back after a
 // redraw, copy buttons, stars, the link to the catalog an item comes from, what the lists say while their content is on its way
-// or missing, and the dot of the Catalogs entry of the menu
+// or missing, the dot of the Catalogs entry of the menu, the zone a file is chosen or dropped on, and the menu's logo in a dialog
 
 import { $, $$, esc, icon, setHTML, api, store, router, drafts, hrefOf, bareTag, catalogRows } from "../core.js";
 import { Popup } from "./popup.js";
@@ -28,9 +28,9 @@ function hostToasts() {
 document.addEventListener("close", hostToasts, true);
 
 // Every dialog has its cross at the top right. The large ones have it in their head (.dialog-head); the others get it here, in the corner,
-// when they open, so that no dialog made later is without one. It does what Cancel does (a Cancel that waits, as a form on its way, makes
-// it wait too), else what Escape does: the dialog hears `cancel` and may keep itself open, as the editor does for what was not saved.
-const CANCEL = "[data-cancel], #choice-cancel, #confirm-cancel, #create-cancel";
+// when they open, so that no dialog made later is without one. It does what Cancel, the button marked `data-cancel`, does (a Cancel
+// that waits, as a form on its way, makes it wait too), else what Escape does: the dialog hears `cancel` and may keep itself open, as
+// the editor does for what was not saved.
 function cross(dialog) {
   if ($(".dialog-head, .dialog-x", dialog)) return;
   const button = document.createElement("button");
@@ -40,7 +40,7 @@ function cross(dialog) {
   button.setAttribute("data-tip", "Close");
   button.innerHTML = icon("close");
   button.addEventListener("click", () => {
-    const cancel = $(CANCEL, dialog);
+    const cancel = $("[data-cancel]", dialog);
     if (cancel) cancel.click();
     else if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
   });
@@ -79,8 +79,9 @@ export function toast(message, error = false) {
 
 // --- Dialogs ----------------------------------------------------------------------
 
-// Cancel is a plain button: the action is the button of its form, the one Enter presses
+// Cancel and the second way are plain buttons: the action is the one submit button of its form, the one Enter presses
 for (const id of ["confirm", "choice"]) $(`#${id}-cancel`).addEventListener("click", () => $(`#${id}`).close());
+$("#choice-alt").addEventListener("click", () => $("#choice").close("alt"));
 
 // Resolves with true when confirmed. With `word`, the button waits for that word to be typed. The title is the
 // label that was clicked, the action its verb.
@@ -244,6 +245,33 @@ router.guard((hash, again) => {
 // An address that a page opens as a link: a web address, else none (the server keeps only those; this is the page's own guard)
 export const safeHref = (url) => (/^https?:\/\//i.test(url || "") ? url : "");
 
+// A zone a file is given on (.file-drop, with a Choose button and a hidden file input): Choose opens the input, and a file dropped
+// anywhere on `area`, the zone or what holds it, is taken as one chosen. The zone is `over` while a file is held over the area: leaving
+// a child of the area for another is not leaving it. `take` gets the file, or nothing.
+export function fileDrop(area, zone, take) {
+  const input = $("input", zone);
+  $("button", zone).addEventListener("click", () => input.click());
+  input.addEventListener("change", () => take(input.files[0]));
+  area.addEventListener("dragover", (e) => {
+    e.preventDefault();   // else the browser opens the file in place of the page
+    zone.classList.add("over");
+  });
+  area.addEventListener("dragleave", (e) => {
+    if (!area.contains(e.relatedTarget)) zone.classList.remove("over");
+  });
+  area.addEventListener("drop", (e) => {
+    e.preventDefault();
+    zone.classList.remove("over");
+    take(e.dataTransfer.files[0]);
+  });
+}
+
+// The menu's logo, drawn in a dialog's `el` the first time it shows. Without its gradient: the copy fills with the menu's, by its id,
+// which a second definition would repeat.
+export function menuLogo(el) {
+  if (!el.firstChild) el.innerHTML = ($(".sidebar .logo")?.outerHTML || "").replace(/<defs>[\s\S]*?<\/defs>/, "");
+}
+
 // --- Menu -------------------------------------------------------------------------
 
 // One menu for the whole page, outside the rows: the refresh draws the rows without touching it
@@ -251,11 +279,16 @@ let anchor = null, entries = [];   // the button it belongs to, its items
 let placed = null;                                // what keeps it at its button while it is open (popup.js)
 
 // items: {label, hint, href, disabled, reason, danger, dot, onSelect}, or {separator: true}.
-// A link opens in a new tab; `dot` is a state class of .dot-status ("" for gray).
+// A link opens in a new tab; `dot` is a state class of .dot-status ("" for gray). A separator parts two entries: one that would
+// come first, last or twice in a row is left out, so a caller joins its groups without asking whether each has entries.
 export function openMenu(button, items) {
   const again = anchor === button;
   closeMenu();
   if (again) return;
+  const parted = [];
+  for (const it of items) if (!it.separator || (parted.length && !parted.at(-1).separator)) parted.push(it);
+  if (parted.at(-1)?.separator) parted.pop();
+  items = parted;   // what is drawn and what a click finds by its data-i, the same list
   const menu = $("#menu");
   menu.innerHTML = items.map((it, i) => {
     if (it.separator) return '<div class="menu-sep" role="separator"></div>';
@@ -296,7 +329,8 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (!anchor) return;
-  if (e.key === "Escape") {
+  if (e.key === "Escape" || (e.key === "Tab" && document.activeElement?.closest("#menu"))) {
+    // Escape closes it; Tab leaves it: the focus goes back to its button, then on as Tab takes it
     const button = anchor;
     closeMenu();
     button.focus();
@@ -306,11 +340,6 @@ document.addEventListener("keydown", (e) => {
     const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : at + (e.key === "ArrowDown" ? 1 : -1);
     e.preventDefault();
     items[Math.max(0, Math.min(items.length - 1, next))]?.focus();
-  } else if (e.key === "Tab" && document.activeElement?.closest("#menu")) {
-    // Tab leaves it: the focus goes back to its button, then on as Tab takes it
-    const button = anchor;
-    closeMenu();
-    button.focus();
   }
 });
 // A scroll or a resize moves it with its button (popup.js), which closes it once the button leaves the window
@@ -333,9 +362,12 @@ export function fileButtons(unit, aligned = true) {
   const said = esc(unit.readonly ? `View ${String(unit.file).split("/").pop()}` : `Edit ${unit.display_file || unit.file}`);
   return `
   <button class="icon-btn" data-file="${esc(unit.file)}" data-tip="${said}" aria-label="${said}">${icon("file")}</button>
-  ${unit.settings.length ? `<button class="icon-btn" data-settings="${esc(`${unit.kind}:${unit.id}`)}" data-tip="Settings" aria-label="${esc(`Settings ${unit.name || ""}`.trim())}">${icon("key")}</button>`
-    : aligned ? GAP : ""}`;
+  ${unit.settings.length ? settingsButton(unit) : aligned ? GAP : ""}`;
 }
+
+// The key that opens the settings of an add-on, a setup, a playground or the platform (`unit`: its kind and id), named after it when it has a name
+export const settingsButton = (unit) => `<button class="icon-btn" data-settings="${esc(`${unit.kind}:${unit.id}`)}" data-tip="Settings" aria-label="${
+  esc(`Settings ${unit.name || ""}`.trim())}">${icon("key")}</button>`;
 
 // What a row opens: nothing, a console, or the choice among several (`menu` names whose: "<kind>:<id>"). A console
 // that is down cannot be opened, and says so. An icon in its slot, with `text` the Open button of a list row, or with `named`
@@ -460,7 +492,7 @@ export function pluginWords(name, types = []) {
 // Where what is said of the license leads: the License dialog, open on the form that takes a new one, where "Edit
 // .env" still leads to its field. The attribute of a button that opens it so, which its page opens with
 // License.show({form: true}); `data-license` alone opens the dialog on what the license gives.
-export const licenseForm = () => 'data-license="form"';
+export const LICENSE_FORM = 'data-license="form"';
 
 // --- Tooltips and popovers ----------------------------------------------------------------
 //
@@ -746,6 +778,7 @@ document.addEventListener("focusin", (e) => { const el = tipped(e); if (el) show
 document.addEventListener("mouseout", (e) => { const el = e.target.closest?.("[data-tip]"); if (el && !el.contains(e.relatedTarget)) hideFloat(); });
 document.addEventListener("focusout", (e) => { if (e.target.closest?.("[data-tip]")) hideFloat(); });
 const closeTips = (except) => { for (const tip of $$(".tip.open")) if (tip !== except) tip.classList.remove("open"); };
+const closeBubbles = () => { closeTips(); hideFloat(); };   // every bubble: the tips opened and the shared one
 for (const type of ["mouseover", "focusin"]) {
   document.addEventListener(type, (e) => { const tip = e.target.closest?.(".tip"); if (tip) placeTip(tip); });
 }
@@ -780,8 +813,7 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       e.stopPropagation();
     }
-    closeTips();
-    hideFloat();
+    closeBubbles();
     for (const tip of $$(".tip")) if (tip.matches(":hover") || tip.matches(":focus-within")) tip.classList.add("dismissed");
   } else if (e.target.closest?.(".tip") && (e.key === "Enter" || e.key === " ")) e.stopPropagation();   // the click it makes is the tip's
 }, true);
@@ -794,18 +826,11 @@ document.addEventListener("cancel", (e) => {
 // that changes size (a phone turned): the bubble would be left where the button was.
 window.addEventListener("scroll", (e) => {
   if (e.target.closest?.(".tip-card")) return;
-  closeTips();
-  hideFloat();
+  closeBubbles();
 }, true);
-window.addEventListener("resize", () => {
-  closeTips();
-  hideFloat();
-});
+window.addEventListener("resize", closeBubbles);
 // A page that is left closes what it had open, as a menu does
-router.onLeave(() => {
-  closeTips();
-  hideFloat();
-});
+router.onLeave(closeBubbles);
 
 // What the server says of a row (an item, a group, a container), in its tone, its tooltip the reason when it has one
 // ("Failed": the job's last line). One that names an item links to it ("via Kazoo Desk"); one that settings answer
@@ -818,7 +843,7 @@ export function noteHtml(x) {
   const look = `list-note ${x.note_tone || ""}`, title = x.note_title && x.note_title !== x.note
     ? `data-tip="${esc(x.note_title)}"` : `data-tip="${esc(x.note)}" data-tip-cut`;
   if (x.note_target) return `<a class="${esc(look)} text-link" href="${esc(hrefOf(x.note_target))}" ${title}>${esc(x.note)}</a>`;
-  if (x.note_file) return `<button class="${esc(look)} text-link" ${licenseForm()} ${title}>${esc(x.note)}</button>`;
+  if (x.note_file) return `<button class="${esc(look)} text-link" ${LICENSE_FORM} ${title}>${esc(x.note)}</button>`;
   return `<span class="${esc(look)}" ${title}>${esc(x.note)}</span>`;
 }
 
@@ -835,7 +860,7 @@ export function noteBadge(x) {
   const card = x.note_causes?.length ? needCard(x) : tooLong(more) ? { title: x.note, text: more } : null;
   const words = `<span class="pill-text">${esc(x.note)}</span>`, tip = tipAttrs(more, card), go = `${words}${icon("arrow-right")}`;
   if (x.note_target) return `<a class="${look}" href="${esc(hrefOf(x.note_target))}"${tip}>${go}</a>`;
-  if (x.note_file) return `<button type="button" class="${look}" ${licenseForm()}${tip}>${go}</button>`;
+  if (x.note_file) return `<button type="button" class="${look}" ${LICENSE_FORM}${tip}>${go}</button>`;
   // Settings without a value: its own settings take them
   if (x.note_causes?.[0]?.kind === "unset") return `<button type="button" class="${look}" data-settings="${esc(`${x.kind}:${x.id}`)}"${tip}>${go}</button>`;
   // A card without a sentence of the server's says its lines, not its title again: the note is the label already
@@ -851,7 +876,7 @@ export function blockerButton(x, fix = "") {
   const more = x.note_title && x.note_title !== x.note ? x.note_title : "", causes = x.note_causes?.length ? needCard(x) : null;
   let action = null;
   if (x.note_target) action = { label: "Open", href: hrefOf(x.note_target) };
-  else if (x.note_file) action = { label: "Add a license", attrs: licenseForm() };
+  else if (x.note_file) action = { label: "Add a license", attrs: LICENSE_FORM };
   else if (x.note_causes?.[0]?.kind === "unset") action = { label: "Open settings", attrs: `data-settings="${esc(`${x.kind}:${x.id}`)}"` };
   else if (fix) action = { label: "Fix it", attrs: `data-fix="${esc(fix)}"` };
   // The causes say what the explanation would repeat (the settings it lacks, the versions it needs)
@@ -876,21 +901,21 @@ export const serviceVersion = (service) => (service.built ? "local build" : bare
 // How another container of the lab reaches a service: its name and the port inside it, not the one published ("In the
 // lab: malt-box:80"), which the endpoint of an API made in a platform's console needs. Said only while a platform is
 // registered, for a service that publishes a port (`targets`: the port inside it, by the one published).
-function inLab(service) {
+function inLab(name, service) {
   if (!store.platforms.length) return "";
-  const name = Object.keys(store.state.services).find((key) => store.state.services[key] === service);
   const inside = service.ports.map((port) => service.targets?.[port]).filter(Boolean);
-  return name && inside.length ? ` data-tip="In the lab: ${esc(inside.map((port) => `${name}:${port}`).join(", "))}"` : "";
+  return inside.length ? ` data-tip="In the lab: ${esc(inside.map((port) => `${name}:${port}`).join(", "))}"` : "";
 }
 
 // A service's version and the ports it publishes, as the Stack and a detail show them. The version is the one its
 // container runs, without its system, its tooltip its image; when another one is saved its tooltip says which (the badge
 // "Apply needed" of its group says why, once: the version is not colored for it).
-export function serviceCells(service) {
+export function serviceCells(name) {
+  const service = store.service(name);
   const saved = service.running_tag && service.running_tag !== service.tag ? `${service.tag} is saved` : "";
   return `<span class="s-version" data-tip="${esc(saved || service.image)}">${service.built
     ? '<span class="muted">local build</span>' : esc(serviceVersion(service))}</span>
-  <span class="s-ports"${inLab(service)}>${service.ports.map((port) => `<span>${esc(port)}</span>`).join("")}</span>`;
+  <span class="s-ports"${inLab(name, service)}>${service.ports.map((port) => `<span>${esc(port)}</span>`).join("")}</span>`;
 }
 
 // NOTICE: a fact about the lab as a whole, in a slim callout above the page (the banner): its icon in its tone (warn, err, info, calm),
@@ -1010,15 +1035,13 @@ export function paintMenuDot(state = store.state) {
 // rather than disabled, its reason the shared bubble's (data-tip, on hover, focus and tap, and its description for a screen reader), and
 // a click on it does nothing (below). It is drawn `aria-disabled="true" data-why="<reason>"`, its own tooltip (`data-tip`, the name of an
 // icon) beside it, which comes back once it can be used; the first time it is set (setOff, paintBusy, paintActions) or hovered or
-// focused it is taken over (adopt). Nothing of the Lab UI has the browser's `title`; one drawn so is taken over the same way.
+// focused it is taken over (adopt). Nothing of the Lab UI has the browser's `title`.
 function adopt(b) {
   if (b._adopted) return;
   b._adopted = true;
-  const why = b.dataset.why ?? b.title;
   b._off = b.disabled || b.getAttribute("aria-disabled") === "true";
-  b._tip = b.dataset.tip || (b._off ? "" : b.title);
-  b._why = b._off ? why : "";
-  b.removeAttribute("title");
+  b._tip = b.dataset.tip || "";
+  b._why = b._off ? b.dataset.why || "" : "";
   b.removeAttribute("data-why");
   b.disabled = false;
   showOff(b);
@@ -1500,12 +1523,12 @@ export function refocus(selector) {
   if (!at || at === document.body || at.closest("[hidden]")) $(selector)?.focus();
 }
 
-// "/" goes to the search of the open dialog, or of the visible page, unless it is typed in a field: a box to tick
+// "/" goes to the search of the dialog on top, or of the visible page, unless it is typed in a field: a box to tick
 // takes no text
 document.addEventListener("keydown", (e) => {
   if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || !router.current) return;
   if (e.target.closest("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio])")) return;
-  const input = $("input[type=search]", $$("dialog[open]").pop() || $(`#page-${router.current.page.id}`));
+  const input = $("input[type=search]", topDialog() || $(`#page-${router.current.page.id}`));
   if (!input) return;
   e.preventDefault();
   input.focus();
@@ -1536,19 +1559,23 @@ export const copyAddress = (value) => copyText(value).then((ok) => toast(ok ? "C
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-copy]");
   if (!button || !(await copyText(button.dataset.copy, button.parentElement))) return;
-  const was = button.innerHTML, icon_only = button.classList.contains("icon-btn");   // a button with words says Copied in them
-  button.innerHTML = icon_only ? icon("check") : `${icon("check")}Copied`;
+  button._face ??= button.innerHTML;   // its own face, kept from the first click: a second one in the moment reads the check
+  button.innerHTML = button.classList.contains("icon-btn") ? icon("check") : `${icon("check")}Copied`;   // a button with words says Copied in them
   button.classList.add("done");
-  setTimeout(() => { button.innerHTML = icon_only ? icon("copy") : was; button.classList.remove("done"); }, 1500);
+  clearTimeout(button._copied);
+  button._copied = setTimeout(() => {
+    button.innerHTML = button._face;
+    delete button._face;
+    button.classList.remove("done");
+  }, 1500);
 });
 
 // --- Stars ------------------------------------------------------------------------
 
 // The star of an add-on, a setup or a playground, next to its name: what is starred is kept at hand on this machine,
-// and a list can show only that. It turns at the click; the server's word follows with the next state. On a row of a
-// list (`row`) it is no stop of Tab: S on the row turns it (the list's keys), and Tab goes on to the row's buttons.
-// It is one control with one name ("Star Acme Bakery") whose pressed state says whether it is starred; the keyboard reaches it, and S on a
-// row's toggle turns it too.
+// and a list can show only that. It turns at the click; the server's word follows with the next state. It is one
+// control with one name ("Star Acme Bakery") whose pressed state says whether it is starred. On a row of a list (`row`)
+// its tooltip names the S key, which turns it from the row's toggle (the list's keys).
 export const starButton = (x, row = false) => `<button class="icon-btn star" data-star aria-pressed="${!!x.starred}"
     data-tip="${row ? `${x.starred ? "Unstar" : "Star"} (S)` : x.starred ? "Unstar" : "Star"}" aria-label="${esc(`Star ${x.name}`)}">${icon("star")}</button>`;
 

@@ -189,6 +189,19 @@ class Install(unittest.TestCase):
                 self.assertEqual(code, 0, said)
                 self.assertIn(MARKER, (self.home / profile).read_text())
                 self.assertIn(f"PATH set in ~/{profile}", said)
+        if sys.platform == "darwin":
+            # A login shell of bash reads the first profile that exists: a new ~/.bash_profile would hide this one
+            for mine in (".bash_login", ".profile"):
+                with self.subTest(bash=mine):
+                    shutil.rmtree(self.home)
+                    self.home.mkdir()
+                    (self.home / mine).write_text("export MINE=1\n")
+                    code, said = self.install(SHELL="/bin/bash")
+                    self.assertEqual(code, 0, said)
+                    self.assertEqual((self.home / mine).read_text().count(MARKER), 1)
+                    self.assertIn("export MINE=1\n", (self.home / mine).read_text())
+                    self.assertFalse((self.home / ".bash_profile").exists())
+                    self.assertIn(f"PATH set in ~/{mine}", said)
         shutil.rmtree(self.home)
         self.home.mkdir()
         local = self.home / ".local" / "bin"
@@ -331,14 +344,16 @@ class Launcher(unittest.TestCase):
                 self.assertIn(f"there is no command {word}", err)
 
     def test_uninstall_takes_off_the_link_and_the_lines_it_added_and_keeps_the_rest(self):
-        (self.home / ".zshrc").write_text(f"alias ll='ls -l'\nexport PATH=\"$HOME/.local/bin:$PATH\"  {MARKER}\n")
+        for profile in (".zshrc", ".bash_login"):
+            (self.home / profile).write_text(f"alias ll='ls -l'\nexport PATH=\"$HOME/.local/bin:$PATH\"  {MARKER}\n")
         fish = self.home / ".config" / "fish" / "conf.d" / "gravitee-lab.fish"
         fish.parent.mkdir(parents=True)
         fish.write_text(f'fish_add_path -g "$HOME/.local/bin"  {MARKER}\n')
         code, out, _ = self.run_it("uninstall")
         self.assertEqual(code, 0, out)
         self.assertFalse(self.link.exists() or self.link.is_symlink())
-        self.assertEqual((self.home / ".zshrc").read_text(), "alias ll='ls -l'\n")
+        for profile in (".zshrc", ".bash_login"):
+            self.assertEqual((self.home / profile).read_text(), "alias ll='ls -l'\n")
         self.assertFalse(fish.exists())
         self.assertTrue((self.lab / "Makefile").exists(), "the Lab stays")
         self.assertIn(f"The Lab stays in {self.lab.resolve()}", out)

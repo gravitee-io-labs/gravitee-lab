@@ -7,8 +7,9 @@ are no link and no tag. A line that starts an HTML block (a `<div>`, say) ends t
 renderer sees it, and `<pre>`, `<script>`, `<style>`, `<textarea>` and a comment until their closing line, so a fence inside one
 hides nothing. A file with a NUL byte is read like any other (`text_of`). What the scan cannot tell it reads as the stricter thing.
 
-Hostile input is what this module is written for. Every pattern is bounded or linear, a tag or a target is read for a few
-thousand characters at most and two readings never overlap, so a guide of a megabyte on one line takes a fraction of a second.
+Hostile input is what this module is written for. Every pattern is bounded or linear, a target is read for a few thousand
+characters at most, an SVG tag whole in one pass, and two readings never overlap, so a guide of a megabyte on one line takes a
+fraction of a second.
 Pure: it reads the tree and writes nothing, follows no link and fetches nothing."""
 
 import base64
@@ -21,7 +22,7 @@ from urllib.parse import unquote
 
 from ..report import ERROR, Problem
 from ..tree import REGULAR
-from . import OTHER_LIMIT, PER_FILE, TEXT_LIMIT, basename, line_of, newlines, problem, read_limit, table, text_of
+from . import OTHER_LIMIT, PER_FILE, TEXT_LIMIT, basename, clip, line_of, newlines, problem, read_limit, table, text_of
 
 RULES = table([
     ("GD01", ERROR, "A relative link that does not resolve inside the catalog",
@@ -39,7 +40,6 @@ RULES = table([
      "{path} is an SVG with active content ({what}). Fix: export it as a plain image, or remove the element."),
 ])
 
-SHOWN = 80                                       # characters of a target a message shows
 _FENCE = re.compile(r"( {0,3})(`{3,}|~{3,})(.*)\Z")
 _BLOCK = re.compile(r" {0,3}<(?:[A-Za-z][A-Za-z0-9-]{0,30}(?=[\s/>]|\Z)|/[A-Za-z]|!--|\?|![A-Z])")
 # The HTML blocks that CommonMark ends at a closing line, not at a blank line (types 1 to 5): `<pre>`, `<script>`, `<style>`
@@ -55,7 +55,12 @@ _RAW = (
 _SCHEME = re.compile(r"[a-z][a-z0-9+.-]*:")
 _RUNS = re.compile(r"`+")
 _INLINE = re.compile(r"\]\(\s{0,4}(?:<([^<>\n]{0,2000})>|((?:[^\s()\\]|\\.|\((?:[^\s()\\]|\\.){0,500}\)){1,2000}))", re.S)
-_REFERENCE = re.compile(r"^ {0,3}\[[^\]\n]{1,200}\]:[ \t]{0,8}(?:<([^<>\n]{0,2000})>|(\S{1,2000}))", re.M)
+# A definition may sit in a block quote or a list item, nested: `> - [x]: url` defines `[x]` as well. Its destination ends the
+# line or is followed by a title (`"`, `'` or `(`, which may close on a later line); otherwise the line is prose, as in
+# `- [Optional]: install the CLI first`. The lookahead and backreference read the destination whole, so it cannot shrink to a
+# prefix; a destination that reaches the cap is still read as a definition, the stricter reading.
+_REFERENCE = re.compile(r"^ {0,3}(?:(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t]))[ \t]{0,4}){0,8}\[[^\]\n]{1,200}\]:[ \t]{0,8}"
+                        r"(?:<([^<>\n]{0,2000})>|(?=(\S{1,2000}))\2)(?![ \t]+[^ \t\r\n\"'(])", re.M)
 _AUTOLINK = re.compile(r"<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]{0,2000})>")
 _ATTRIBUTE = re.compile(r"(?<![A-Za-z0-9_:-])(href|src|xlink:href)\s*=\s*(?:\"([^\"<>]{0,2000})\"|'([^'<>]{0,2000})'|"
                         r"([^\s\"'<>=`]{1,2000}))", re.I)
@@ -63,8 +68,9 @@ _TAGS = re.compile(r"<(script|iframe|object|embed|form)(?![A-Za-z0-9_-])", re.I)
 _TAGSTART = re.compile(r"<[A-Za-z]")
 _EVENT = re.compile(r"(?<![A-Za-z0-9_-])(on[a-z]{3,20})\s*=", re.I)
 _SRCDOC = re.compile(r"(?<![A-Za-z0-9_-])srcdoc\s*=", re.I)
-_SVG_TAG = re.compile(r"<[A-Za-z][^<>]{0,4000}>")
-_USE = re.compile(r"<use\b[^<>]{0,4000}>", re.I)
+# A start tag up to its `>`, a quoted value read whole (it may hold a `>`, never a `<` in XML): linear, however long the tag
+_SVG_TAG = re.compile(r"<[A-Za-z](?:[^<>\"']|\"[^\"<]*\"|'[^'<]*')*")
+_USE = re.compile(r"<use\b(?:[^<>\"']|\"[^\"<]*\"|'[^'<]*')*", re.I)
 _USE_HREF = re.compile(r"(?:xlink:)?href\s{0,10}=\s{0,10}[\"']?\s{0,10}([^\s\"'>]{1,500})", re.I)
 _SVG_EVENT = re.compile(r"[\s\"'/]on[a-z]{3,20}\s{0,10}=", re.I)
 
@@ -146,15 +152,10 @@ def _blank_spans(line: str) -> str:
     return "".join(pieces)
 
 
-def _clip(text: str) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= SHOWN else text[:SHOWN - 1] + "…"
-
-
-def normalized(target: str) -> str:
-    """A target as a browser reads its scheme: character references decoded, and the blanks and control characters that a
-    browser drops removed, in lower case."""
-    return re.sub(r"[\x00-\x20\x7f]", "", html.unescape(target[:2000])).lower()
+def normalized(target: str, limit: int = 2000) -> str:
+    """A target (its first `limit` characters) as a browser reads its scheme: character references decoded, and the blanks and
+    control characters that a browser drops removed, in lower case."""
+    return re.sub(r"[\x00-\x20\x7f]", "", html.unescape(target[:limit])).lower()
 
 
 def scheme_of(target: str) -> str:
@@ -240,9 +241,22 @@ def scan(masked: str) -> Iterator[Tuple[str, int, str]]:
 
 
 def is_image(masked: str, offset: int) -> bool:
-    """Whether the inline link whose `](` is at `offset` is an image: the `[` before it has a `!` before that."""
-    bracket = masked.rfind("[", max(0, offset - 2000), offset)
-    return bracket > 0 and masked[bracket - 1] == "!"
+    """Whether the inline link whose `](` is at `offset` is an image: the `[` that opens its text, past balanced brackets and
+    escaped ones, has a `!` before it. At most 64 brackets within 2000 characters are looked at."""
+    floor, at, depth = max(0, offset - 2000), offset, 0
+    for _ in range(64):
+        at = max(masked.rfind("[", floor, at), masked.rfind("]", floor, at))
+        if at == -1:
+            return False
+        if at > 0 and masked[at - 1] == "\\":
+            continue
+        if masked[at] == "]":
+            depth += 1
+        elif depth:
+            depth -= 1
+        else:
+            return at > 0 and masked[at - 1] == "!"
+    return False
 
 
 def resolves(base: str, target: str, files: Set[str], folders: Set[str]) -> Optional[bool]:
@@ -264,8 +278,8 @@ def resolves(base: str, target: str, files: Set[str], folders: Set[str]) -> Opti
 
 def _svg_text(source: str) -> Optional[str]:
     """The text of a `data:image/svg...` source: base64 decoded, or percent-decoded; None if it cannot be read."""
-    head, _, body = source.partition(",")
-    if not _:
+    head, comma, body = source.partition(",")
+    if not comma:
         return None
     if ";base64" in head.lower():
         try:
@@ -288,41 +302,36 @@ def svg_active(text: str) -> Optional[str]:
             for ref in _USE_HREF.finditer(tag.group()):
                 if not ref.group(1).startswith("#"):
                     return "<use> with an external href"
-    if "javascript:" in normalized_all(low):
+    if "javascript:" in normalized(text, OTHER_LIMIT):
         return "javascript: URL"
     if " on" in low or '"on' in low or "'on" in low or "/on" in low:
         for tag in _SVG_TAG.finditer(text):
-            if _SVG_EVENT.search(tag.group()[:4000]):
+            if _SVG_EVENT.search(tag.group()):
                 return "an event attribute"
     return None
-
-
-def normalized_all(low: str) -> str:
-    """A text with the blanks and control characters removed, so that `java script:` is found like `javascript:`."""
-    return re.sub(r"[\x00-\x20\x7f]", "", html.unescape(low[:OTHER_LIMIT]))
 
 
 def _judge(kind: str, target: str, base: str, files: Set[str], folders: Set[str]) -> List[Tuple[str, dict]]:
     """[(code, fields)] that a link or an image source earns, from GD01 to GD05 (the one that is about a file, GD05, has no line)."""
     target = target.strip()
-    scheme = scheme_of(target)
+    shown, scheme = clip(" ".join(target.split())), scheme_of(target)
     out: List[Tuple[str, dict]] = []
     if scheme in ("javascript", "vbscript") or (scheme == "data" and kind == "link"):
         return [("GD02", {"scheme": scheme})]
     if kind == "image":
         if scheme and scheme != "https":
-            out.append(("GD04", {"src": _clip(target)}))
+            out.append(("GD04", {"src": shown}))
             if scheme == "data" and normalized(target).startswith("data:image/svg"):
                 what = svg_active(_svg_text(target) or "")
                 if what:
                     out.append(("GD05", {"what": what}))
             return out
         if not scheme and not is_relative(target):
-            return [("GD04", {"src": _clip(target)})]
+            return [("GD04", {"src": shown})]
     if scheme or not is_relative(target) or "${" in target or "{{" in target:
         return out
     if resolves(base, target, files, folders) is False:
-        out.append(("GD01", {"target": _clip(target)}))
+        out.append(("GD01", {"target": shown}))
     return out
 
 
@@ -394,17 +403,16 @@ def check(tree, ctx=None) -> List[Problem]:
         folders.update("/".join(parts[:count]) for count in range(1, len(parts)))   # would cost the square of its depth
     found: List[Problem] = []
     for entry in entries:
-        name = basename(entry.path).lower()
-        if entry.mode not in REGULAR or entry.size > read_limit(entry.path):
+        name, limit = basename(entry.path).lower(), read_limit(entry.path)
+        if not name.endswith((".md", ".markdown", ".svg")) or entry.mode not in REGULAR or entry.size > limit:
             continue
-        if name.endswith((".md", ".markdown")):
-            data = tree.read(entry.path, read_limit(entry.path))
-            if data is not None:
-                found += check_markdown(entry.path, text_of(data), files, folders)
-        elif name.endswith(".svg"):
-            data = tree.read(entry.path, read_limit(entry.path))
-            if data is not None:
-                what = svg_active(text_of(data))
-                if what:
-                    found.append(problem(RULES, "GD05", entry.path, what=what))
+        data = tree.read(entry.path, limit)
+        if data is None:
+            continue
+        if name.endswith(".svg"):
+            what = svg_active(text_of(data))
+            if what:
+                found.append(problem(RULES, "GD05", entry.path, what=what))
+        else:
+            found += check_markdown(entry.path, text_of(data), files, folders)
     return found

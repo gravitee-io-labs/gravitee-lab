@@ -57,8 +57,8 @@ POLICY = "; ".join([
     "style-src 'self' https://cdn.jsdelivr.net/npm/@xterm/addon-fit@0.11.0/ https://cdn.jsdelivr.net/npm/@xterm/xterm@6.0.0/ "
     "https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/ 'unsafe-inline'",
     "font-src 'self' https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/",
-    "img-src 'self' data:", "connect-src 'self'", "frame-src http://localhost:* http://127.0.0.1:*", "worker-src 'self' data:",
-    "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
+    "img-src 'self' data:", "connect-src 'self'", "frame-src " + " ".join(f"http://{host}:*" for host in probe.FRAMED),
+    "worker-src 'self' data:", "object-src 'none'", "base-uri 'none'", "form-action 'none'", "frame-ancestors 'none'"])
 # It shows the consoles of a playground in frames and holds the keys to the lab (Stop, Reset, Delete): no page frames it. Every
 # answer says so; an HTML one, which a browser runs as a page, says the whole policy
 UNFRAMED = {"Content-Security-Policy": "frame-ancestors 'none'", "X-Frame-Options": "DENY"}
@@ -83,7 +83,7 @@ def _docker_down(body):
     if body["docker"].get("error"):
         return
     down = [one for one in body.get("problems", []) if one.get("file") == paths.CORE_FILE
-            and (compose.unreachable(one.get("message")) or "No such file or directory: 'docker'" in (one.get("message") or ""))]
+            and (compose.unreachable(one.get("message")) or compose.missing(one.get("message")))]
     lacking = requirement()
     if not down and not lacking:
         return
@@ -308,8 +308,8 @@ def place_of(value):
 
 
 def at(value):
-    """The place of a request as what deploys there takes it, `place=`: nothing for This machine, so that its call is as
-    it always was."""
+    """The place of a request as what deploys there takes it, `place=`: nothing for This machine, where what it calls
+    keeps its default (`place=None`)."""
     place = place_of(value)
     return {"place": place} if place else {}
 
@@ -781,7 +781,7 @@ ROUTES = [(method, re.compile(pattern), handler) for method, pattern, handler in
     # Reading a platform sends it the token kept for it: a POST, so that only the page asks (the Lab UI's header). What
     # changes a platform reads it again, for the places
     ("POST", "/api/platforms", register_platform),
-    ("POST", f"/api/platforms/{ID}/check", lambda r, pid: changed(pid, platforms.check(pid, project.load()))),
+    ("POST", f"/api/platforms/{ID}/check", lambda r, pid: places.check(project.load(), pid)),
     ("POST", f"/api/platforms/{ID}/delete", delete_platform),
     ("POST", f"/api/platforms/{ID}/name", lambda r, pid: changed(pid, platforms.rename(pid, r.body.get("name")))),
     ("POST", f"/api/platforms/{ID}/token", lambda r, pid: changed(pid, platforms.replace_account_token(
@@ -973,10 +973,7 @@ def requirement():
         if str(error) == compose.NO_DOCKER:
             return f"docker not found: install Docker with Compose 5.0 or later {README}"
         found = ""
-    version = tuple(int(number) for number in re.findall(r"\d+", found)[:2])
-    # An add-on or a playground changes core services from an included file: Compose merges them from 5.0 on, earlier
-    # versions refuse them ("conflicts with imported resource")
-    if len(version) < 2 or version < (5, 0):
+    if compose.too_old(found):
         return f"Docker Compose 5.0 or later is needed, found: {found or 'none'} {README}"
     return ""
 

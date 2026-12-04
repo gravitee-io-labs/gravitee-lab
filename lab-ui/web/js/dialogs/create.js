@@ -16,9 +16,6 @@ const NOUN = { addon: "add-on", setup: "setup", playground: "playground" };   //
 const A = { addon: "an add-on", setup: "a setup", playground: "a playground" };
 const PICKS = { setup: "Add-ons", playground: "Includes" };                   // what the checklist of a kind holds
 
-// What an item is on disk: the file of a setup, the folder of an add-on or a playground
-export const home = (kind, file) => (kind === "setup" ? file : file.replace(/[^/]+$/, ""));
-
 // A label and its value; `copy` is the text its button copies
 const line = (label, value, copy) => `<div><dt>${label}</dt><dd>${value}${copy ? copyButton(copy) : ""}</dd></div>`;
 // What has an AI agent follow a skill, from the path of its file, and the line that gives it to copy
@@ -59,7 +56,7 @@ dialog.innerHTML = `
       <dl class="pairs" id="create-prompt"></dl>
     </div>
     <div class="dialog-actions">
-      <button class="btn" type="button" id="create-cancel"></button>
+      <button class="btn" type="button" id="create-cancel" data-cancel></button>
       <span class="agent-actions" id="create-agent-actions" hidden></span>
       <span class="act-slot" id="create-submit"></span>
     </div>

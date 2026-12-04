@@ -45,7 +45,7 @@ The seed runs when a Start sets the playground up, on Re-seed, and again with an
 ## Environments
 
 `apim.py` seeds the platform's own environment (`seed/apim/`, `APIM_ENV`) and each folder of `seed/environments/`, in that
-order. `seed/apim/` has `users.yaml` and `groups/` as an environment of its own has, read and checked before the first
+order. `seed/apim/` has the files of an environment of its own, but `environment.yaml`, read and checked before the first
 change with the same code, and recorded with plain names; its APIs name groups by name, as an import reads them, and its
 applications name none (the seed refuses one that does). An environment of its own is looked up and never created or
 deleted, because no API does either: the playground's one-shot service writes it. [The folder's layout](../docs/playgrounds.md#environments-of-its-own) and
@@ -66,9 +66,10 @@ deleted, because no API does either: the playground's one-shot service writes it
 - **What the files show is refused before a module's first change**: an environment folder that is no id, is the platform's
   own or whose `environment.yaml` names another id, an API or application that names a group its folder lacks, an API export
   whose `api.primaryOwner` is neither `{user: NAME}` (with an optional `source`) nor the platform's own `{id, ...}`, a studio
-  file whose `primaryOwner` is no `{user: NAME}`, two applications of one name, two categories of one name, a category file
-  that says more than a name and a text description, a shared policy group file without `crossId`, `name`, `apiType` or
-  `phase`, two of one `crossId`, an API step that names a group of its folder in another phase,
+  file whose `primaryOwner` is no `{user: NAME}`, an application without a name, two APIs or two applications of one name,
+  two categories of one name, a category file that says more than a name and a text description, a shared policy group
+  file without `crossId`, `name`, `apiType` or `phase`, two of one `crossId`, an API step that names a group of its folder
+  in another phase,
   a key or a token that YAML reads as a number or a boolean, a listing that names an API or a location its folder lacks,
   a second portal, an AsyncAPI document that no listed API owns or that the viewer cannot read, an asset that is missing or
   too large. A group member that `users.yaml` lacks is not refused here (the platform may know the user, and
@@ -118,7 +119,7 @@ service sets.
   of it, its keys too, and a string that is itself JSON text gets the value escaped for that text. A plain YAML scalar that holds
   a variable is then read as YAML reads its value (`port: ${PORT}` is a number, `port: !!str ${PORT}` a string), but a value
   never becomes a mapping, a list or a merge key. Keep a variable of a file inside a string, so that a value with a quote or a backslash cannot break the file; a
-  file that is no document until its variables are replaced is replaced as text. A file that is no YAML says its line and
+  file that is no document until its variables are replaced is replaced as text. A file that is no YAML or JSON says its line and
   never its text, where a password may be.
 - **A renamed API is one record**: an update drops the record that held the id under its old name.
 - **LLM, MCP and A2A proxy APIs** cannot be updated from a definition, so they are replaced. A control's steps are
@@ -134,9 +135,10 @@ service sets.
   module names a request with `what=` and its client with its section; it adds no retry of its own.
 - **Waiting** is `wait_until`: it looks again after 0.5, 1, 2 and then every 3 seconds up to `READY_TIMEOUT`, and a probe that
   raises `Gone` ends it at once. Inside a wait a request is sent once: the wait asks again. The first wait for a platform passes
-  `final=REFUSED`, so a wrong password, a revoked token or a wrong environment id ends it at once. Gamma's modules: a
-  `not_configured` is final, and a 404 once it lasts `UNSERVED` seconds (`gamma.py`). Any other wait goes through `pause`,
-  which stops when another step has failed.
+  `final=REFUSED`, so a wrong password, a revoked token or a wrong environment id ends it once `GRACE` seconds (30) have
+  passed: a platform that has just started may refuse for a moment what it takes right after (Access Management, its admin's
+  sign-in). Gamma's modules: a `not_configured` is final, and a 404 once it lasts `UNSERVED` seconds (`gamma.py`). Any other
+  wait goes through `pause`, which stops when another step has failed.
 - **Parallel** is `common.parallel` and `common.together` for what a module knows to be independent, and `SEED_WORKERS` for how
   many requests are in flight; the modules themselves run one after the other. A step shared by several threads keeps its state
   in `common.record`, never in a read-modify-write of its own; see the README (Order and parallelism).

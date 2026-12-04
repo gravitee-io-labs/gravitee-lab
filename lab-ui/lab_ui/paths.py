@@ -139,6 +139,12 @@ def _split(uid):
     return default_ns(), uid
 
 
+def unit_id(ns, name):
+    """The id of the item `name` of the catalog `ns`, the inverse of _split: local/<name>, a bare name in the default
+    catalog, else @<ns>/<name>."""
+    return f"{LOCAL}/{name}" if ns == LOCAL else name if ns == default_ns() else f"@{ns}/{name}"
+
+
 def split_ref(uid):
     """(namespace, name) of an id, `@<default namespace>/x` too: "@acme-hub/bank" is ("acme-hub", "bank"), "local/x" is
     ("local", "x"), "bank" is (the default namespace, "bank"), which is None while no default file exists. NotFound
@@ -167,6 +173,12 @@ def unit_file(kind, uid):
     if ns is None:
         raise NotFound("Not an id")
     return CATALOG_FILES[kind].format(ns=ns, name=name)
+
+
+def in_catalog(kind, name):
+    """The file of a unit relative to the top of its catalog: setups/<name>.yml, addons/<name>/compose.yml,
+    playgrounds/<name>/compose.yml."""
+    return CATALOG_FILES[kind].split("/{ns}/", 1)[1].format(name=name)
 
 
 def unit_of(path):
@@ -286,6 +298,18 @@ def contained(path, root):
         return False
 
 
+def under(path, root):
+    """Whether `path` is `root` or below it, by name alone: no link is followed, where contained() follows them. False
+    for a blank path or root."""
+    return bool(path) and bool(root) and (path == root or path.startswith(root.rstrip("/") + "/"))
+
+
+def unrooted(text):
+    """A text with the project folder taken off the paths in it: where the project sits on this machine is for no
+    message."""
+    return str(text).replace(os.fspath(ROOT) + "/", "")
+
+
 def unit_folder(kind, uid):
     """The folder of an add-on or a playground, which holds its compose file; a setup is a single file."""
     return unit_file(kind, uid).rsplit("/", 1)[0] if kind != "setup" else None
@@ -389,6 +413,16 @@ def _port_in(descriptor):
     return int(text) if text.isdigit() else 0
 
 
+def utc(at=None):
+    """The time `at` (seconds since the epoch, now when None) in UTC as ISO 8601 to the second, as the records keep it."""
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))
+
+
+def stamp(at=None):
+    """The same time compact, for a file name: 20261017T093000Z."""
+    return time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(at))
+
+
 def write_atomic(file, text, mode=0o644):
     """Writes a file whole as UTF-8 with Unix line ends, through a copy next to it under a name of its own, so that a
     command running at the same time never reads it half-written and two saves never share the copy. The copy has its
@@ -408,6 +442,21 @@ def write_atomic(file, text, mode=0o644):
         raise
 
 
+def aside_name(file):
+    """The first free name to keep `file` aside under: `<name>.bad-<utc>`, then `-1`, `-2` when that name is taken."""
+    at, number = stamp(), 0
+    while os.path.lexists(aside := file.with_name(f"{file.name}.bad-{at}" + (f"-{number}" if number else ""))):
+        number += 1
+    return aside
+
+
+def write_record(file, data, mode=0o644):
+    """Replaces a record of this machine (a JSON file of `.lab/`) whole, its folder made when it is not there: indented,
+    keys sorted, a line end at the end. What read_record reads."""
+    file.parent.mkdir(parents=True, exist_ok=True)
+    write_atomic(file, json.dumps(data, indent=2, sort_keys=True) + "\n", mode)
+
+
 def read_record(file):
     """What a record of this machine holds (a JSON file of `.lab/`), None when it is not there or cannot be read. One that is
     there and is no JSON (cut short, an edit gone wrong) is moved aside first, as `<name>.bad-<utc>`: the next write of the
@@ -422,9 +471,7 @@ def read_record(file):
     except (ValueError, RecursionError):   # RecursionError: a nest of brackets too deep to read
         pass
     if data.strip():
-        stamp, number = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()), 0
-        while os.path.lexists(aside := file.with_name(f"{file.name}.bad-{stamp}" + (f"-{number}" if number else ""))):
-            number += 1
+        aside = aside_name(file)
         try:
             now = os.lstat(file)
             if (now.st_dev, now.st_ino) == (read.st_dev, read.st_ino):   # not a file a write put in its place since

@@ -87,12 +87,24 @@ class FirstRun(Dashboard):
         self.assertEqual((call.json["id"], call.json["title"]), (ID, TITLE))
         [made] = common.created()
         self.assertEqual((made["product"], made["kind"], made["label"], made["name"], made["id"]),
-                         ("aim-dashboards", "dashboard", "dashboards", TITLE, ID))
+                         ("aim-dashboards", "dashboard", "dashboards", ID, ID))
 
     def test_it_is_sent_without_the_notes_of_the_file(self):
         self.seed()
         [call] = self.platform.sent("POST", OBSERVABILITY + "/dashboards")
         self.assertEqual(sorted(call.json), ["description", "filters", "id", "module", "timeRange", "title", "widgets"])
+
+    def test_two_dashboards_of_one_title_are_both_recorded_kept_and_removed(self):
+        text = FILE.read_text(encoding="utf-8")
+        self.assertIn(f"id: {ID}\n", text)
+        self.seed_files({"aim/dashboards/copy.yaml": text.replace(f"id: {ID}\n", f"id: {ID}-copy\n")})
+        self.seed()
+        self.assertEqual(sorted(x["id"] for x in common.created()), [ID, ID + "-copy"])
+        self.platform.calls.clear()
+        self.seed()
+        self.assertEqual(self.platform.changes(), [])
+        aim_dashboards.remove(common.created())
+        self.assertEqual(self.console.dashboards, {})
 
 
 class ModuleRequired(Dashboard):
@@ -174,7 +186,7 @@ class Removal(Dashboard):
         aim_dashboards.remove(common.created())
         self.assertEqual(list(self.console.dashboards), ["my-dashboard"])
         self.assertEqual(self.platform.changes(), [("DELETE", OBSERVABILITY + f"/dashboards/{ID}")])
-        self.assertIn(f"✓ Deleted dashboard '{TITLE}'", self.output())
+        self.assertIn(f"✓ Deleted dashboard '{ID}'", self.output())
 
     def test_a_dashboard_that_is_gone_is_not_an_error(self):
         self.console.dashboards.clear()

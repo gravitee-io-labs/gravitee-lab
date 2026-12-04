@@ -1,14 +1,13 @@
 // The shell around the pages: health and activity chips, the banner, theme and collapse
 
 import { $, esc, icon, setHTML, store, router, remember, recall } from "../core.js";
-import { actionButton, paintActions, showing, licenseForm, behindWhy, tipHtml, noticeHtml } from "./ui.js";
+import { actionButton, paintActions, showing, LICENSE_FORM, behindWhy, tipHtml, noticeHtml } from "./ui.js";
 import { runPlatform, jobTitle } from "../activity/jobs.js";
 import { openFile } from "../dialogs/editor.js";
 import { License } from "../dialogs/license.js";
 import { offersStart } from "../pages/logs.js";
 
-// The theme and the collapsed menu as they were left are set by the page before it draws (index.html): here, their
-// buttons
+// The theme and the collapsed menu as they were left are set by boot.js before the page draws: here, their buttons
 export function initSidebar() {
   const root = document.documentElement, button = $("#theme");
   // The button shows the theme that applies: the system's (half a circle), dark (a moon) or light (a sun). A click
@@ -30,7 +29,7 @@ export function initSidebar() {
   });
   paintTheme();
 
-  // A narrow window always has the collapsed menu, without its toggle (the width of base.css and index.html); wider
+  // A narrow window always has the collapsed menu, without its toggle (the width of base.css and boot.js); wider
   // again, the menu is as it was left
   const toggle = $("#sidebar-toggle"), narrow = matchMedia("(max-width: 1100px)");
   const collapse = (collapsed) => {
@@ -84,9 +83,8 @@ const APPLY = actionButton({ key: "platform", verb: "apply", label: "Apply", ico
 
 let applying = [];   // what the Apply notice named last: it names it alone while its button says how the apply went
 
-// The pages whose head has the platform's Start and Apply: the Containers' and the Dashboard's, which draw one head; and those whose
-// head has an Apply of their own, which is the platform's while nothing is chosen there (Images, whose rows say what differs; Plugins,
-// whose head says it): the notice of an Apply is not drawn there, so that a page has one Apply
+// The pages whose head has the platform's Start: the Containers' and the Dashboard's, which draw one head; the banner leaves its Start
+// notice out there. Its Apply notice is left out on Containers alone (lab())
 const PLATFORM_HEAD = ["stack", "dashboard"];
 
 // The pages with a Start of their own that runs the platform: those, a playground's page, whose Start brings the
@@ -116,7 +114,7 @@ function lab({ docker, platform, license, addons, playgrounds }) {
     notices.push({ tone: "calm", title: `${esc(platform.name)}${stopped ? " is stopped" : ""}`, action: START });
   }
   if (license?.problem) {
-    notices.push({ tone: "warn", title: esc(license.problem), action: `<button class="btn" ${licenseForm()}>Set license</button>` });
+    notices.push({ tone: "warn", title: esc(license.problem), action: `<button class="btn" ${LICENSE_FORM}>Set license</button>` });
   }
   if (late) applying = platform.behind;
   else if (!showing("platform", "apply")) applying = [];

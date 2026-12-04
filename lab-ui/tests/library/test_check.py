@@ -25,7 +25,7 @@ from lab_ui.library import check, project
 from lab_ui.docker import compose, envfiles
 from lab_ui.gravitee import license, platforms
 from lab_ui import paths
-from lab_ui.catalogs import manifest, registry
+from lab_ui.catalogs import manifest, registry, understood
 
 from .. import Case, fixtures, gitfixture
 from ..catalogs.test_cli import snapshot
@@ -475,6 +475,11 @@ class Items(Machine):
         self.assertEqual(list(check._guide(self.folder(files={"guide.md": good}))), [])
         self.assertEqual(list(check._guide(self.folder(files={"guide.md": "## 1. One\n## 3. Three\n"}))),
                          ["guide.md: number its steps 1, 2, 3 in order, not 1, 3"])
+        # As the page reads them: a heading in a fenced block is code, and one with more spaces is a step too
+        fenced = "## 1. One\n\n```markdown\n## 1. Example\n```\n\n~~~\n## 5. Example\n~~~\n\n##  2. Two\n"
+        self.assertEqual(list(check._guide(self.folder(files={"guide.md": fenced}))), [])
+        self.assertEqual(list(check._guide(self.folder(files={"guide.md": fenced + "##  4. Four\n"}))),
+                         ["guide.md: number its steps 1, 2, 3 in order, not 1, 2, 4"])
 
 
 PORTAL_COMMAND = ["/bin/sh", "-c", "sed -i -e '/X-Frame-Options/d' -e \"s|self|& {pages}|\" x; sh /run.sh"]
@@ -525,6 +530,10 @@ class Playgrounds(Machine):
                 self.assertIn(shape, [{key: one[key] for key in ("file", "message")} for one in self.built["catalog_problems"]["fixture"]])
         self.assertEqual(self.playground(meta={"consoles": ["acme-website", "acme-website"]}),
                          ["x-gravitee.consoles: acme-website is listed twice"])
+        # Without the core, no service is known: what the list says of itself is still told
+        welcome = {**self.built["playgrounds"]["welcome"], "consoles": ["nothing", "nothing"]}
+        self.assertEqual(list(check._consoles(welcome, {**self.built, "core_loaded": False})),
+                         ["x-gravitee.consoles: nothing is listed twice"])
 
     def test_a_console_can_be_shown_again_signed_in_as_one_of_its_accounts(self):
         # A persona's tab: the same service, as the username of one of its accounts, once for each
@@ -724,6 +733,17 @@ class Sharing(Machine):
         check.problems(sharing=WHOAMI)
         alone.assert_not_called()
 
+    def test_a_playground_compose_cannot_read_is_said_so_not_loaded_alone(self):
+        self.whoami()
+        sandbox = unit("local", "playground", "sandbox")
+        self.machine([*self.units, member("local", "playground", "sandbox", ["sandbox"])])
+        del self.given["raw"][sandbox]
+        self.given["problems"].append({"file": sandbox, "message": "boom"})
+        self.built = project.build(self.given)
+        alone = self.patch(check, "_alone", return_value=[])
+        self.assertEqual(self.found(sandbox, sharing=sandbox), [(sandbox, "Compose cannot read it: boom")])
+        alone.assert_not_called()
+
     def test_a_port_published_twice_is_the_problem_of_what_is_of_this_machine(self):
         raw = self.whoami()
         raw["services"]["whoami"]["ports"] = [port(9411)]   # Jade's, which comes first
@@ -788,7 +808,7 @@ class Contract(Machine):
 
     def setUp(self):
         super().setUp()
-        self.lock = self.patch(check, "_lock", return_value=(3, 1, self.ROWS))
+        self.lock = self.patch(check, "_lock", return_value=understood.Lock(3, 1, self.ROWS))
 
     def units(self, *units, **more):
         self.machine(list(units), **more)
@@ -854,7 +874,7 @@ class Contract(Machine):
         rows = {**self.ROWS, ("catalog.key", "x-gravitee-catalog.lab"): 1, ("catalog.key", "x-gravitee-catalog.canary"): 1,
                 ("catalog.key", "x-gravitee-catalog.renamed"): 3, ("catalog.key", "x-gravitee-catalog.renamed.items"): 3,
                 ("catalog.key", "x-gravitee-catalog.renamed.settings"): 3}
-        self.lock.return_value = (3, 1, rows)
+        self.lock.return_value = understood.Lock(3, 1, rows)
         empty = {"items": {}, "settings": {}}
         self.assertEqual(check._catalog_keys({"lab": 1, "canary": [], "renamed": None}, rows),
                          {("catalog.key", "x-gravitee-catalog.lab"): 1}, "an empty list or no renamed uses nothing")
@@ -1370,6 +1390,10 @@ class Problems(Case):
         self.assertEqual(out[0].message, "Runs with full privileges. Fix: Remove `privileged`: a demo that needs it is a personal item.")
         self.assertTrue(out[1].message.startswith("Reads settings that are not its own: X, Y. Fix: Prefix the setting with `HUB_`, or "))
         self.assertEqual(out[2].message, "publishes port 80, like docker-compose.yml")
+        dashes = {"addons": {"@my--hub/a": {**project_["addons"]["@hub/a"], "catalog": "my--hub", "id": "@my--hub/a",
+                                            "file": ".lab/catalogs/my--hub/addons/a/compose.yml"}}, "setups": {}, "playgrounds": {}}
+        self.assertIn("Prefix the setting with `MY_HUB_`", check.as_problems(found[1:2], dashes, "my--hub")[0].message,
+                      "the prefix T20 reads: dashes are one underscore")
 
     def test_the_places_of_this_machine_are_taken_out_of_every_line(self):
         project_ = {"addons": {}, "setups": {}, "playgrounds": {}}
@@ -1593,7 +1617,7 @@ class Hostile(Shared):
         return unit["file"][len(".lab/catalogs/hostile/"):]
 
     # The two units of the oracle that Compose cannot read in the project: a unit that does not load is no unit but a problem of
-    # its catalog, said under its own file (6.3: "not a unit"), where the golden of the policy was judged from its text
+    # its catalog, said under its own file, where the golden of the policy was judged from its text
     UNREADABLE = ("t23-include-outside", "t27-unreadable")
 
     def test_the_policy_gives_the_reasons_of_the_oracle_for_every_unit(self):
@@ -1752,16 +1776,16 @@ class Authoring(Shared):
 
     def test_a_build_from_a_repository_is_no_folder_to_find(self):
         pinned = "https://example.invalid/app.git#" + "a" * 40
-        unit, folder = {"services": ["svc"]}, self.root / ".lab/catalogs/partner/addons/api"
+        names, folder = ["svc"], self.root / ".lab/catalogs/partner/addons/api"
         config = {"services": {"svc": {"build": {"context": pinned}}}}
         anchors = {"project": os.path.realpath(self.root), "seeder": os.path.realpath(self.root / "seeder"), "plugins": [],
                    "closure": []}
-        self.assertEqual(list(check._geometry(unit, config, folder, {}, anchors)), [])
+        self.assertEqual(list(check._geometry(names, config, folder, {}, anchors)), [])
         for context in ("git@example.invalid:team/app.git", "https://example.invalid/app.git#main"):
             config["services"]["svc"]["build"]["context"] = context
-            self.assertEqual(list(check._geometry(unit, config, folder, {}, anchors)), [], context)
+            self.assertEqual(list(check._geometry(names, config, folder, {}, anchors)), [], context)
         config["services"]["svc"]["build"]["context"] = str(self.root / "somewhere")
-        self.assertEqual(len(list(check._geometry(unit, config, folder, {}, anchors))), 1, "a folder of the project is not its own")
+        self.assertEqual(len(list(check._geometry(names, config, folder, {}, anchors))), 1, "a folder of the project is not its own")
 
     def test_a_unit_the_screen_refused_for_a_word_is_told_which_word(self):
         words = [line for line in self.said("partner", "addons/words/compose.yml") if line.startswith("env_file is refused")]
@@ -1823,13 +1847,13 @@ class FreshClone(Shared):
         self.assertEqual([line for line in said if "outside the folder" in line], [])
 
     def test_the_right_depth_is_still_told_for_a_folder_that_is_not_an_anchor(self):
-        unit, folder = {"services": ["hyssop-gateway"]}, self.root / ".lab/catalogs/partner/addons/hyssop"
+        names, folder = ["hyssop-gateway"], self.root / ".lab/catalogs/partner/addons/hyssop"
         config = {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/other")}]}}}
         anchors = {**check._anchors(project._plugin_folders()), "closure": []}
-        [said] = check._geometry(unit, config, folder, {}, anchors)
+        [said] = check._geometry(names, config, folder, {}, anchors)
         self.assertIn("is outside the folder of this unit", said)
         self.assertEqual(list(check._geometry(
-            unit, {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/apim")}]}}},
+            names, {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/apim")}]}}},
             folder, {}, anchors)), [])
 
 

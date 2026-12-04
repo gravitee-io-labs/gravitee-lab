@@ -17,11 +17,10 @@ Settings, from the environment of the seed:
     AIM_AUTOMATION_URL          where /automation is served: both default to APIM_MANAGEMENT_URL, and differ where the platform serves them from other hosts
 """
 
-import os
 import time
 
 from . import versions
-from .common import REFUSED, Api, Gone, HttpError, SeedError, setting, wait_until
+from .common import REFUSED, Api, Gone, HttpError, SeedError, apim_sign_in, setting, wait_until
 
 SECTION = "gamma"
 UNSERVED = 30   # seconds a 404 lasts before it says the platform does not serve a module: its routes answer a moment after it is healthy
@@ -47,9 +46,13 @@ CATALOG = Paging(first=1, size=200)      # the catalog, providers and credential
 
 # --- The client -------------------------------------------------------------------------
 
+# The keys a paged list holds its rows under: compat.py's probe gamma-lists holds each list the seeder reads to them
+SHAPES = ("content", "data", "items")
+
+
 def page_of(body, path):
     """The rows of one page of a list, and the total it announces (None when it announces none)."""
-    key = next((key for key in ("content", "data", "items") if isinstance(body, dict) and key in body), None)
+    key = next((key for key in SHAPES if isinstance(body, dict) and key in body), None)
     if key is None:
         raise SeedError(f"GET {path}: this is not a paged list")
     return body[key], body.get("totalElements", body.get("total", (body.get("pagination") or {}).get("totalCount")))
@@ -107,8 +110,6 @@ class Gamma:
         self.scope = f"/organizations/{self.org}/environments/{self.env}"
         management = setting("APIM_MANAGEMENT_URL")
         self.gamma_url = setting("AIM_GAMMA_URL", management)
-        self.token = os.getenv("APIM_TOKEN")
-        self.login = None if self.token else (setting("APIM_USERNAME"), setting("APIM_PASSWORD"))
         self.v1 = self._client(management, f"/management{self.scope}")
         self.v2 = self._client(management, f"/management/v2{self.scope}")
         self.org_v1 = self._client(management, f"/management/organizations/{self.org}")
@@ -119,10 +120,7 @@ class Gamma:
 
     def _client(self, root, path):
         api = ManagementApi(root.rstrip("/") + path, SECTION)
-        if self.token:
-            api.session.headers["Authorization"] = f"Bearer {self.token}"
-        else:
-            api.session.auth = self.login
+        apim_sign_in(api)
         return api
 
     def connect(self, section, probe, what="the management API"):
@@ -165,10 +163,10 @@ def require_modules(names):
         return
     if versions.variant("gamma-modules") == "early":
         raise SeedError(f"This platform serves versions 1 of the Gamma modules, which the seeder does not fill: {NEEDS}")
-    served, patience = [], time.time() + UNSERVED
+    platform, served, patience = Gamma(), [], time.time() + UNSERVED
 
     def look():
-        found = Gamma().modules()
+        found = platform.modules()
         if found is None and time.time() < patience:
             raise SeedError("GET /modules: HTTP 404")
         served.append(found or set())

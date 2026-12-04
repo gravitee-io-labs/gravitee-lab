@@ -201,6 +201,9 @@ class Following(Case):
         renames.follow("partner", FOUND)
         self.assertEqual(starred.read()["addon"], {"@partner/ledger", "echo"})
         self.assertEqual(json.loads(self.text(renames.SHARED)), {"addon:@partner/ledger": {"MINE_X": "PARTNER_X"}})
+        (self.root / renames.SHARED).write_text("not json")   # an edit gone wrong: kept aside (paths.read_record)
+        renames.follow("partner", FOUND)
+        self.assertEqual(len(list(self.root.glob(renames.SHARED + ".bad-*"))), 1)
 
     def test_the_release_before_a_rename_is_the_greatest_version_tag_that_leads_to_it(self):
         repo = self.root / PARTNER   # a working copy: its git is the history
@@ -276,6 +279,7 @@ class Following(Case):
 
     def test_a_file_follows_when_no_path_to_the_old_place_is_left_once_repoint_wrote_it(self):
         moved = {OLD_FILE: NEW_FILE}
+        self.assertEqual(renames.files("partner", {"addon:books": "addon:ledger"}), moved)
         mine = ".lab/catalogs/local/addons/mine/compose.yml"
         for text, follows in (("include:\n  - ../../../partner/addons/books/compose.yml\n", True),
                               ("include: [../../../partner/addons/books/compose.yml]\n", False),
@@ -600,7 +604,7 @@ class EndToEnd(Case):
         service.repair("acme")   # nothing is left under the old names: there is nothing to move under a container
         self.assertIsNone(registry.lock_of("acme")["error"])
 
-    def test_an_update_that_stopped_and_meets_a_container_is_damaged_with_the_hold_said_and_repair_finishes_it(self):
+    def test_an_update_that_stopped_and_meets_a_container_is_damaged_and_repair_says_the_hold_then_finishes_it(self):
         self.add()
         self.person()
         self.release("1.1.0", V2)
@@ -621,9 +625,11 @@ class EndToEnd(Case):
         install.recover()
         held = registry.lock_of("acme")
         self.assertEqual((bool(held["pending"]), held["error"]), (True, "damaged"), "kept for Repair, which finishes it")
-        state = service._row_of("acme")["state"]
-        self.assertEqual((state["key"], state["reason"], state["next"]), ("damaged", "Stop Viewer first.", "Repair it from the menu."),
-                         "the row says what holds it, by the item's name")
+        asks = AssertionError("a row of the state asks neither Docker nor git")
+        with mock.patch.object(compose, "ps", side_effect=asks), mock.patch.object(gitx, "run", side_effect=asks):
+            state = service._row_of("acme")["state"]
+        self.assertEqual((state["key"], state["reason"], state["next"]),
+                         ("damaged", "An update stopped half way.", "Repair it from the menu."), "Repair says what holds it")
         self.assertTrue((self.addon_dir("viewer") / ".env").is_file())
         for asked in (lambda: service.update("acme", check=True), lambda: service.repair("acme")):
             with self.assertRaises(registry.CatalogError) as raised:
@@ -634,8 +640,6 @@ class EndToEnd(Case):
             service.remove("acme")
         self.assertEqual(str(raised.exception), "Stop Viewer first.")
         self.containers = {}
-        state = service._row_of("acme")["state"]
-        self.assertEqual((state["key"], state["reason"]), ("damaged", "An update stopped half way."), "nothing holds it now")
         service.repair("acme")
         held = registry.lock_of("acme")
         self.assertEqual((held["pending"], held["error"], held["version"]), (None, None, "1.1.0"), "finished forward")

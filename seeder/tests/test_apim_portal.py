@@ -158,6 +158,8 @@ class World:
             return 404, {"httpStatus": 404, "message": f"HRID [{rest[1]}] cannot be found.", "technicalCode": "hrid.notFound"}
         if call.method == "GET":
             return 200, self.store[key]
+        if kind == "theme" and self.active.get(env) == rest[1]:
+            return 400, {"httpStatus": 400, "message": "Theme cannot be deleted as it is still referenced by portal(s)."}
         self.drop(key)
         return 204
 
@@ -495,6 +497,15 @@ class Creation(Portals):
         self.assertNotIn("activeThemeHrid", self.sent("PUT", "/portals")[0])
         self.assertEqual(self.sent("PUT", "/portal-themes"), [])
 
+    def test_a_theme_whose_file_is_gone_is_shown_no_more_then_deleted(self):
+        self.run_seed()
+        os.remove(common.SEED_DIR / MALLARD / "portal" / "theme.yaml")
+        self.file("portal/portal.yaml", PORTAL.replace("activeThemeHrid: mallard-theme\n", ""))
+        self.assertEqual(self.run_seed(), [("PUT", f"{AUTO}/mallard/portals"), ("DELETE", f"{AUTO}/mallard/portal-themes/mallard-theme")])
+        self.assertIsNone(self.world.active.get("mallard"))
+        self.assertEqual([x for x in common.created() if x["kind"] == "portal-theme"], [])
+        self.assertEqual(self.run_seed(), [])
+
     def test_a_page_is_rendered_with_the_variables_of_the_seed_and_of_its_environment(self):
         self.run_seed()
         home = next(page for page in self.sent("PUT", "/documentations") if page["hrid"] == "mallard-home")
@@ -589,6 +600,12 @@ class Listings(Portals):
         self.assertEqual(self.sent("POST", "portal-navigation-items")[0]["area"], "TOP_NAVBAR")
         self.assertEqual(self.sent("PUT", FEEDS[0])[0]["apiId"], "api-1")
 
+    def test_an_export_that_is_json_only_once_its_variables_are_replaced_is_found_by_its_cross_id(self):
+        self.env(PORT="8080")
+        self.file("apis/batch-status.json", '{"api": {"name": "Batch status", "crossId": "mallard-batch-status", "port": ${PORT}}}')
+        self.run_seed()
+        self.assertEqual(sorted(i["apiId"] for i in self.items("API")), ["api-1", "api-2"])
+
     def test_a_folder_that_was_unpublished_is_published_with_what_is_in_it_before_the_item(self):
         self.seeded()
         events = ident("mallard", "folder", "/event-feeds")
@@ -642,6 +659,15 @@ class Listings(Portals):
         self.platform.calls.clear()
         self.assertEqual(self.run_seed(), [])
         self.assertIn("Portal listing exists: mallard: mallard-feeds", self.output().split("✓ Portal listing updated")[1])
+
+    def test_a_listing_whose_hrid_changed_takes_its_items_from_the_old_one(self):
+        self.seeded()
+        self.file("portal/listings/feeds.yaml", LISTING.replace("hrid: mallard-feeds", "hrid: mallard-streams"))
+        self.run_seed()
+        renamed = [item_id(feed, listing="mallard-streams") for feed in ("mallard-batch-status", "mallard-telemetry")]
+        self.assertEqual(sorted(i["id"] for i in self.items("API")), sorted(renamed))
+        self.assertEqual({x["hrid"] for x in common.created() if x["kind"] in ("portal-listing", "portal-api-page")}, {"mallard-streams"})
+        self.assertEqual(self.run_seed(), [])
 
     def test_the_default_order_of_an_api_is_its_position_among_the_items_of_its_location(self):
         both = "hrid: mallard-feeds\napis:\n  - {apiHrid: mallard-batch-status, location: Guides}\n  - {apiHrid: mallard-telemetry, location: %s}\n"
@@ -1277,6 +1303,27 @@ class Documents(Portals):
         self.assertEqual({x["name"]: x["legacy"] for x in common.created() if x["kind"] == "portal-api-page"},
                          {"mallard: mallard-feeds": [{"api": "api-1", "page": page}], "mallard: mallard-more": []})
 
+    def test_a_listing_whose_file_is_gone_takes_its_items_and_the_pages_of_its_apis_and_leaves_those_another_listing_shows(self):
+        for more in (False, True):
+            with self.subTest(more=more):
+                self.setUp()
+                self.document()
+                self.file("portal/api-details.md", DETAILS)
+                if more:
+                    self.file("portal/listings/more.yaml", MORE)
+                self.seeded()
+                shown = {name: page["id"] for name, page in self.own(0).items()}
+                self.drop("listings/feeds.yaml")
+                if not more:
+                    self.drop("api-docs/batch-status.yaml")
+                    self.drop("api-details.md")
+                self.run_seed()
+                self.assertEqual([i["apiId"] for i in self.items("API")], ["api-1"] if more else [])
+                self.assertEqual(({name: page["id"] for name, page in self.own(0).items()}, self.own(1)), (shown if more else {}, {}))
+                self.assertEqual({x["hrid"] for x in common.created() if x["kind"] in ("portal-listing", "portal-api-page")},
+                                 {"mallard-more"} if more else set())
+                self.assertEqual(self.run_seed(), [])
+
     def test_a_removal_deletes_the_pages_of_the_apis_by_id_and_the_pages_of_the_menu_cost_no_call(self):
         self.document()
         self.file("portal/api-details.md", DETAILS)
@@ -1489,7 +1536,7 @@ class Documented(Portals):
                 (r"api-docs/mallard-batch-status\.yaml: mallard-mallard-batch-status is no API", {"portal/api-docs/mallard-batch-status.yaml": DOC}),   # named for the feed, not for the crossId
                 (r"api-docs/batch-status\.yml: mallard-batch-status has its document in environments/mallard/portal/api-docs/batch-status\.yaml already",
                  {"portal/api-docs/batch-status.yaml": DOC, "portal/api-docs/batch-status.yml": DOC}),
-                (r"api-docs/notes\.txt: api-docs/ holds the AsyncAPI document of an API, <feed>\.yaml", {"portal/api-docs/notes.txt": "x"}),
+                (r"api-docs/notes\.txt: api-docs/ holds the AsyncAPI or OpenAPI document of an API, <feed>\.yaml", {"portal/api-docs/notes.txt": "x"}),
                 (r"api-docs/batch-status\.yaml: UNSET_URL not set", {"portal/api-docs/batch-status.yaml": DOC + "# ${UNSET_URL}\n"}),
                 (r"portal/api-details\.md: UNSET_URL not set", {"portal/api-details.md": "${UNSET_URL}\n"}),
                 (r"^environments/mallard/portal/api-docs/batch-status\.yaml: it is not valid YAML once its variables are replaced \(line \d+\)$", {"portal/api-docs/batch-status.yaml": "asyncapi: [unclosed\nx: {\n"}),
@@ -1621,6 +1668,11 @@ class Environments(Portals):
         self.seed_files({"environments/fern/environment.yaml": "id: fern\nname: Fern\n"})
         self.run_seed()
         self.assertNotIn("fern", " ".join(c.path for c in self.platform.calls))
+
+    def test_a_hidden_environment_folder_is_no_environment(self):
+        self.seed_files({"environments/.old/portal/portal.yaml": PORTAL})
+        self.run_seed()
+        self.assertNotIn("/.old", " ".join(c.path for c in self.platform.calls))
 
 
 class Quiet(Seed):

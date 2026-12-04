@@ -1,4 +1,4 @@
-# Managed by the Lab catalog standard 13: change it with catalog.py upgrade, in a pull request a maintainer reads.
+# Managed by the Lab catalog standard 14: change it with catalog.py upgrade, in a pull request a maintainer reads.
 # End to end, for the maintainers: each item a change touches starts on a machine with no lab, with the platform and a license, and
 # has to work, as `make e2e` does in the Lab. It is the one workflow that holds the license, and it is always the workflow of main:
 # a pull request is data for it, never code.
@@ -24,7 +24,7 @@ on:
         description: "The commit of that pull request you read: 40 characters"
         default: ""
       items:
-        description: "What to try: changed (since main), all, or items as kind:id separated by spaces"
+        description: "What to try: changed (what the pull request changes; with no pull request, all), all, or items as kind:id separated by spaces"
         default: changed
 
 permissions:
@@ -87,6 +87,8 @@ jobs:
           set -f   # what is typed is split into words below, and no word is a pattern for files
           change=()
           [ -z "$PR" ] || change=(--change change --sha "$SHA")
+          # Without a pull request nothing has changed since main: the main branch is tried whole, as at night
+          [ -n "$PR" ] || [ "${ITEMS:-changed}" != changed ] || ITEMS=all
           case "$EVENT" in
             schedule) python3 -I lab/lab-ui/catalog.py ci e2e-plan catalog --all --github-output ;;
             *)

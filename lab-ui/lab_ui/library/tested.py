@@ -4,9 +4,6 @@ are what worked here, kept in `.lab/tested.json`, which is not shared. A tag tha
 is kept with the image it was, since it is rebuilt under the same name: the same name on another image is not the version
 that worked."""
 
-import json
-import time
-
 from ..docker import compose
 from . import layers, moves
 from .. import paths
@@ -75,24 +72,24 @@ def record(project, pid):
             versions[variable] = found[0]
             if not variable.endswith("_REGISTRY"):
                 images[variable] = image_id(layers.service_of(project, variable)[1])
-    held = read()
-    others = [one for one in sets(pid) if (one["versions"], one.get("images")) != (versions, images)]
-    held[pid] = (others + [{"versions": versions, "images": images, "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}])[-KEPT:]
-    _write(held)
+    with moves.RECORDS:
+        held = read()
+        others = [one for one in sets(pid) if (one["versions"], one.get("images")) != (versions, images)]
+        held[pid] = (others + [{"versions": versions, "images": images, "at": paths.utc()}])[-KEPT:]
+        _write(held)
 
 
 def _write(held):
     """Replaces the file whole, private as it always was."""
-    target = paths.ROOT / FILE
-    target.parent.mkdir(parents=True, exist_ok=True)
-    paths.write_atomic(target, json.dumps(held, indent=2, sort_keys=True), mode=0o600)
+    paths.write_record(paths.ROOT / FILE, held, mode=0o600)
 
 
-def moved(kind, old):
+def deleted(kind, uid):
     """A playground deleted loses its sets. Only a playground has tested sets: any other kind is no business of this file."""
     if kind != "playground":
         return
-    held = read()
-    if old in held:
-        del held[old]
-        _write(held)
+    with moves.RECORDS:
+        held = read()
+        if uid in held:
+            del held[uid]
+            _write(held)

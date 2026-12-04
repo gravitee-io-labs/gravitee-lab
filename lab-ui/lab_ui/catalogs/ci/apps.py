@@ -10,7 +10,7 @@ An app is the folder of its build context, and its name is that folder's: `baker
         --cpus 2 --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m -e PYTHONDONTWRITEBYTECODE=1 [-v GUIDE:/guide.md:ro
         -e GUIDE=/guide.md] --entrypoint python IMAGE -m unittest discover -s tests -t .
 
-and the JavaScript tests of `tests/js` in the Node image the Makefile pins, with the app mounted read-only. Python apps run
+and the JavaScript tests of `tests/js` in the Node image `apptests.py` pins, with the app mounted read-only. Python apps run
 `unittest`, JavaScript tests run in the Node image; an app in another language is not run in v1.
 
     TS01  {app}: {n} tests failed. Fix: run make ci APP={app} to see them.                 an error
@@ -41,11 +41,11 @@ TAIL = 15
 
 
 class Result(NamedTuple):
-    """How one app's tests went: `outcome` is apptests.Outcome, `seconds` how long it took."""
+    """How one app's tests went, and how long they took (`seconds`)."""
     unit: str
     app: str
     path: str
-    outcome: object
+    outcome: apptests.Outcome
     seconds: float
 
 
@@ -77,10 +77,7 @@ def run_all(units: Sequence[Loaded], specs, runner: Optional[Callable] = None, s
         if found.any and not image_here(spec.image, runner):
             raise Unavailable(f"the image {report.printable(spec.image)} is not here: build it first (catalog.py ci build)")
     if any(found.js for _, found in tests):
-        try:
-            node = apptests.node_image()
-        except apptests.Missing as error:
-            raise Unavailable(report.printable(str(error))) from None
+        node = apptests.node_image()
         reason = apptests.ensure_node(node, run, sleep or time.sleep)
         if reason:
             raise node_unavailable(reason)
@@ -107,14 +104,17 @@ def findings(results: Sequence[Result]) -> List[Problem]:
     return found
 
 
+def said(outcome: apptests.Outcome) -> str:
+    return {"passed": "passed", "failed": f"{outcome.failed} failed", "none": "no tests"}[outcome.status]
+
+
 def table(results: Sequence[Result]) -> str:
     """The Markdown table of the summary: each app, what ran, how it ended and how long it took."""
     lines = ["| App | Unit | Python | JavaScript | Result | Time |", "|---|---|---|---|---|---|"]
     for each in results:
         o = each.outcome
-        shown = {"passed": "passed", "failed": f"{o.failed} failed", "none": "no tests"}[o.status]
         lines.append(f"| `{cell(each.app)}` | {each.unit} | {o.python if o.python != 'none' else ''} | {o.js if o.js != 'none' else ''} "
-                     f"| {shown} | {seconds(each.seconds) if o.status != 'none' else ''} |")
+                     f"| {said(o)} | {seconds(each.seconds) if o.status != 'none' else ''} |")
     return "\n".join(lines) + "\n"
 
 
@@ -125,8 +125,7 @@ def lines_of(results: Sequence[Result]) -> List[str]:
     for each in results:
         o = each.outcome
         mark = {"passed": "✓", "failed": "✗", "none": "-"}[o.status]
-        said = {"passed": "passed", "failed": f"{o.failed} failed", "none": "no tests"}[o.status]
-        out.append(f"{mark} {report.printable(each.app)}  {said}")
+        out.append(f"{mark} {report.printable(each.app)}  {said(o)}")
     return out
 
 

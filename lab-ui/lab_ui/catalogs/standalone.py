@@ -20,9 +20,9 @@ The guide becomes Markdown any viewer shows (`_guide`): an action link is the na
 the user and its password, a copy field its text, a block to run a plain block. What to have before the start (Docker, the license and its features, what
 the playground asks of the machine) and how to start it come before its first step, and how to stop it after the last.
 
-What comes from a private catalog leaves with the file, and is said before it is made, as for an export (`exports._origins`), the
-person's copy of one of its items too (`exports.copies_of`); the file is made only once the page showed it. An image the folder
-pulls from a registry that asks for a login is said too (`exports._registries`).
+What comes from a private catalog leaves with the file, and is said before it is made, as for an export (`exports._origins`, with
+the person's copy of one of its items too); the file is made only once the page showed it. An image the folder pulls from a
+registry that asks for a login is said too (`exports._registries`).
 
     plan(pid)              what the archive holds and asks: the services, what is left out, the settings, what it needs
     archive(pid, private)  plan(pid) and the file: {"file", "data" (base64)}, made as the person saw it
@@ -38,11 +38,12 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .. import paths
+from .. import paths, products
 from ..docker import compose
 from ..library import check, plugins
 from ..library import project
 from . import exports, resolve
+from .registry import CatalogError
 
 MARK = "@@{}@@"                     # a setting a person keeps, while Compose reads the files: written back as ${NAME:-default}
 MARKED = re.compile(r"@@([A-Za-z_][A-Za-z0-9_]*)@@")
@@ -50,7 +51,6 @@ FROZEN = re.compile(r"_(VERSION|REGISTRY|PULL_POLICY)$")   # set by the archive:
 CERTS = "certs/mtls"                # the demo certificates of the gateway, made for each archive
 KEYSTORE = "MTLS_KEYSTORE_PASSWORD"  # their password: the default, since they are made with it
 LAB_UI_SCRIPT = "gravitee-lab.js"   # what the core's consoles load for the Lab UI (the Reload of a frame)
-ALERTS = "gravitee_alerts_alertengine"   # the settings of the link to the Alert Engine
 REMOTE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|git@)")   # a build context that is an address, not a folder of this machine
 LAB_ONLY = ("Save & apply", "Re-seed", "Lab UI")   # words of a setting's comment that only mean something in the Lab
 TROUBLESHOOTING = "https://github.com/gravitee-io-labs/gravitee-lab/blob/main/docs/troubleshooting.md"
@@ -71,8 +71,8 @@ def _gather(pid):
     unit = found["playgrounds"].get(pid)
     if unit is None:
         raise paths.NotFound(f"No playground {pid}")
-    units = {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
-    nodes = [node for node in resolve.closure(units, "playground", pid) if node[1] in (units.get(node[0]) or {})]
+    units = resolve.units(found)
+    nodes = resolve.reach(found, "playground", pid)
     return {"found": found, "unit": unit, "folder": paths.ROOT / Path(unit["file"]).parent, "nodes": nodes, "units": units,
             "reach": inputs.get("reach") or {}}
 
@@ -135,7 +135,7 @@ def _resolve(gathered, kept):
         except compose.ComposeError as error:
             refused = [key for key in keys if MARK.format(key) in str(error)]
             if not refused:
-                raise exports._fail("standalone_compose", f"Compose cannot read it: {error}", 409) from None
+                raise CatalogError("standalone_compose", f"Compose cannot read it: {error}", 409) from None
             keys = [key for key in keys if key not in refused]
 
 
@@ -196,22 +196,14 @@ def _place(source, places):
             return to / source.relative_to(root)
         except ValueError:
             continue
-    raise exports._fail("standalone_path", f"It uses {source}, which is not part of it.", 409)
+    raise CatalogError("standalone_path", f"It uses {source}, which is not part of it.", 409)
 
 
 def _ignore(folder: Path):
-    """What is never copied of a folder: caches, settings (any .env but .env.example), Git and what a seed recorded, a link
-    that leads out of the folder, and what its build leaves out (its .dockerignore, when its patterns are plain names: one that
-    lets files back in with `!` or names a path with `/` is matched from the root by Docker, which a name cannot say, and is
-    left to the build)."""
-    never = list(NEVER)
-    own = folder / ".dockerignore"
-    if own.is_file():
-        lines = [line.strip().removeprefix("**/") for line in own.read_text(encoding="utf-8").splitlines()
-                 if line.strip() and not line.lstrip().startswith("#")]
-        if not any(line.startswith("!") or "/" in line.rstrip("/") for line in lines):
-            never += [line.rstrip("/") for line in lines]
-    names = shutil.ignore_patterns(*never)
+    """What is never copied of a folder: caches, settings (any .env but .env.example), Git and what a seed recorded, and a link
+    that leads out of the folder. A build's .dockerignore travels with its folder and the build applies it: Docker matches its
+    patterns from the root and always sends the Dockerfile, which a name matched at every depth cannot say."""
+    names = shutil.ignore_patterns(*NEVER)
     root = folder.resolve()
 
     def ignore(directory, entries):
@@ -260,20 +252,23 @@ def _plugins(unit, product, target: Path):
 
 def _without(services, dropped):
     """A product the archive leaves out is no longer named by those it keeps: the link to the Alert Engine is turned off."""
-    if "alert-engine" not in dropped:
+    if products.ALERT_ENGINE not in dropped:
         return
     for service in services.values():
         env = service.get("environment") or {}
-        if any(key.startswith(ALERTS) for key in env):
-            for key in [key for key in env if key.startswith(ALERTS)]:
+        gone = [key for key in env if key.startswith(products.ALERTS)]
+        if gone:
+            for key in gone:
                 del env[key]
-            env[f"{ALERTS}_enabled"] = "false"
+            env[f"{products.ALERTS}_enabled"] = "false"
 
 
 def _short_port(port):
     host = f"{port['host_ip']}:" if port.get("host_ip") else ""
     proto = "" if port.get("protocol", "tcp") == "tcp" else "/" + port["protocol"]
-    return f"{host}{port['published']}:{port['target']}{proto}" if port.get("published") else f"{port['target']}{proto}"
+    if not host and not port.get("published"):
+        return f"{port['target']}{proto}"
+    return f"{host}{port.get('published') or ''}:{port['target']}{proto}"   # 127.0.0.1::8090: loopback, any host port
 
 
 def _short_volume(volume):
@@ -348,7 +343,7 @@ def _services(config, keep, gathered, root: Path):
                     (root / to).mkdir(parents=True, exist_ok=True)
                 else:
                     _copy(source, root / to)
-                volume = {**{key: value for key, value in volume.items() if key != "bind"}, "source": f"./{to.as_posix()}"}
+                volume = {**volume, "source": f"./{to.as_posix()}"}   # its options too (an SELinux label, a propagation)
             volumes.append(volume)
         service["volumes"] = volumes or None
         build = service.get("build")
@@ -379,8 +374,8 @@ def _written_order(gathered):
                 inside = True
             elif line and not line[0].isspace() and not line.startswith("#"):
                 inside = False
-            elif inside and SERVICE_LINE.match(line) and SERVICE_LINE.match(line).group(1) not in order:
-                order.append(SERVICE_LINE.match(line).group(1))
+            elif inside and (found := SERVICE_LINE.match(line)) and found.group(1) not in order:
+                order.append(found.group(1))
     return order
 
 
@@ -393,7 +388,7 @@ def _certificates(root: Path):
                                                                       KEYSTORE: "gravitee"},
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
     if done.returncode != 0:
-        raise exports._fail("standalone_certs", "The demo certificates could not be made: openssl is needed.", 409)
+        raise CatalogError("standalone_certs", "The demo certificates could not be made: openssl is needed.", 409)
 
 
 # What YAML reads as something else than the text: a word it knows, a number, an empty text
@@ -405,7 +400,7 @@ def _scalar(value):
     """A value as YAML writes it: plain when it reads back as the same text, else in double quotes (JSON's, which YAML reads)."""
     if value is None:
         return "null"
-    if isinstance(value, bool) or isinstance(value, (int, float)):
+    if isinstance(value, (int, float)):   # True and False too: bool is an int
         return json.dumps(value)
     text = str(value)
     if PLAIN.fullmatch(text) and not TAKEN.fullmatch(text) and ": " not in text and " #" not in text and not text.endswith(":") \
@@ -460,10 +455,10 @@ def _compose_text(name, unit, services, config, kept):
     networks = {net for service in services.values() for net in (service.get("networks") or [])}
     doc = {"name": name, "services": services}
     for key, used in (("networks", networks), ("volumes", named)):
-        kept_ = {each: {k: v for k, v in (spec or {}).items() if k != "name" and v not in ({}, None, [])} or None
+        kept_ = {each: {k: v for k, v in (spec or {}).items() if k != "name" and v not in ({}, None, [])}
                  for each, spec in (config.get(key) or {}).items() if each in used}
         if kept_:
-            doc[key] = {each: spec or {} for each, spec in kept_.items()}
+            doc[key] = kept_
     doc = _settled(doc, {row["key"]: row.get("default") or "" for row in kept})
     text = "\n".join(_yaml(doc)) + "\n"
     head = (f"# {unit['name']}: {' '.join((unit.get('description') or '').split())}\n"
@@ -647,7 +642,7 @@ def _build(pid, root: Path):
     (root / ".env.example").write_text(_env_text(kept, keys, gone), encoding="utf-8")
     seed = unit.get("seed") if unit.get("seed") in services else None
     (root / "README.md").write_text(_readme(gathered, raw, services, consoles, seed, missing), encoding="utf-8")
-    origins, private = exports._origins(gathered["nodes"], gathered["units"], exports.copies_of(gathered["nodes"]))
+    origins, private = exports._origins(gathered["nodes"], gathered["units"])
     return {"name": unit["name"], "file": f"{name}-docker-compose.zip", "services": list(services), "runs": runs, "leaves_out": gone,
             "settings": list(keys), "license": (unit.get("requires") or {}).get("license") or [],
             "host": [host["name"] for host in (unit.get("requires") or {}).get("host") or []], "plugins_missing": missing,

@@ -31,7 +31,7 @@ const page = installDom({ stored, fetch: async (path, options = {}) => {
   const call = { method: options.method || "GET", path, body: options.body ? JSON.parse(options.body) : undefined };
   if (path !== "/api/state") server.calls.push(call);
   if (path === "/api/state") return reply(store.state);
-  if (path.startsWith("/api/platforms/")) return reply({ environments: ENVIRONMENTS });   // the forms read the environments of a platform
+  if (path.startsWith("/api/platforms/")) return reply({ state: "ok", environments: ENVIRONMENTS });   // the forms read the environments of a platform
   if (path.includes("/check")) return reply({ checks: [], dialog: server.dialog });
   return reply(JOB);
 } });
@@ -321,9 +321,11 @@ test("the note of a place that lacks a gateway or a Cloud Token opens the form t
   ];
   for (const [missing, title] of cases) {
     draw(S1.calm, [ACCOUNT], [missing]);
+    server.calls = [];
     mendOf().click();
     await flush();
     assert.deepEqual(form(), { title, environment: "development" }, missing.missing);
+    assert.ok(!server.calls.some((call) => call.path.startsWith("/api/platforms/")), "the environments are the places': none is asked of the platform");
     closeForm();
   }
   // A note that leads to the row of its platform opens no form, nor the row of the playground under it
@@ -695,6 +697,11 @@ test("an item that needs a catalog says so with a warning beside its Start that 
   state.setups = state.setups.map((s) => (s.id === "@acme-hub/duo" ? { ...s, note: "Needs Partner Bank 2.0 or later", note_target: { kind: "catalog", id: "partner-bank" } } : s));
   draw(state);
   assert.deepEqual([mend().getAttribute("href"), title()], ["#/catalogs/partner-bank", "Needs Partner Bank 2.0 or later"]);
+  // A playground that includes an add-on of that catalog opens on the add-ons the state lists
+  draw(lab({ hotels: { includes: ["kazoo", "@partner/gone"] } }));
+  open("playgrounds", "acme-hostels");
+  assert.ok(row("playgrounds", "acme-hostels").classList.contains("open"));
+  assert.deepEqual(row("playgrounds", "acme-hostels").querySelectorAll(".list-detail .panel-name").map((name) => text(name.querySelector("[data-tip]"))), ["Kazoo"]);
   alone();
 });
 

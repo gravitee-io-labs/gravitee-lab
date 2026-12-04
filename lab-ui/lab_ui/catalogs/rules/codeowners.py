@@ -19,7 +19,7 @@ import re
 from typing import List, NamedTuple, Optional, Tuple
 
 from ..report import ERROR, Problem, printable
-from . import OTHER_LIMIT, Context, say, table
+from . import OTHER_LIMIT, Context, problem, say, table
 
 FILE = ".github/CODEOWNERS"
 # The two lines the standard asks for: the pattern of each
@@ -29,7 +29,7 @@ UNKNOWN = "@OWNER/maintainers"   # what the fix names when the file does not say
 RULES = table([
     ("CO01", ERROR, "The file lacks the line * or the line /.github/, a line names no owner, or an owner is not @user or "
                     "@organization/team (ASCII only)",
-     ".github/CODEOWNERS: {path} has no owner. Fix: add the line: {path} {maintainers}"),
+     ".github/CODEOWNERS: {pattern} has no owner. Fix: add the line: {pattern} {maintainers}"),
 ])
 MORE = {"CO01": (".github/CODEOWNERS: {value} is not a GitHub name. Fix: write @name or @organization/team.",)}
 
@@ -143,7 +143,7 @@ def shown(word: str) -> str:
 
 def _no_owner(line: int, pattern: str, owners: str) -> Problem:
     """CO01, the first message: `pattern` has no owner (the line is missing, has none, or is taken over by a later one)."""
-    return Problem("CO01", ERROR, FILE, line, say(RULES["CO01"].message, path=shown(pattern), maintainers=owners))
+    return problem(RULES, "CO01", FILE, line, pattern=shown(pattern), maintainers=owners)
 
 
 def check(tree, ctx: Optional[Context] = None) -> List[Problem]:
@@ -163,7 +163,7 @@ def check(tree, ctx: Optional[Context] = None) -> List[Problem]:
             found.append(_no_owner(line.number, line.pattern, fix))
         for word in line.owners:
             if not owner_ok(word):
-                found.append(Problem("CO01", ERROR, FILE, line.number, say(MORE["CO01"][0], value=shown(word))))
+                found.append(problem(RULES, "CO01", FILE, line.number, template=MORE["CO01"][0], value=shown(word)))
     found += _shadowed(lines)
     return found[:200]
 

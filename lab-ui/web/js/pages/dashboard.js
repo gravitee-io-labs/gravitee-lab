@@ -14,7 +14,7 @@ import { $, $$, esc, icon, setHTML, loading, ago, api, store, hrefOf, recall, re
 import { busy } from "../activity/jobs.js";
 import { actionButton, paintActions, paintBusy, paintProgress, stateDot, noteHtml, noteBadge, dockerDown, onKnown, keyed,
   showing, starButton, toggleStar, openMenu, Pager, emptyHtml, tipHtml, cardHtml, tipAttrs, statusHtml, refocus, safeHref, applyBadge,
-  contentStatus } from "../components/ui.js";
+  contentStatus, settingsButton } from "../components/ui.js";
 import { Combo } from "../components/combo.js";
 import { platformHead, paintHead, onHeadClick } from "./stack.js";
 import { itemButton, itemState, actOn, alive, words, startWarning, fix } from "./list.js";
@@ -22,7 +22,7 @@ import { accountState } from "./platforms.js";
 import { gatewayList, gatewayCount, environmentStatus, gatewayCell } from "../platform/environments.js";
 import { connectAccount, perform } from "../platform/environment-actions.js";
 import { coreOf, onCloud, movable, runsControl, environmentControl, chooseCore, pickEnvironment } from "../platform/core-choice.js";
-import { KINDS as PLATFORMS, openReplaceToken } from "../dialogs/platform.js";
+import { KINDS as PLATFORMS, kindOf, openReplaceToken } from "../dialogs/platform.js";
 import { openSettings } from "../dialogs/editor.js";
 import { License } from "../dialogs/license.js";
 
@@ -51,7 +51,6 @@ const BLOCKS = ["license", "count", "products", "cloud", "catalogs", "catalog", 
 const KINDS = [["playground", "playgrounds", "flask", "Playground"], ["setup", "setups", "layers", "Setup"], ["addon", "add-ons", "addons", "Add-on"]];
 const KIND_ICON = Object.fromEntries(KINDS.map(([kind, , symbol]) => [kind, symbol]));
 const KIND_NAME = Object.fromEntries(KINDS.map(([kind, , , name]) => [kind, name]));
-const CLOUD_NAME = "Gravitee Cloud";
 // The charts: the column of the samples each draws, and its tile's name
 const CHARTS = { cpu: 1, memory: 2 };
 const WARN = 0.85;    // the share of Docker's memory above which the figure warns, and
@@ -239,8 +238,7 @@ function cloudProductRow(unit) {
     open = act ? `<button class="btn" data-core-do="${esc(act.do)}">${esc(act.label)}</button>`
       : `<a class="btn" href="${esc(safeHref(p.url))}" target="_blank" rel="noopener" aria-label="Open console, ${esc(core.name)}">${icon("external")}<span class="dash-clip">Open console</span></a>`;
   } else if (check && check.state !== "ok") {
-    const [tone, said] = accountState(check);
-    status = stated(tone === "err" ? "issue" : tone, said, check.message);
+    status = accountStatus(check, check.message);
   }
   const where = environmentControl({ short: true }) || `<span class="dash-account" data-tip="${esc(core.name)}">${esc(core.environment.name)}</span>`;
   return { key: `product:${unit.id}`, cls: "dash-row dash-product", html: `
@@ -256,7 +254,7 @@ function localRow(unit, state) {
   const product = data?.products.find((found) => found.id === unit.id);
   const text = product?.deployed ? version(product.deployed, true) : unit.version ? version(unit.version, true) : NONE;
   const status = statusHtml("off", "Not used", { quiet: true, tip: ["Not used", `${unit.name} runs in Gravitee Cloud: Start all does not start it here`] });
-  return { key: `local:${unit.id}`, cls: "dash-row dash-product dash-idle dash-local", html: `
+  return { key: `local:${unit.id}`, cls: "dash-row dash-product dash-idle", html: `
     <span class="dash-name">${dotOf(unit)}<span class="list-name">This machine<span class="sr-only">, ${esc(unit.name)}</span></span></span>
     <span class="dash-ver"><span class="sr-only">Version </span>${text}</span>
     <span class="dash-upd"><span class="sr-only">Status </span>${status}</span>
@@ -265,11 +263,15 @@ function localRow(unit, state) {
 
 // --- Gravitee Cloud ---------------------------------------------------------------------
 
-const kindOf = (p) => PLATFORMS[p.kind] || Object.values(PLATFORMS)[0];
 const account = (p) => (p.name === kindOf(p).name ? "" : p.name);
 
 // A state whose reason is its popover: the word, then the server's sentence
 const stated = (dot, word, why) => statusHtml(dot, word, { tip: why ? [word, why] : [] });
+// An account that cannot be read, as its state: the dot of its tone ("issue" for a refused token), its word, why
+const accountStatus = (check, why) => {
+  const [tone, word] = accountState(check);
+  return stated(tone === "err" ? "issue" : tone, word, why);
+};
 // A word with no dot, muted: what is not a state ("No account connected")
 const said = (word) => `<span class="muted">${esc(word)}</span>`;
 
@@ -298,7 +300,7 @@ function countLink(found, several) {
 // cannot be read (Replace Account Token, Check again), one not read yet.
 function cloudRow(state) {
   const row = (accounts, what, action = "") => ({ key: "cloud", cls: "dash-row dash-cloud", html: `
-    <span class="dash-name"><strong class="list-name" role="heading" aria-level="3">${CLOUD_NAME}</strong></span>
+    <span class="dash-name"><strong class="list-name" role="heading" aria-level="3">${PLATFORMS.cloud.name}</strong></span>
     <span class="dash-ver">${accounts}</span>
     <span class="dash-upd">${what}</span>
     <span class="dash-open">${action}</span>` });
@@ -312,11 +314,11 @@ function cloudRow(state) {
   const accounts = names ? `<span class="dash-account" data-tip="${esc(names)}" data-tip-cut>${esc(names)}</span>` : "";
   const wrong = platforms.find((p) => checks.has(p.id) && checks.get(p.id).state !== "ok");
   if (wrong) {
-    const check = checks.get(wrong.id), [tone, word] = accountState(check);
+    const check = checks.get(wrong.id);
     const action = asked.has(wrong.id) ? loading("Checking") : check.state === "invalid"
       ? `<button class="btn" data-account="${esc(wrong.id)}">Replace ${esc(kindOf(wrong).token)}</button>` : `<button class="btn" data-recheck="${esc(wrong.id)}">Check again</button>`;
     const why = platforms.length > 1 && check.message ? `${wrong.name}: ${check.message}` : check.message;
-    return row(accounts, stated(tone === "err" ? "issue" : tone, word, why), action);
+    return row(accounts, accountStatus(check, why), action);
   }
   if (platforms.some((p) => !checks.has(p.id))) return row(accounts, loading("Loading"));
   const found = platforms.flatMap((p) => gatewayList(p, checks.get(p.id)).map((g) => ({ p, g })));
@@ -348,7 +350,7 @@ function catalogItems(state) {
 // place when what they hold is absent: the warning of what its Start needs or does (as on the lists, just before it), its Start or Stop,
 // the lists' own button on its own key, and its Settings. Its consoles are on its own page and in its list.
 function itemRow(x) {
-  const edit = x.settings?.length ? `<button class="icon-btn" data-settings="${x.kind}:${esc(x.id)}" data-tip="Settings" aria-label="${esc(`Settings ${x.name}`)}">${icon("key")}</button>` : "";
+  const edit = x.settings?.length ? settingsButton(x) : "";
   const stuck = startWarning(x);   // what is in the way of its Start, or what it does, is the warning just before it
   const marks = `${x.personal ? '<span class="pill">Personal</span>' : ""}${stuck?.own ? "" : noteBadge(x)}`;
   return {
@@ -383,8 +385,8 @@ function noMatch(state) {
 function catalogBody(state) {
   const total = state.playgrounds.length + state.setups.length + state.addons.length;
   $(".list-tools", page).hidden = !total;
-  const said = contentStatus(state, { kind: "", items: total });
-  const status = said ? [{ key: "content", cls: "", html: said }] : [];
+  const contentLine = contentStatus(state, { kind: "", items: total });
+  const status = contentLine ? [{ key: "content", cls: "", html: contentLine }] : [];
   if (!total) {
     pager.slice([]);   // the pages of what was there are gone with it: the pager must not keep their buttons
     return status;
@@ -454,7 +456,7 @@ const figure = (text, of = "", id = "") => `<span class="dash-figure"><span clas
 // `paintValues`, as the load comes), its live figure and what it is a share of, its chart
 const meter = (label, id, of) => {
   const mark = `<span class="dash-mark" aria-hidden="true">${icon("info")}</span>`;
-  const named = data && !down() ? `<span class="dash-weigh" data-top="${id}">${tipHtml(`${label}${mark}`, { title: "Heaviest containers" }, "", label, { short: true })}</span>` : label;
+  const named = data && !down() ? `<span data-top="${id}">${tipHtml(`${label}${mark}`, { title: "Heaviest containers" }, "", label, { short: true })}</span>` : label;
   return `<span class="dash-label">${named}</span>${figure("—", data && !down() ? `of ${of}` : "", id)}${data && !down() ? chart(id) : ""}`;
 };
 
@@ -500,18 +502,18 @@ function diskParts(kept) {
 // so the page is drawn before it: it says it is loading. Without Docker the figure is a dash.
 function storageBody() {
   const kept = down() ? null : data?.data;
-  let shown = figure("—");
+  let figureHtml = figure("—");
   const left = kept?.total?.reclaimable;
-  const words = left > 0 ? `${size(left)} unused` : "Nothing unused";
+  const unusedWords = left > 0 ? `${size(left)} unused` : "Nothing unused";
   const parts = kept ? diskParts(kept) : [];
   // Its popover: what unused is, then how much of each type, and the one thing to know before removing any
-  const card = { title: words, text: "What no container uses",
+  const card = { title: unusedWords, text: "What no container uses",
     rows: [{ lines: parts.map((part) => [{ who: part.name }, usage(part.bytes, part.unused)]) }],
     foot: parts.some((part) => part.key === "volumes" && part.unused) ? "Unused volumes can hold data: removing one loses it." : "" };
-  const unused = known(left) ? `<span class="dash-unused muted">${tipHtml(`${words}<span class="dash-mark" aria-hidden="true">${icon("info")}</span>`, card)}</span>` : "";
-  if (kept) shown = figure(size(kept.total?.size), "in Docker");
-  else if (!down() && !failed && (!data || data.pending)) shown = `<span class="dash-figure">${loading("Loading")}</span>`;
-  return `<span class="dash-label">Storage</span>${shown}<span class="dash-tail">${unused}${refreshButton(data?.data)}</span>`;
+  const unused = known(left) ? `<span class="dash-unused muted">${tipHtml(`${unusedWords}<span class="dash-mark" aria-hidden="true">${icon("info")}</span>`, card)}</span>` : "";
+  if (kept) figureHtml = figure(size(kept.total?.size), "in Docker");
+  else if (!down() && !failed && (!data || data.pending)) figureHtml = `<span class="dash-figure">${loading("Loading")}</span>`;
+  return `<span class="dash-label">Storage</span>${figureHtml}<span class="dash-tail">${unused}${refreshButton(data?.data)}</span>`;
 }
 
 // The versions of Docker, a section of the strip like the others, in the same markup: its label over its figure, the engine's version,
@@ -640,10 +642,10 @@ const labelOf = (name) => Object.values(store.state?.services || {}).find((servi
 function weighing(id, last) {
   const total = data?.docker?.memory;
   const each = (last?.top || []).filter((one) => (id === "cpu" ? one.cpu > 0 : one.memory > 0));
-  const shown = [...each].sort((a, b) => (id === "cpu" ? b.cpu - a.cpu : b.memory - a.memory)).slice(0, HEAVY);
-  const rows = shown.length ? [{ lines: shown.map((one) => [{ who: labelOf(one.name) }, id === "cpu" ? percent(one.cpu) : size(one.memory, true)]) }] : [];
+  const heaviest = [...each].sort((a, b) => (id === "cpu" ? b.cpu - a.cpu : b.memory - a.memory)).slice(0, HEAVY);
+  const rows = heaviest.length ? [{ lines: heaviest.map((one) => [{ who: labelOf(one.name) }, id === "cpu" ? percent(one.cpu) : size(one.memory, true)]) }] : [];
   const left = id === "memory" && last && known(total) && total > last.memory ? `${size(total - last.memory, true)} left in Docker` : "";
-  return { title: shown.length ? "Heaviest containers" : last ? "Nothing runs" : "No load", rows, foot: left };
+  return { title: heaviest.length ? "Heaviest containers" : last ? "Nothing runs" : "No load", rows, foot: left };
 }
 
 // How full Docker's memory is, as the figure says it: warm above WARN, and hot above FULL, as nothing is left for the next container
@@ -845,13 +847,14 @@ function disconnect() {
 // Whether the last check of a platform is more than FRESH milliseconds old: a tab that is seen again leaves the Cloud alone for a moment
 const stale = (id) => Date.now() - (checked.get(id) || 0) > FRESH;
 
-// Asks a platform what it holds for the account. `loud`: a person asked again, so its row says it is checking.
-function check(id, loud = false) {
+// Asks a platform what it holds for the account. `loud`: a person asked again, so its row says it is checking. `fresh`: after an
+// action, a read that began before it does not answer (store.cloud).
+function check(id, loud = false, fresh = false) {
   if (loud) {
     asked.add(id);
     draw(["cloud"]);
   }
-  return store.cloud.read(id).finally(() => {
+  return store.cloud.read(id, fresh).finally(() => {
     asked.delete(id);
     draw(["cloud", "products"]);   // the row of API Management in the Cloud is its environment
     follow();
@@ -935,13 +938,13 @@ function init(section) {
     else if (on("[data-core-do]")) {
       const what = on("[data-core-do]").dataset.coreDo, core = coreOf(), p = store.platforms.find((found) => found.id === core.platform.id);
       const env = p && checks.get(p.id)?.environments?.find((found) => found.id === core.environment.id);
-      if (env) perform(p, () => checks.get(p.id), env, what, () => check(p.id));
+      if (env) perform(p, () => checks.get(p.id), env, what, () => check(p.id, false, true));
     }
     else if (on("[data-star]")) toggleStar(rowOf(on("[data-star]"))).then(() => refocus("#page-dashboard [data-filter]"));   // a row that left took the focus
     else if (on("[data-recheck]")) check(on("[data-recheck]").dataset.recheck, true);
     else if (on("[data-account]")) {
       const id = on("[data-account]").dataset.account, p = store.platforms.find((x) => x.id === id);
-      if (p) openReplaceToken({ platform: p, done: () => check(id, true) });
+      if (p) openReplaceToken({ platform: p, done: () => check(id, true, true) });
     }
     else if (on("[data-res-head]")) fold(!unfolded);   // the chevron, or anywhere on the line of Resources
     else if (on("[data-license]")) License.show({ form: on("[data-license]").dataset.license === "form" });   // the note of what needs one
@@ -949,7 +952,7 @@ function init(section) {
       const [mode, id] = on("[data-consoles]").dataset.consoles.split(":"), unit = store.state.platform.groups.find((found) => found.id === id);
       const link = (one) => ({ label: one.label, href: one.url, dot: "healthy" }), mine = linksOf(unit, store.state);
       const older = mine.filter((one) => one.legacy).map(link), main = mine.filter((one) => !one.legacy).map(link);
-      openMenu(on("[data-consoles]"), mode === "older" ? older : [...main, ...(main.length && older.length ? [{ separator: true }] : []), ...older]);
+      openMenu(on("[data-consoles]"), mode === "older" ? older : [...main, { separator: true }, ...older]);
     } else if (on("[data-settings]")) {
       const x = rowOf(on("[data-settings]"));
       if (x) openSettings(x);

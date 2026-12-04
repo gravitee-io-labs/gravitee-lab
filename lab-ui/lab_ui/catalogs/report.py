@@ -124,8 +124,14 @@ def counts(problems: Iterable[Problem]) -> Dict[str, int]:
     return found
 
 
-def _plural(count: int, word: str) -> str:
+def plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def spelled(items: Iterable[str], limit: int = 3) -> str:
+    """Items as a line says them: the first `limit`, then how many are left ("a, b, c and 2 more")."""
+    items = list(items)
+    return ", ".join(items[:limit]) + (f" and {len(items) - limit} more" if len(items) > limit else "")
 
 
 def verdict(problems: Sequence[Problem], skipped: Sequence[str] = ()) -> str:
@@ -134,11 +140,11 @@ def verdict(problems: Sequence[Problem], skipped: Sequence[str] = ()) -> str:
     found = counts(problems)
     parts = []
     if found[ERROR]:
-        parts.append(_plural(found[ERROR], "problem"))
+        parts.append(plural(found[ERROR], "problem"))
     if found[WARNING]:
-        parts.append(_plural(found[WARNING], "warning"))
+        parts.append(plural(found[WARNING], "warning"))
     if skipped:
-        parts.append(_plural(len(skipped), "check") + " skipped")
+        parts.append(plural(len(skipped), "check") + " skipped")
     if not parts:
         return "All good"
     line = ", ".join(parts)
@@ -212,12 +218,12 @@ def summary(problems: Sequence[Problem], command: str, skipped: Sequence[str] = 
     wrong = found[ERROR] + found[WARNING]
     heading = f"### {_cell(title)}\n\n" if title else ""
     if wrong:
-        said = [_plural(found[ERROR], "problem")] if found[ERROR] else []
+        said = [plural(found[ERROR], "problem")] if found[ERROR] else []
         if found[WARNING]:
-            said.append(_plural(found[WARNING], "warning"))
+            said.append(plural(found[WARNING], "warning"))
         first = f"{' and '.join(said)} to look at. To see them on your machine, run `{printable(command).replace('`', '')}`."
     elif skipped:
-        first = f"Nothing is wrong, but {_plural(len(skipped), 'check')} did not run. To run them on your machine, " \
+        first = f"Nothing is wrong, but {plural(len(skipped), 'check')} did not run. To run them on your machine, " \
                 f"run `{printable(command).replace('`', '')}`."
     else:
         first = "All good."

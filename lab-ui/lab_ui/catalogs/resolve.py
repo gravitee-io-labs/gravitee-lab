@@ -1,6 +1,6 @@
-"""The pure helpers of the resolver: the closure of a unit, the order in which names are claimed and who
-loses a clash, the audience rule, what a unit needs from other catalogs, the add-on that runs the gateway of a platform,
-and whether a personal unit and a catalog unit are the same item. Nothing here reads a disk, runs a command or knows a
+"""The pure helpers of the resolver: the units of a loaded project, the closure of a unit and its reach in a project, a
+unit's name, the order in which names are claimed and who loses a clash, the audience rule, what a unit needs from other
+catalogs, the add-on that runs the gateway of a platform, and whether a personal unit and a catalog unit are the same item. Nothing here reads a disk, runs a command or knows a
 product: `project.build` hands in what `gather` read and gets answers back.
 
 A unit is named by a key, `(kind, id)`, because an add-on and a playground of one catalog may share an id. The ids are
@@ -9,10 +9,12 @@ project (`.lab/catalogs/<ns>/addons/<name>/compose.yml`); `target_of` is the one
 
 import re
 
+from .. import paths
+
 # The geometry of a catalog: the only places a unit file may sit. `local` is the personal catalog, a namespace like
 # the others in this shape; a path in any other place (a stage folder, a nested file, the project root) is no unit.
-TARGET = re.compile(r"\.lab/catalogs/([a-z][a-z0-9-]{0,22}[a-z0-9])/"
-                    r"(?:(addons|playgrounds)/([a-z0-9-]+)/compose\.yml|(setups)/([a-z0-9-]+)\.yml)")
+TARGET = re.compile(rf"{re.escape(paths.CATALOGS_DIR)}/({paths.NS})/"
+                    rf"(?:(addons|playgrounds)/({paths.NAME})/compose\.yml|(setups)/({paths.NAME})\.yml)")
 KIND_OF = {"addons": "addon", "setups": "setup", "playgrounds": "playground"}
 ORDER = {"setup": 0, "addon": 1, "playground": 2}   # what layers.write puts first after the item itself
 AUDIENCE = {"public": 0, "private": 1}   # a unit may depend on a unit of its own rank or a lower one
@@ -25,6 +27,14 @@ def shown(text, limit=200):
     from there into the state the page polls, so it never goes in as written."""
     text = " ".join("".join(c if c.isprintable() else " " for c in str(text)).split())
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
+
+
+def as_dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value) -> list:
+    return value if isinstance(value, list) else []
 
 
 def target_of(path):
@@ -60,6 +70,24 @@ def closure(units, kind, uid):
                 seen.add(other)
                 todo.append(other)
     return [start] + sorted(seen - {start}, key=lambda node: (ORDER.get(node[0], len(ORDER)), node[1]))
+
+
+def units(found):
+    """The units of a loaded project as the resolver takes them: {kind: {id: unit}}."""
+    return {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
+
+
+def reach(found, kind, uid):
+    """[(kind, id)] of an item of a loaded project and everything it includes, directly or not, the item first: those the
+    project has, in the order the on file turns them on in."""
+    grouped = units(found)
+    return [node for node in closure(grouped, kind, uid) if node[1] in (grouped.get(node[0]) or {})]
+
+
+def name_of(units, node):
+    """The name of a unit for a person: its own, else the last part of its id."""
+    unit = (units.get(node[0]) or {}).get(node[1]) or {}
+    return unit.get("name") or node[1].rsplit("/", 1)[-1]
 
 
 def precedence_order(units, catalogs):
@@ -217,7 +245,7 @@ def catalog_needs(unit, catalogs, missing):
 def _loose(path):
     """(namespace, kind, name) of a target under .lab/catalogs/<ns>/ that is not a unit file in the shape of the catalogs
     (a missing include can name a file Compose would not find either way), else None."""
-    found = re.match(r"\.lab/catalogs/([a-z][a-z0-9-]{0,22}[a-z0-9])/(?:[a-z]+/)?([a-z0-9-]+)", path) \
+    found = re.match(rf"{re.escape(paths.CATALOGS_DIR)}/({paths.NS})/(?:[a-z]+/)?({paths.NAME})", path) \
         if isinstance(path, str) else None
     return (found.group(1), None, found.group(2)) if found else None
 
@@ -244,7 +272,8 @@ def gateway_addon(units, kind, order):
     definition). `units`: {id: add-on}, each with `gateway` ({platform, service, token}, already cleared for a catalog that
     is neither listed, allowed nor local: N04), `blocked` (None or {reasons}) or `verdict`, `compat` and `needs_catalogs`.
     A candidate says it runs the gateway of this kind, is not blocked, is readable by this Lab and misses no catalog. The
-    first in the precedence of 6.5 wins, so the answer never depends on an alphabet: `order` lists the ids that way."""
+    first in the order of precedence (`precedence_order`) wins, so the answer never depends on an alphabet: `order` lists
+    the ids that way."""
     for uid in order:
         unit = units.get(uid)
         if not isinstance(unit, dict):

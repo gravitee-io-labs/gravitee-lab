@@ -81,8 +81,8 @@ where the Lab does not write it again (a path in a list written on one line) fin
 that names an old service (`depends_on`) is one Compose refuses, which the problems say. If a file could
 not be moved (it belongs to another user, or is on another disk), the update stops and says so: make it yours again, click
 **Repair**, which puts back what it had moved and waits for containers the same way, then update again. An update that a
-start of the Lab finds stopped half way, with the item's containers back, is shown damaged with what holds it: turn the item
-off or remove its containers, then **Repair** finishes the update.
+start of the Lab finds stopped half way, with the item's containers back, is shown damaged: **Repair** says what holds it (turn
+the item off or remove its containers), then finishes the update.
 
 **Go back.** Puts the previous copy back, once. It exists because an update can be wrong.
 

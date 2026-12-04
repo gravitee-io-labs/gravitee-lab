@@ -6,7 +6,7 @@ catalog from the template and keep it in step with the Lab's standard. `python3 
                                       every rule that needs no Docker and no network; a folder is read where it is
     explain CODE                      the long form of a rule code
     new DIR --id ID --name NAME --maintainers @A[,@B]   a catalog from the template          (standard.main_new)
-    upgrade [DIR] [--write]  --fleet OWNER --lab-ref COMMIT                  the managed files, at the Lab's level
+    upgrade [DIR] [--write]  --fleet OWNER --lab-ref COMMIT or latest        the managed files, at the Lab's level
                                                                              (standard.main_upgrade, fleet.main)
     release VERSION [--tag] [--pr]    prepare a release, then tag it                         (release.main)
     repo-settings [OWNER/REPO or DIR] audit and apply the repository standard on GitHub      (settings.main)
@@ -39,7 +39,6 @@ import shutil
 import sys
 import tempfile
 import threading
-import time
 import traceback
 import uuid
 from pathlib import Path
@@ -49,6 +48,7 @@ from .. import paths
 from ..docker import compose
 from ..library import check, project
 from . import audit, defaults, gitx, install, manifest, registry, report
+from . import standard as standards
 from . import store as bare
 from . import tree as trees
 from .registry import CatalogError
@@ -98,10 +98,6 @@ def _compose():
         raise Usage("the Docker CLI with Compose 5 or later is needed to read a catalog (a running daemon is not)")
 
 
-def _utc():
-    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-
-
 def _lines(error):
     """What a refusal says: every problem of a catalog.yml when it has several (read_catalog), else its line."""
     problems = (getattr(error, "detail", None) or {}).get("problems")
@@ -148,31 +144,27 @@ def _point(link, folder):
 
 
 def _linked(ns, folder, host):
-    """A folder linked as catalog `ns` that no git install stands in the place of: the link, then its entry in
-    catalogs.json. Idempotent: a folder that is linked already is linked again at no cost, and its allowance is set. The
-    folder of another link is the new one once nothing of the catalog is on."""
+    """A folder linked as catalog `ns`: the link, then its entry in catalogs.json (a working copy that stands in for a git
+    install keeps what it `shadows`). Idempotent: a folder that is linked already is linked again at no cost, and its allowance
+    is set. The folder of another link is the new one once nothing of the catalog is on."""
     entry = registry.entry(ns)
     link = Path(paths.ROOT) / paths.CATALOGS_DIR / ns
     if os.path.lexists(link) and not os.path.islink(link):   # a folder of its own: another catalog, or a leftover
         registry.check_namespace(ns, taken=[ns], listed=[one["id"] for one in defaults.read()])   # name_taken
     same = os.path.islink(link) and os.readlink(link) == folder
     if not same:
-        busy = sorted(install.on_units(ns)) if entry else []
+        busy = install.on_units(ns) if entry else []
         if busy:
-            raise CatalogError("held", f"Turn off {busy[0].partition(':')[2]} first.", 409, units=busy)
+            raise install._turn_off(busy)
         _point(link, folder)
-    row = {"id": ns, "kind": "folder", "path": folder, "added": (entry or {}).get("added") or _utc()}
-    if host and not defaults.listed({"id": ns, "kind": "folder"}):
-        row["host"] = True
-    elif (entry or {}).get("host") and not defaults.listed({"id": ns, "kind": "folder"}):
-        row["host"] = True   # allowed before, and not taken back by linking again
+    row = {"id": ns, "kind": "folder", "path": folder, "added": (entry or {}).get("added") or paths.utc()}
+    if (host or (entry or {}).get("host")) and not defaults.listed({"id": ns, "kind": "folder"}):
+        row["host"] = True   # asked now, or allowed before and not taken back by linking again
     if entry:
         row.update({key: entry[key] for key in entry if key not in row and key not in ("kind", "path", "url", "branch", "auto")})
     if entry != row:
-        config = registry.read_config() or {"schema": 1, "catalogs": []}
-        config["catalogs"] = [row if one["id"] == ns else one for one in config["catalogs"]] \
-            if entry else [*config["catalogs"], row]
-        registry.write_config(config)
+        registry.change_entries(lambda entries: [row if one["id"] == ns else one for one in entries] if entry
+                                else [*entries, row])
     return row
 
 
@@ -183,14 +175,17 @@ def link(args):
     _compose()
     folder, meta = _folder_catalog(args.path)
     ns = meta["id"]
-    if registry.config_problem():
-        raise Usage(f"{registry.config_problem()}")
+    problem = registry.config_problem()
+    if problem:
+        raise Usage(problem)
     with registry.flock():
         entry, host = registry.entry(ns), args.allow_machine
         if entry is not None and entry["kind"] == "git":
             held = registry.lock_of(ns)
             if held.get("pin") or held.get("pending"):
                 install.shadow(ns, folder)
+                if host:
+                    _linked(ns, folder, host)   # the allowance asked for, set as linking again sets it
                 say(f"Linked {ns}. Edit it in place; stop with catalog.py unlink {ns}")
                 return 0
             # Declared and never downloaded (the first download failed, the repository is private and cannot be reached, or
@@ -339,7 +334,7 @@ def _change(args, action, verb):
     if action == "update" and plan.get("rewritten"):
         # The protection of a history that changed is not lifted by the word that applies any plan: a script that passes --yes
         # has not read this warning
-        if not getattr(args, "confirm_history", False):
+        if not args.confirm_history:
             complain(f"{args.id} was rewritten or moved: run it again with --yes --confirm-history if you expected that.")
             return 1
         extra = {"confirm_history": True}
@@ -386,7 +381,7 @@ def _progress(firstrun, ns, stop):
     """Says where a download is while `firstrun.provision` runs: a line, in words, when its phase changes."""
     last = None
     while not stop.wait(POLL):
-        found = (getattr(firstrun, "PROGRESS", None) or {}).get(ns)
+        found = firstrun.PROGRESS.get(ns)
         words = PHASE_WORDS.get(found.get("phase")) if isinstance(found, dict) else None
         if words and words != last:
             say(f"  {words}")
@@ -411,10 +406,10 @@ def provision(args):
         watcher.start()
         try:
             row = firstrun.provision(ns)
-            problem = (row or {}).get("error") if isinstance(row, dict) else None
+            problem = row.get("error")
             if problem:
                 raise CatalogError(str(problem), str((row.get("state") or {}).get("reason") or problem), 400)
-            say(f"Installed {(row or {}).get('name') or ns}")
+            say(f"Installed {row.get('name') or ns}")
         except CatalogError as error:   # the first start's line for Docker says it downloads later: nothing here does
             complain(f"{ns}: {NO_DOCKER if error.code == 'docker_missing' else error.message}")
             failed += 1
@@ -477,14 +472,15 @@ def reset(args):
     an item of one is on) and `.lab/catalogs.json` is deleted, so that the next start is a first run; with --empty it is an
     empty list instead, so that the Lab adds nothing. The personal area stays. A catalog that a working copy stands in for is
     unlinked first; so is it said before anything is changed."""
-    if registry.config_problem():
-        raise Usage(registry.config_problem())
+    problem = registry.config_problem()
+    if problem:
+        raise Usage(problem)
     with registry.flock():
         entries = registry.entries()
         for one in entries:
-            busy = sorted(install.on_units(one["id"]))
+            busy = install.on_units(one["id"])
             if busy:
-                raise CatalogError("held", f"Turn off {busy[0].partition(':')[2]} first.", 409, units=busy)
+                raise install._turn_off(busy)
             if one["kind"] == "folder" and one.get("shadows"):
                 raise CatalogError("linked", f"{one['id']} is linked to a folder on this machine. Unlink it first, with "
                                    f"catalog.py unlink {one['id']}.", 409)
@@ -622,40 +618,39 @@ def _audiences(folder, ns, summary, notes):
     return found
 
 
-def _items(target, folder, summary, args, notes):
-    """The items half of a check, with Compose: `catalog_problems` and the units for the rules of the images. An added catalog
-    is read in the Lab's project. A folder is read through a temporary link into a copy of it (check.temporary_link), so that the
-    Lab's own folder and `catalogs.json` stay as they are. Answers Items."""
-    if target.kind == "catalog":
-        try:
-            check.available(target.ns)
-        except check.Unavailable as error:
-            raise Usage(str(error)) from None
-        with check.scrubbed():
-            built, inputs = check.loaded()
-            try:
-                found = check.catalog_problems(target.ns, built, inputs)
-            except check.ComposeGone:
-                return Items([], [], None, [check.NO_COMPOSE])
-            return Items(check.as_problems(found, built, target.ns, (paths.ROOT, target.path)), check.catalog_files(target.ns),
-                         check.audit_units(target.ns, built, inputs), [])
-    ns, problems = _descriptor(folder, summary, notes)
-    if ns is None:
-        return Items(problems, [], None, [])
-    needs = sorted(summary.get("requires_catalogs") or {})
-    try:
-        check.needs_here(ns, needs, registry.inputs())
-    except check.Unavailable as error:
-        raise Usage(str(error)) from None
-    audiences = _audiences(target.path, ns, summary, notes) if args.online else None   # its origin is in the folder it was cloned to
-    with check.temporary_link(folder, ns, needs, audiences) as linked, check.scrubbed():
+def _read_items(ns, hide):
+    """The items of `ns`, read in the scrubbed environment: its problems (the paths in `hide` taken out of them), its files and
+    its units. Compose going away while they are read is a skip."""
+    with check.scrubbed():
         built, inputs = check.loaded()
         try:
             found = check.catalog_problems(ns, built, inputs)
         except check.ComposeGone:
             return Items([], [], None, [check.NO_COMPOSE])
-        hide = (linked.root / paths.CATALOGS_DIR / ns, linked.root, linked.lab, linked.folder)
         return Items(check.as_problems(found, built, ns, hide), check.catalog_files(ns), check.audit_units(ns, built, inputs), [])
+
+
+def _needs(ns, summary):
+    """The catalogs a folder's catalog.yml includes from, sorted; check.Unavailable when one is not here."""
+    needs = sorted(summary.get("requires_catalogs") or {})
+    check.needs_here(ns, needs, registry.inputs())
+    return needs
+
+
+def _items(target, folder, summary, args, notes):
+    """The items half of a check, with Compose: `catalog_problems` and the units for the rules of the images. An added catalog
+    is read in the Lab's project. A folder is read through a temporary link into a copy of it (check.temporary_link), so that the
+    Lab's own folder and `catalogs.json` stay as they are. Answers Items."""
+    if target.kind == "catalog":
+        check.available(target.ns)
+        return _read_items(target.ns, (paths.ROOT, target.path))
+    ns, problems = _descriptor(folder, summary, notes)
+    if ns is None:
+        return Items(problems, [], None, [])
+    needs = _needs(ns, summary)
+    audiences = _audiences(target.path, ns, summary, notes) if args.online else None   # its origin is in the folder it was cloned to
+    with check.temporary_link(folder, ns, needs, audiences) as linked:
+        return _read_items(ns, (linked.root / paths.CATALOGS_DIR / ns, linked.root, linked.lab, linked.folder))
 
 
 class Pulled(NamedTuple):
@@ -714,21 +709,13 @@ def _pull(spec, target, stack, notes):
     store = holder / "store.git"
     bare.init(store)
     try:
-        fetched = gitx.stream(["--git-dir", str(store), "-c", "transfer.fsckObjects=true", "-c", "fetch.fsckObjects=true",
-                               "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "fetch", "--progress", "--no-tags",
-                               "--no-recurse-submodules", "--", address.url, f"+refs/pull/{number}/head:refs/lab/pr",
-                               "+refs/heads/main:refs/lab/base"], env=gitx.address_env(address), on_stderr=bare._Download(None).feed)
-    except bare._TooBig:
-        raise gitx.fail("too_large", address) from None
-    if fetched.code != 0:
-        problem = gitx.classify(fetched.err, address)
-        if problem.code == "branch_missing":
-            if f"refs/pull/{number}/head" in ((problem.detail or {}).get("output") or ""):
-                raise Usage(f"pull request {number} was not found in {address.display}")
-            raise Usage(f"{address.display} has no branch main to compare pull request {number} with")
-        raise problem
-    if bare.size(store) > bare.STORE_LIMIT:
-        raise gitx.fail("too_large", address)
+        bare.fetch_refs(address, store, [f"+refs/pull/{number}/head:refs/lab/pr", "+refs/heads/main:refs/lab/base"])
+    except CatalogError as problem:
+        if problem.code != "branch_missing":
+            raise
+        if f"refs/pull/{number}/head" in ((problem.detail or {}).get("output") or ""):
+            raise Usage(f"pull request {number} was not found in {address.display}") from None
+        raise Usage(f"{address.display} has no branch main to compare pull request {number} with") from None
     head, main = bare.resolve(store, "refs/lab/pr"), bare.resolve(store, "refs/lab/base")
     if head is None or main is None:
         raise gitx.fail("git_failed", address)
@@ -786,14 +773,16 @@ def _line_of(text, needle):
 def _on_main(sha):
     """Whether the Lab checkout that runs this holds `sha` as the commit of a release on its `origin/main` (`standard.release_state`):
     "yes", "no", or why it cannot say."""
-    from . import standard as standards   # here and not above: the module of the standard, which the other commands do not need
     return standards.release_state(LAB, sha)
 
 
 def _pin_problems(tree, notes):
     """SD11 for `check --online`: the commit of the Lab that `.github/standard.json` pins has to be a release of the Lab (a tag
     vX.Y.Z on its `origin/main`), as the Lab checkout that runs this knows it. A pin it cannot place is said, never taken for fine."""
-    data = tree.read(".github/standard.json", 4097)
+    try:
+        data = tree.read(".github/standard.json", 4097)
+    except trees.TreeError:
+        return []   # a catalog the check refuses to list: audit.run already says why, in what was not checked
     if data is None or len(data) > 4096:
         return []
     try:
@@ -807,7 +796,7 @@ def _pin_problems(tree, notes):
     state = _on_main(sha)
     if state == "no":
         line = _line_of(data.decode("utf-8", "replace"), sha)
-        message = _lab("standard").RULES["SD11"].message.format(sha7=sha[:7])
+        message = standards.RULES["SD11"].message.format(sha7=sha[:7])
         return [Problem("SD11", report.ERROR, ".github/standard.json", line, message)]
     if state != "yes":
         notes.append(f"SD11: {state}")
@@ -832,6 +821,8 @@ def run_check(args):
     could not read what a check needs, and for a catalog that is not here."""
     if args.pr is not None and args.base is not None:
         raise Usage("--base cannot be combined with --pr: the base of a pull request is main")
+    if args.pr is not None and args.history:
+        raise Usage("--history cannot be combined with --pr: a pull request is read from its merge base with main")
     fmt = args.format or ("github" if args.ci else "text")
     error = _codes(args.error)
     target = _target(args.target)
@@ -886,14 +877,9 @@ def _folder_index(path):
         for one in problems:
             complain(f"catalog.yml: {one.message}")
         if not problems:
-            complain("catalog.py: no index was made: " + re.sub(r"^the items: |, so the units were not read$", "", notes[-1]
-                                                                   if notes else "catalog.yml cannot be used"))
+            complain("catalog.py: no index was made: " + re.sub(r"^the items: |, so the units were not read$", "", notes[-1]))
         return None
-    needs = sorted(summary.get("requires_catalogs") or {})
-    try:
-        check.needs_here(ns, needs, registry.inputs())
-    except check.Unavailable as error:
-        raise Usage(str(error)) from None
+    needs = _needs(ns, summary)
     with check.temporary_link(path, ns, needs), check.scrubbed():
         return manifest.render_index(manifest.build_index(ns))
 
@@ -904,10 +890,7 @@ def index(args):
     _compose()
     target = _target(args.target)
     if target.kind == "catalog":
-        try:
-            check.available(target.ns)
-        except check.Unavailable as error:
-            raise Usage(str(error)) from None
+        check.available(target.ns)
         with check.scrubbed():
             text = manifest.render_index(manifest.build_index(target.ns))
     else:
@@ -1016,8 +999,8 @@ def parser():
     sub = one("explain", explain_command, "the long form of a rule code")
     sub.add_argument("code", metavar="CODE")
     for name, text in (("new", "a catalog from the template of the standard (catalog.py new DIR --id ID --name NAME --maintainers @A)"),
-                       ("upgrade", "bring the managed files to the level of this Lab; --fleet OWNER --lab-ref COMMIT does it for every "
-                                   "catalog of an owner"),
+                       ("upgrade", "bring the managed files to the level of this Lab; --fleet OWNER --lab-ref COMMIT or latest does it for "
+                                   "every catalog of an owner"),
                        ("release", "prepare a release, then tag it (catalog.py release VERSION [--tag] [--pr])"),
                        ("repo-settings", "audit and apply the repository standard on GitHub (catalog.py repo-settings --help)"),
                        ("ci", "the stages the managed workflows call: plan, gitleaks, manifests, build, test, smoke, run, ...")):
@@ -1057,10 +1040,7 @@ def main(argv=None):
     try:
         with _at_the_engine():
             return args.function(args) or 0
-    except Usage as error:
-        complain(f"catalog.py: {error}")
-        return 2
-    except check.Unavailable as error:
+    except (Usage, check.Unavailable) as error:
         complain(f"catalog.py: {error}")
         return 2
     except CatalogError as error:

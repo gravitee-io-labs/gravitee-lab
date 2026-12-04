@@ -366,6 +366,17 @@ class Wrong(Client):
             with self.subTest(text=text):
                 self.raises("unreachable", "does not answer like Gravitee Cloud", self.account(address))
 
+    def test_what_answers_an_object_answers_one(self):
+        asks = {"subscription": lambda address: cloud.Cloud(address, SECRET).subscription("acc"),
+                "license": lambda address: cloud.Gate(address, fake_cloud.CLOUD_TOKEN).license(ORGANIZATION)}
+        for name, ask in asks.items():
+            address, _ = self.scripted(lambda *asked: (200, '{"tier": "universe"}', None))
+            self.assertEqual(ask(address), {"tier": "universe"}, name)
+            for text in ("[]", "null", '"text"'):
+                address, _ = self.scripted(lambda *asked, text=text: (200, text, None))
+                with self.subTest(name=name, text=text):
+                    self.raises("unreachable", "does not answer like Gravitee Cloud", lambda: ask(address))
+
     def test_an_account_may_say_more_or_less_than_expected(self):
         for text, expected in [('{"id": "acc"}', {"id": "acc"}),
                                ('{"id": "acc", "hrid": null, "name": "N", "more": [1]}',
@@ -411,16 +422,20 @@ class Wrong(Client):
         self.assertLess(len(str(caught.exception)), 260)
 
     def test_a_gateway_answered_without_a_token_is_removed_again(self):
-        def answer(method, path, headers, body):
-            if method == "POST":
-                return 200, '{"gateway": {"id": "g1", "name": "lab"}}', None
-            return 200, "", None
-        address, server = self.scripted(answer)
-        self.raises("unreachable", "gave no token", lambda: cloud.Cloud(address, SECRET).create_gateway(
-            "acc", "env", "lab", []))
-        self.assertEqual([(method, path) for method, path, _, _ in server.asked],
-                         [("POST", "/management/accounts/acc/gateways"),
-                          ("DELETE", "/management/accounts/acc/gateways/g1")])
+        # A token with a space or a line end would not hold in a .env, one line per variable
+        for token in (None, "", "a b", "a\nFOO=bar"):
+            def answer(method, path, headers, body, token=token):
+                if method == "POST":
+                    said = {"gateway": {"id": "g1", "name": "lab"}, **({} if token is None else {"token": token})}
+                    return 200, json.dumps(said), None
+                return 200, "", None
+            address, server = self.scripted(answer)
+            with self.subTest(token=token):
+                self.raises("unreachable", "gave no token", lambda: cloud.Cloud(address, SECRET).create_gateway(
+                    "acc", "env", "lab", []))
+                self.assertEqual([(method, path) for method, path, _, _ in server.asked],
+                                 [("POST", "/management/accounts/acc/gateways"),
+                                  ("DELETE", "/management/accounts/acc/gateways/g1")])
 
     def test_an_answer_that_is_no_gateway(self):
         for text in ('{"token": "t"}', '{"gateway": "g1", "token": "t"}', '{"gateway": {}, "token": "t"}', "[]"):

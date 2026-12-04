@@ -50,8 +50,8 @@ def log(section, message):
 # --- Running in parallel ------------------------------------------------------------------
 # What the seed does at the same time is bounded in one place: at most WORKERS requests are in flight at any moment, whatever
 # the number of threads that wait for their answers, so the load on the platform is the same for a seed that is sequential
-# in one place and parallel in another. SEED_WORKERS=1 runs everything in order, as a seed used to. A step that fails stops
-# the others at their next request or pause, and the seed reports that first failure alone.
+# in one place and parallel in another. SEED_WORKERS=1 runs everything in order. A step that fails stops the others at their
+# next request or pause, and the seed reports that first failure alone.
 
 WORKERS = 1
 STOP = threading.Event()   # set by the first failure
@@ -113,6 +113,12 @@ def waits_for_gateway():
     model downloads it, which takes longer). What the waits check, and the sleep that gives the gateway time before a refill,
     are left out."""
     return os.getenv("SEED_WAIT_GATEWAY", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+def gateway_timeout():
+    """How many seconds the seed waits for the gateway to serve what it deployed, or to drop what it deleted
+    (GATEWAY_READY_TIMEOUT, 300 by default)."""
+    return int(setting("GATEWAY_READY_TIMEOUT", "300"))
 
 
 def together(jobs):
@@ -202,11 +208,16 @@ def is_json_text(value):
 def render_json(text, path, provided=None):
     """A JSON file read as a document, with the variables replaced in each of its strings. A string that is itself JSON text
     gets the values escaped for that text, so that a password with a quote or a backslash arrives as it was set. A file that
-    is no document until its variables are replaced (a bare ${PORT}) is replaced as text."""
+    is no document until its variables are replaced (a bare ${PORT}) is replaced as text, and a file that is no JSON says at
+    which line, never what it holds."""
     try:
         document = json.loads(text)
     except ValueError:
-        return json.loads(render(text, path, json_escape=True, provided=provided))
+        try:
+            return json.loads(render(text, path, json_escape=True, provided=provided))
+        except ValueError as e:   # never its text: what the parser quotes of a file is where a password would be
+            line = getattr(e, "lineno", None)
+            raise SeedError(f"{path}: it is not valid JSON once its variables are replaced" + (f" (line {line})" if line else "")) from e
     missing = set()
 
     def walk(node):
@@ -328,38 +339,58 @@ def parse_yaml(text, path="the text", fill=None):
 
 
 STR = "tag:yaml.org,2002:str"
+# What a plain value may be read as besides a string: the tags the safe loader builds from a plain scalar
+SCALARS = {f"tag:yaml.org,2002:{kind}" for kind in ("null", "bool", "int", "float", "timestamp")}
+
+
+def scalars(root):
+    """The scalar nodes of a composed YAML document (`root`, a node or None), keys included, once each however many aliases
+    name them."""
+    seen, pending = set(), [root]
+    while pending:
+        node = pending.pop()
+        if node is None or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                pending.extend((key, value))
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
+        else:
+            yield node
 
 
 def _filler(missing, provided):
-    """What replaces the variables in each string of a composed YAML document, its keys too, once each however many aliases
-    name it. A string that is itself JSON text gets the values escaped for that text, as in a JSON file. A plain scalar (no
-    quotes, no tag) is then read as YAML reads its text, so that `port: ${PORT}` is the number it is in a file written out, and
-    `!!str ${PORT}` the string; its value never becomes a mapping, a list or a merge key, whatever it holds."""
+    """What replaces the variables in each string of a composed YAML document, its keys too (`scalars`). A string that is
+    itself JSON text gets the values escaped for that text, as in a JSON file. A plain scalar (no quotes, no tag) is then read
+    as YAML reads its text, so that `port: ${PORT}` is the number it is in a file written out, and `!!str ${PORT}` the
+    string; its value never becomes a mapping, a list or a merge key, whatever it holds."""
     def fill(root, loader):
-        seen, pending = set(), [root]
-        while pending:
-            node = pending.pop()
-            if node is None or id(node) in seen:
-                continue
-            seen.add(id(node))
-            if isinstance(node, yaml.MappingNode):
-                for key, value in node.value:
-                    pending.extend((key, value))
-            elif isinstance(node, yaml.SequenceNode):
-                pending.extend(node.value)
-            elif "$" in node.value:
+        for node in scalars(root):
+            if "$" in node.value:
                 value = replace_variables(node.value, missing, is_json_text(node.value), provided)
                 if node.style is None and node.implicit and node.tag == STR and value != node.value:
                     tag = loader.resolve(yaml.ScalarNode, value, (True, False))
-                    node.tag = STR if tag == MERGE else tag
+                    node.tag = tag if tag in SCALARS else STR
                 node.value = value
     return fill
 
 
-def unreadable(path, error):
-    """Why a YAML file cannot be read, with its line and never its text: what the parser quotes of it may hold a password."""
+def unreadable(path, error, rendered=True):
+    """Why a YAML file cannot be read, with its line and never its text: what the parser quotes of it may hold a password.
+    `rendered` says that its variables were replaced, which may be what broke it."""
     mark = getattr(error, "problem_mark", None)
-    return f"{path}: it is not valid YAML once its variables are replaced" + (f" (line {mark.line + 1})" if mark else "")
+    return (f"{path}: it is not valid YAML" + (" once its variables are replaced" if rendered else "")
+            + (f" (line {mark.line + 1})" if mark else ""))
+
+
+def read_yaml(text, path, rendered=True):
+    """`parse_yaml(text, path)`, with a text that is no YAML a SeedError that says why (`unreadable`). A MergeError stays one."""
+    try:
+        return parse_yaml(text, path)
+    except (yaml.YAMLError, ValueError) as e:   # ValueError: a value that YAML reads as a date that is none
+        raise SeedError(unreadable(path, e, rendered)) from None
 
 
 def render_yaml(text, path, provided=None):
@@ -457,6 +488,15 @@ def trouble(error, timeout=None):
     return "the connection was cut"
 
 
+def reason(body):
+    """What a refusal says: the platform's `message` when its body gives one, else the body."""
+    try:
+        said = json.loads(body)
+    except ValueError:
+        said = None
+    return said["message"] if isinstance(said, dict) and said.get("message") else body
+
+
 class Api:
     """A JSON HTTP client that reports the response body on errors. `section` prefixes what it says when it asks again."""
 
@@ -516,6 +556,16 @@ class Api:
     def delete(self, path, **kw):
         """What is already gone counts as deleted; any other refusal is an error."""
         return self.call("DELETE", path, expect=(200, 202, 204, 404), **kw)
+
+
+def apim_sign_in(api):
+    """Signs an Api in to what APIM serves (its management API, Gamma and /automation): with APIM_TOKEN as a Bearer token,
+    else with APIM_USERNAME and APIM_PASSWORD. Access Management signs in otherwise (`am`)."""
+    token = os.getenv("APIM_TOKEN")
+    if token:
+        api.session.headers["Authorization"] = f"Bearer {token}"
+    else:
+        api.session.auth = (setting("APIM_USERNAME"), setting("APIM_PASSWORD"))
 
 
 POLLS = (0.5, 1, 2, 3)   # seconds before each look again at what is not ready: the first looks are close, then every 3 s
@@ -581,6 +631,11 @@ def contains(live, wanted):
 
 KEYS = ("product", "kind", "name", "id")   # what every record has: what it is, and how the seed finds it again
 _holding = [False]   # whether a step holds the record
+
+
+def key(record):
+    """What tells a record from every other: its KEYS."""
+    return tuple(record[name] for name in KEYS)
 
 
 def _record(problem, fix=False):
@@ -664,8 +719,8 @@ def forget(*gone):
     if not gone:
         return
     with held():
-        drop = {tuple(x[key] for key in KEYS) for x in gone}
-        save_created([x for x in _read() if tuple(x[key] for key in KEYS) not in drop])
+        drop = {key(x) for x in gone}
+        save_created([x for x in _read() if key(x) not in drop])
 
 
 def notes(product, kind):

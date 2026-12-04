@@ -4,15 +4,22 @@
 # Needs openssl: OpenSSL 1.1.1 or later, or LibreSSL 3.3 or later (the one macOS ships).
 # Usage: sh certs/mtls/generate.sh      (or `make certs`)
 set -eu
+# Every file is made readable by you only, also when a step fails; the files the gateway reads are opened up at the end
+umask 077
 cd "$(dirname "$0")"
 
 DAYS=3650
 
 # The keystores' password is the setting MTLS_KEYSTORE_PASSWORD, which docker-compose.yml gives the gateway: from the
-# environment, else from the .env of the project, else the demo default
+# environment, else from the .env of the project as Compose reads it (single quotes as written, double quotes without
+# their escapes of \, " and $, else cut at a comment), else the demo default
 PASSWORD=${MTLS_KEYSTORE_PASSWORD:-}
 if [ -z "$PASSWORD" ] && [ -f ../../.env ]; then
-    PASSWORD=$(sed -n 's/^MTLS_KEYSTORE_PASSWORD=//p' ../../.env | tail -1 | sed -e "s/^[\"']//" -e "s/[\"']\$//")
+    PASSWORD=$(sed -n 's/^MTLS_KEYSTORE_PASSWORD=//p' ../../.env | tail -1 | sed -E \
+        -e "s/^[[:space:]]*'([^']*)'.*/\1/" -e 't' \
+        -e 's/^[[:space:]]*"(([^"\\]|\\.)*)".*/\1/' -e 't unescape' \
+        -e 's/[[:space:]]+#.*//' -e 's/^[[:space:]]+//' -e 's/[[:space:]]+$//' -e 'b' \
+        -e ':unescape' -e 's/\\(["\\$])/\1/g')
 fi
 PASSWORD=${PASSWORD:-gravitee}
 
@@ -55,7 +62,8 @@ quiet openssl x509 -req -in server.csr -CA ca.pem -CAkey ca-key.pem -CAcreateser
 quiet openssl pkcs12 -export -in server-cert.pem -inkey server-key.pem -certfile ca.pem -name gateway \
     -out server.p12 -passout "pass:$PASSWORD"
 
-# The keys stay private; the gateway reads server.p12 as its own user (uid 1001), which owns nothing here on Linux
+# The keys stay private, also those an earlier run left readable; the gateway reads server.p12 and ca.pem as its own user
+# (uid 1001), which owns nothing here on Linux, and the certificates are public
 chmod 600 ./*-key.pem client.p12
-chmod 644 server.p12
+chmod 644 server.p12 ca.pem client-cert.pem server-cert.pem
 echo "Created the demo certificates in certs/mtls (keystore password: MTLS_KEYSTORE_PASSWORD, gravitee by default)"

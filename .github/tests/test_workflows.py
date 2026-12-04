@@ -126,7 +126,16 @@ class E2ETest(unittest.TestCase):
 
     def test_the_commit_is_checked_by_the_same_step_where_it_holds_the_license_as_where_the_shell_tests_run_it(self):
         marker = "The change is the one that was read"
-        self.assertEqual(*(re.sub(r"(?m)^\s*#.*\n", "", step_with(self.jobs[name], marker)) for name in ("plan", "e2e")))
+        runners = ("plan", "manifests", "e2e")   # every job that runs the change's code
+        texts = {re.sub(r"(?m)^\s*#.*\n", "", step_with(self.jobs[name], marker)) for name in runners}
+        self.assertEqual(len(texts), 1, "the same step in each")
+        for name in runners:
+            with self.subTest(job=name):
+                found = steps(self.jobs[name])
+                check = next(i for i, one in enumerate(found) if marker in one)
+                first = next(i for i, one in enumerate(found)
+                             if re.search(r"lab/|working-directory: lab\b", one) and "actions/checkout@" not in one)
+                self.assertLess(check, first, "the commit is checked before any of its code runs")
 
     def test_only_the_night_may_write(self):
         writers = [name for name, body in self.jobs.items() if re.search(r"(?m)^\s+[a-z-]+: write$", body)]
@@ -161,9 +170,10 @@ class ShellTest(unittest.TestCase):
         self.output.write_text("", encoding="utf-8")
         self.bin = self.folder / "bin"
         self.bin.mkdir()
-        # python3 is a program that says how it was called, and ends as it is told to
+        # python3 is a program that says how it was called, prints STUB_SAY, and ends as it is told to
         stub = self.bin / "python3"
-        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$STUB_LOG"\nexit "${STUB_EXIT:-0}"\n', encoding="utf-8")
+        stub.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$STUB_LOG"\n[ -z "$STUB_SAY" ] || printf "%s\\n" "$STUB_SAY"\n'
+                        'exit "${STUB_EXIT:-0}"\n', encoding="utf-8")
         stub.chmod(0o755)
         self.log = self.folder / "called"
 
@@ -264,14 +274,18 @@ class StepsShellTest(ShellTest):
 
     def test_not_tried_is_a_warning_and_a_failure_is_one(self):
         text = self.step("e2e", "Try it")
-        for code, wanted in ((0, 0), (1, 1), (2, 0), (3, 3), (130, 130)):
-            with self.subTest(code=code):
-                done = self.execute(text, {"ITEM": "playground:x", "TESTED": ""}, stub_exit=code)
+        warned = "::warning title=playground:x not tried::It needs a license"
+        # 2 with no warning is argparse refusing the command line, or a script Python cannot open
+        for code, said, wanted in ((0, "", 0), (1, "", 1), (2, warned, 0), (2, "", 2), (2, f"a log line {warned}", 2), (3, "", 3),
+                                   (130, "", 130)):
+            with self.subTest(code=code, said=said):
+                done = self.execute(text, {"ITEM": "playground:x", "TESTED": "", "STUB_SAY": said}, stub_exit=code)
                 self.assertEqual(done.returncode, wanted)
+                self.assertIn(said, done.stdout)
         self.execute(text, {"ITEM": "playground:@hub/x", "TESTED": "1"})
-        self.assertEqual(self.called(), ["-I", "lab-ui/server.py", "--e2e", "playground:@hub/x", "--tested", "1"])
+        self.assertEqual(self.called(), ["-I", "-u", "lab-ui/server.py", "--e2e", "playground:@hub/x", "--tested", "1"])
         self.execute(text, {"ITEM": "playground:x", "TESTED": ""})
-        self.assertEqual(self.called(), ["-I", "lab-ui/server.py", "--e2e", "playground:x"], "no set: the defaults of the core")
+        self.assertEqual(self.called(), ["-I", "-u", "lab-ui/server.py", "--e2e", "playground:x"], "no set: the defaults of the core")
 
     def test_the_commit_that_was_read_is_the_one_that_is_tried(self):
         if not shutil.which("git"):
@@ -471,7 +485,7 @@ class ComposeTest(unittest.TestCase):
 
     def test_the_compose_ci_installs_is_the_oldest_the_lab_accepts(self):
         pinned = re.search(r"default:\s*v(\d+)\.(\d+)\.\d+", (ROOT / ".github/actions/compose/action.yml").read_text())
-        minimum = re.search(r"^COMPOSE_MIN = \((\d+), (\d+)\)", (ROOT / "lab-ui/lab_ui/library/machine.py").read_text(), re.M)
+        minimum = re.search(r"^COMPOSE_MIN = \((\d+), (\d+)\)", (ROOT / "lab-ui/lab_ui/docker/compose.py").read_text(), re.M)
         self.assertTrue(pinned and minimum)
         self.assertEqual(pinned.groups(), minimum.groups(), "the release CI installs is the Lab's minimum")
 

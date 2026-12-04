@@ -33,8 +33,8 @@ import re
 from typing import Dict, Iterable, List, NamedTuple, Optional, Set, Tuple
 
 from ..report import ERROR, Problem
-from . import say, table
-from .secrets import flow_items
+from ..tree import REGULAR
+from . import TEXT_LIMIT, flow_items, say, table
 
 MAX_LINES = 20000       # a workflow longer than this is not read: WF21
 MAX_DEPTH = 40          # levels of nesting
@@ -43,7 +43,6 @@ MAX_KEY = 512           # characters of a key
 MAX_PER_RULE = 50       # findings of one rule in one file
 MAX_PIPES = 1000        # pipes in one pipeline that starts with a download
 MAX_FILES = 100         # workflows and actions that `check` reads in one tree; the others are WF21
-FILE_LIMIT = 1024 * 1024
 
 EVENTS = ("pull_request", "push", "schedule", "workflow_dispatch", "workflow_call")
 # The keys whose value must be written in block style: a rule reads them by indentation (WF21)
@@ -64,9 +63,9 @@ RULES = table((code, ERROR, rule, message) for code, rule, message in (
     ("WF01", "Events are only `pull_request`, `push`, `schedule`, `workflow_dispatch`, `workflow_call`",
      "{file}: the trigger {event} is not allowed. Use pull_request: pull_request_target and workflow_run run with "
      "secrets on content from outsiders."),
-    ("WF02", "Every `uses:` is `./...` or `owner/repo[/path]@<40 hex>`",
+    ("WF02", "Every `uses:` is `./[<checkout>/].github/actions/...` (or `.github/workflows/...`) or `owner/repo[/path]@<40 hex>`",
      "{file}:{line}: {action} is not pinned to a full commit. Pin it as owner/repo@<40 hex> # tag; Dependabot "
-     "proposes the next one."),
+     "proposes the next one. A local action lives under .github/actions/, where the rules read it."),
     ("WF03", "The top level says `permissions:` then `contents: read` and nothing else",
      "{file}: give the token the least it needs: permissions: contents: read at the top."),
     ("WF04", "No `${{` inside a `run:`",
@@ -111,7 +110,6 @@ GENERIC = frozenset(RULES)
 # content. A local action may be at any depth below `.github/actions/`.
 _WORKFLOW_FILE = re.compile(r"\.github/workflows/[^/]+\.(?i:yml|yaml)\Z")
 _ACTION_FILE = re.compile(r"\.github/actions/(?:[^/]+/)+action\.(?i:yml|yaml)\Z")
-_REGULAR = ("100644", "100755")
 
 
 # ---------------------------------------------------------------- scans that only move forward
@@ -172,9 +170,9 @@ def _flow_scan(text: str) -> Tuple[int, int]:
 # ---------------------------------------------------------------- the outline
 
 class _Node(object):
-    """A value: a mapping (`entries`), a sequence (`items`), a scalar (`text`, and the lines it takes in `parts`), a flow
-    collection on one line (`text`), or nothing (`null`)."""
-    __slots__ = ("kind", "line", "col", "entries", "items", "parts", "text", "owner")
+    """A value: a mapping (`entries`), a sequence (`items`), a scalar (`text`, and the lines it takes in `parts`; `folded` for a `>`
+    block), a flow collection on one line (`text`), or nothing (`null`)."""
+    __slots__ = ("kind", "line", "col", "entries", "items", "parts", "text", "owner", "folded")
 
     def __init__(self, kind: str, line: int, col: int) -> None:
         self.kind, self.line, self.col = kind, line, col
@@ -183,6 +181,7 @@ class _Node(object):
         self.parts: List[Tuple[int, str]] = []
         self.text = ""
         self.owner: Optional["_Entry"] = None    # the entry this node is the value of
+        self.folded = False
 
 
 class _Entry(object):
@@ -397,7 +396,7 @@ class _Reader(object):
             header = _BLOCK_HEADER.match(text)
             tail = text[header.end():] if header else "?"
             if header and (not tail.strip(" \t") or (tail[:1] in " \t" and tail.lstrip(" \t")[:1] == "#")):
-                return self._block(i, col, owner, header.end())
+                return self._block(i, col, owner, header.end(), first == ">")
             self.flag(number, "a block scalar header the rules do not know")
         elif first in "'\"":
             return self._quoted(i, text, col)
@@ -409,8 +408,9 @@ class _Reader(object):
             self.flag(number, "an anchor, an alias or a tag")
         return self._plain(i, text, col)
 
-    def _block(self, i: int, col: int, owner: int, keep: int) -> Tuple[_Node, int, int]:
+    def _block(self, i: int, col: int, owner: int, keep: int, folded: bool) -> Tuple[_Node, int, int]:
         node = _Node("scalar", i + 1, col)
+        node.folded = folded
         lines, j = self.lines, i + 1
         while j < len(lines):
             row = lines[j]
@@ -686,7 +686,8 @@ def _wf01(doc):
             yield line, {"event": event}
 
 
-_LOCAL = re.compile(r"\./\S*\Z")
+# The folders the rules read (`_ACTION_FILE`, `_WORKFLOW_FILE`), here or behind the folder of a checkout
+_LOCAL = re.compile(r"\./(?:[^/\s]+/)?\.github/(?:actions|workflows)/\S+\Z")
 _PIN = re.compile(r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)((?:/[A-Za-z0-9_.-]+)*)@[0-9a-f]{40}\Z")
 
 
@@ -829,10 +830,25 @@ def _runs_a_shell(stage: str) -> bool:
     return False
 
 
+def _fold(parts: List[Tuple[int, str]]) -> List[Tuple[int, str]]:
+    """The rows of a folded block (`>`) as YAML folds them: two text rows next to each other at the block's indentation are one
+    line. An empty row or a more indented one keeps the line break."""
+    indent = next((len(text) - len(text.lstrip(" ")) for _, text in parts if text.strip()), 0)
+    out: List[Tuple[int, List[str], bool]] = []     # each line's rows, joined once: a block of one long line stays linear
+    for number, text in parts:
+        flat = bool(text.strip()) and text[indent:indent + 1] not in (" ", "\t")
+        if flat and out and out[-1][2]:
+            out[-1][1].append(text.strip())
+        else:
+            out.append((number, [text.rstrip() if flat else text], flat))
+    return [(number, " ".join(rows)) for number, rows, _ in out]
+
+
 def _logical_lines(node: _Node) -> List[Tuple[int, str]]:
-    """The lines a script runs, with a line that ends in a backslash or a pipe joined to the next one."""
+    """The lines a script runs, with a line that ends in a backslash or a pipe joined to the next one, and the rows a folded block
+    folds into one line joined too."""
     out, current, first = [], [], 0
-    for number, text in node.parts:
+    for number, text in (_fold(node.parts) if node.folded else node.parts):
         stripped = text.rstrip()
         if not current:
             first = number
@@ -894,12 +910,16 @@ def _wf13(doc):
         yield doc.line_at(found.start()), {}
 
 
+def _is_off(entry: Optional[_Entry]) -> bool:
+    return entry is not None and entry.value.kind == "scalar" and entry.value.text.strip().lower() == "false"
+
+
 @_rule("WF14")
 def _wf14(doc):
     for entry in doc.entries:
         if entry.name.lower() == "continue-on-error":
             node = entry.value
-            if node.kind != "null" and not (node.kind == "scalar" and node.text.strip().lower() == "false"):
+            if node.kind != "null" and not _is_off(entry):
                 yield entry.line, {}
 
 
@@ -907,10 +927,6 @@ _CACHE = re.compile(r"cache[-_](?:from|to)|type\s*=\s*(?:gha|registry)\b", re.I)
 # The inputs that switch a cache on, and the actions that cache with no input at all unless it says false (the input to say it)
 _CACHE_INPUTS = ("cache", "bundler-cache", "enable-cache")
 _CACHED_BY_DEFAULT = {"actions/setup-go": "cache", "astral-sh/setup-uv": "enable-cache"}
-
-
-def _is_off(entry: Optional[_Entry]) -> bool:
-    return entry is not None and entry.value.kind == "scalar" and entry.value.text.strip().lower() == "false"
 
 
 @_rule("WF17")
@@ -927,8 +943,7 @@ def _wf17(doc):
                     inputs = doc.get(entry.map, "with")
                     if not _is_off(doc.get(inputs.value, switch) if inputs is not None else None):
                         seen.add(entry.line)
-        elif name in _CACHE_INPUTS and doc.in_with(entry) and node.kind != "null" \
-                and not (node.kind == "scalar" and node.text.strip().lower() == "false"):
+        elif name in _CACHE_INPUTS and doc.in_with(entry) and node.kind != "null" and not _is_off(entry):
             seen.add(entry.line)
     for found in _CACHE.finditer(doc.blob()[0]):
         seen.add(doc.line_at(found.start()))
@@ -996,13 +1011,9 @@ def _blank_strings(expression: str) -> str:
 
 
 def _expressions_in(name: str, text: str) -> List[str]:
-    """The expressions a text holds: the bodies of its `${{ }}`, all of it for an `if:` (whose value is an expression)."""
+    """The expressions a text holds: the bodies of its `${{ }}`, all of it for an `if:` (whose value is an expression). `name` is
+    the key that holds it, in lower case."""
     return _expressions(text) if "${{" in text else ([text] if name == "if" else [])
-
-
-def _expressions_of(name: str, node: _Node) -> List[str]:
-    """The expressions a value holds. `name` is the key that holds it, in lower case."""
-    return _expressions_in(name, node.text)
 
 
 _ENV_FILE = re.compile(r"GITHUB_ENV|GITHUB_PATH|::set-env|::add-path", re.I)
@@ -1053,7 +1064,7 @@ def _wf20(doc):
             found.setdefault(entry.line, "%s on download-artifact reads an artifact of another run, which someone may have "
                                          "written" % entry.name)
     for name, node in doc.leaves:
-        for expression in map(_blank_strings, filter(_WORD_SECRETS.search, _expressions_of(name, node))):
+        for expression in map(_blank_strings, filter(_WORD_SECRETS.search, _expressions_in(name, node.text))):
             if _BRACKET.search(expression):
                 found.setdefault(node.line, "secrets[ reads a secret by a name that is computed")
             elif _WHOLE.search(expression):
@@ -1107,7 +1118,7 @@ def check(tree, ctx=None) -> List[Problem]:
         text = None
         count += 1
         size = entry.size if isinstance(entry.size, int) else 0
-        if entry.mode in _REGULAR and size <= FILE_LIMIT and count <= MAX_FILES:
+        if entry.mode in REGULAR and size <= TEXT_LIMIT and count <= MAX_FILES:
             data = tree.read(path)
             if data is not None:
                 try:

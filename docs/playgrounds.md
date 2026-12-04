@@ -858,7 +858,7 @@ not set`, and a variable a seed file uses with no value stops it with the file's
 | `APIM_GATEWAY_URL` | The API gateway, as a user reaches it. Used by seed files | |
 | `GATEWAY_INTERNAL_URL` | The API gateway, as the seed reaches it. With `SEED_WAIT_GATEWAY=1` the seed waits until it serves what was imported, in every environment; without it, it only uses it to wait for a replaced API to leave it | Unset: no wait |
 | `SEED_WAIT_GATEWAY` | `1` makes the seed wait for the gateway to take what it deployed: every API served, the protections and the budgets in force, a chat through every LLM proxy (`LLM_PROBE_KEY`). By default it does not: the seed ends when the management API holds everything, and the gateway takes it within seconds (an AI model downloads at its first deployment, which takes longer) | `0` |
-| `GATEWAY_READY_TIMEOUT` | Seconds in all that the seed waits for the gateway when it waits. The AI models of an LLM proxy download at its first deployment | `300` |
+| `GATEWAY_READY_TIMEOUT` | Seconds the seed waits for the gateway when it waits: one deadline for all the APIs of API Management, as long again for a replaced API to leave the gateway (counted from its deletion), and as long again for each MCP proxy, MCP studio and workspace of Agent Management. The AI models of an LLM proxy download at its first deployment | `300` |
 | `LLM_PROBE_KEY` | An API key of the plan whose LLM proxies have a semantic cache. The seed chats through every LLM proxy it imported, asks the same question again, and ends with an error unless the proxy answers it from its cache. Leave it unset when no LLM proxy caches | Unset: no probe |
 | `SEED_PROTECTIONS` | `on` or `off`: the state the [controls](#controls-the-protections-a-lesson-switches-on) are brought to | `on` |
 | `GATEWAY_SYNC_SECONDS` | How often the gateway synchronizes. With `SEED_WAIT_GATEWAY=1` the seed waits two of them after it deploys a control | `5` |
@@ -873,9 +873,10 @@ not set`, and a variable a seed file uses with no value stops it with the file's
 The seed records what it creates, never what existed, in `.state/created.json` of its folder (git-ignored). It
 replaces or deletes only what that record says it created:
 
-- An API at the same path as one of its own, an APIM application, an APIM category, a Gamma object, a policy or a dashboard
-  with the same name as one of its own, or a shared policy group with the same `crossId`, that it did not create, is an
-  error. So is an authorization engine configured otherwise, which is a warning when the engine is marked `optional`.
+- An API at the same path as one of its own, an APIM application, an APIM category, a Gamma object or a policy with the
+  same name as one of its own, a dashboard with the same id, or a shared policy group with the same `crossId`, that it did
+  not create, is an error. So is an authorization engine configured otherwise, which is a warning when the engine is
+  marked `optional`.
 - An AM domain, an AM application or an OpenFGA store that it finds by name or client ID is updated, never deleted.
 - An APIM application it made, whose client ID an agent's identity of `seed/aim/agents` now takes and that
   `seed/apim/applications` no longer gives, is deleted (archived, which closes its subscriptions) right before the agent
@@ -886,8 +887,11 @@ replaces or deletes only what that record says it created:
   fingerprint of the secret, never the secret.
 - The seed records the previous approval settings and Edge configuration. Removal restores them if they still match
   what the seed wrote. If the playground first set up Edge, removal warns that interception still points at its APIs.
-  Edge has no route that deletes its configuration, so a removal waits while its route answers 404, as Gamma's routes do
-  right after the platform starts; a 404 that lasts stops the removal, as for every Gamma module, and the record stays.
+  Edge has no route that deletes its configuration, so a seed or a removal waits while its route answers 404, as Gamma's
+  routes do right after the platform starts. A 404 that lasts is no configuration to a seed, and stops a removal, as for
+  every Gamma module, and the record stays.
+- A removal that cannot reach the Kubernetes cluster (its kubeconfig cannot be read, or it does not answer) leaves what
+  the cluster holds, and the records stay.
 - The entities of an `entities:` list are recorded once for their source, with their ids in the order they were saved.
 - An [environment of its own](#environments-of-its-own) is never created, changed or deleted. A group, a portal, its theme
   or a page with the hrid of one of its own, that it did not create, is an error, and so is a page of an API itself with
@@ -1201,6 +1205,9 @@ A running playground shows its page in a frame of the Lab UI, so what the app se
   page asks the Lab UI's server, which reads these two headers of each console, and shows a notice in place of a UI the
   browser would refuse. The platform's consoles do that at start: see `x-ui-frames` in `docker-compose.yml`, which `make
   check` reads. The headers of an app are its own and are not in a file: the look at its address says when one refuses.
+- **Serve it on localhost or 127.0.0.1.** The Lab UI's page frames only those two hosts. A console on `[::1]` or
+  `host.docker.internal`, which a catalog may declare, and one that redirects off this machine, show *Open in a new
+  tab* instead.
 - **The Lab UI has to be on port 9000.** That origin is what `x-ui-frames` and each app's `frame-ancestors` name, on
   purpose, so that no other page may frame them. With `UI_PORT=9001 make ui` every UI shows as refused.
 - **Only the address of a tab is looked at.** A UI that sends its frame to a page that refuses meets the browser's own

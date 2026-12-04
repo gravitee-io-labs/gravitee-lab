@@ -18,12 +18,12 @@ it never pushes or opens a pull request unless the person asks. `CONTRIBUTING.md
 3. Confirm that nothing private is in the change:
 
    ```sh
-   git diff --cached --name-only | grep -E '(^|/)(\.env|\.lab|plugins|local|secrets|\.state)(/|$)'
+   git diff --cached --name-only | grep -E '(^|/)(\.env|\.lab|plugins|secrets|\.state)(/|$)'
    ```
 
-   It prints nothing. No `.env`, `.lab/`, `plugins/`, `local/`, `secrets/` or `.state/` path is staged, and no license,
-   key or certificate. Unstage what it prints with `git restore --staged <path>`. A commit has the person's own name and
-   email, and no tool as author, co-author or credit.
+   It prints nothing. No `.env`, `.lab/`, `plugins/`, `secrets/` or `.state/` path is staged, and no license, key or
+   certificate. Unstage what it prints with `git restore --staged <path>`. A commit has the person's own name and email, and
+   no tool as author, co-author or credit.
 4. For a new add-on, setup or playground, confirm that the documentation that describes what changed is up to date. For a
    playground, `tested` holds the versions it was checked on, and the versions and
    the time of its first start go under "Tried on" in the description. CI starts it on each set once a maintainer has

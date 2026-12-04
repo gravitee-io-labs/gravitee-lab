@@ -21,12 +21,18 @@ print every file as text, with `--no-textconv --no-ext-diff` so that no driver c
 replaces gitleaks' own default of `--full-history --all`, so the scan of the whole history says those two itself. The Python
 scanner of `check` does the same (`--text` in `tree.py`).
 
+**A linked work tree or a submodule is read through its common git directory.** Its `.git` is a file that names a git
+directory of the machine, which the container has not got: so the git directory that holds its objects and its refs
+(`tree.common_dir_of`) is mounted read-only at /git too, and `GIT_DIR` (the work tree's own under /git) and `GIT_WORK_TREE=/repo`
+tell the container's git where to read. A git that still cannot read the history is a scan that did not run.
+
 The container has no network, a read-only root, no capability and the user that owns the checkout; the catalog is mounted
 read-only. The report is written to a folder of ours and read from there; findings are redacted (`--redact`) and the secret is
 not in what this prints: only the rule, the file and the line (SE03).
 
 Exit 0 nothing found, 1 a finding, 2 the scan could not run (no Docker, an image that is not pinned, a base git does not
-know, a container that failed): a scan that did not run is never a green one.
+know, a checkout whose git directory git cannot name, a container that failed, a git in it that could not read the history):
+a scan that did not run is never a green one.
 
 Python 3.9 and later, standard library only."""
 
@@ -36,7 +42,7 @@ import re
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Callable, List, NamedTuple, Optional
+from typing import Callable, List, NamedTuple, Optional, Tuple
 
 from .. import report, tree as trees
 from ..report import Problem
@@ -54,12 +60,15 @@ PIN = re.compile(r"[a-z0-9]+(?:[._/-][a-z0-9]+)*(?::[\w][\w.-]{0,127})?@sha256:[
 FROM = re.compile(r"^FROM\s+(\S+)\s+AS\s+(\S+)\s*$", re.I | re.M)
 RULE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,79}")
 ZEROS = re.compile(r"0{40}")
+GIT = "/git"   # where the common git directory of a linked work tree or a submodule is mounted
 FINDINGS = 1000   # the most findings read: past it the report is a flood
 REPORT_LIMIT = 32 * 1024 * 1024
 SCAN_TIMEOUT = 900
 PULL_TIMEOUT = 600
 # What may not be in a path handed to a bind mount: `-v` splits on a colon, and a newline ends the word for some tools
 BAD_PATH = ":\n\r\0,"
+# What gitleaks logs when its `git log` failed, after which it still exits 0 and says it found nothing
+GIT_FAILED = ("[git] ", "stderr is not empty")
 
 
 class Mounts(NamedTuple):
@@ -67,6 +76,7 @@ class Mounts(NamedTuple):
     config: str
     ignore: str
     out: str
+    git: str = ""   # the common git directory, when the checkout's `.git` is a file (see above)
 
 
 def image(dockerfile: Optional[Path] = None, name: str = TOOL) -> str:
@@ -100,9 +110,23 @@ def revisions(root: str, base: str) -> List[str]:
     return ["--log-opts", f"{LOG_TEXT} {first}..{last}"]
 
 
-def command(reference: str, mounts: Mounts, log_opts: List[str], mode: str = "git", user: Optional[str] = None) -> List[str]:
-    """The `docker run` of the scan. Every path that follows `-v` is the Lab's or ours, except the catalog, which is mounted
-    read-only; `--config` and `--gitleaks-ignore-path` name places inside the container."""
+def git_dirs(root: str) -> Tuple[str, str]:
+    """The common git directory to mount at /git and the work tree's git directory inside the container, for a checkout whose
+    git directory is not its own `.git` folder (a linked work tree, a submodule); ("", "") for a clone. Unavailable when git
+    cannot say where they are."""
+    own, common = trees.git_dir_of(root), trees.common_dir_of(root)
+    if own == os.path.join(root, ".git"):
+        return "", ""
+    if not own or not common or os.path.commonpath([own, common]) != common:
+        raise Unavailable("the git directory of this checkout cannot be found, so its history cannot be scanned")
+    inner = os.path.relpath(own, common).replace(os.sep, "/")
+    return common, GIT if inner == os.curdir else f"{GIT}/{inner}"
+
+
+def command(reference: str, mounts: Mounts, log_opts: List[str], mode: str = "git", user: Optional[str] = None,
+            git_dir: str = GIT) -> List[str]:
+    """The `docker run` of the scan. Every path that follows `-v` is the Lab's or ours, except the catalog and its common git
+    directory, which are mounted read-only; `--config`, `--gitleaks-ignore-path` and `git_dir` name places inside the container."""
     for where in mounts:
         if any(char in where for char in BAD_PATH):
             raise Unavailable("a path of this scan holds a character a bind mount cannot carry (a colon, a comma or a line break)")
@@ -112,7 +136,10 @@ def command(reference: str, mounts: Mounts, log_opts: List[str], mode: str = "gi
         cmd += ["--user", user]
     cmd += ["-e", "HOME=/tmp", "-e", "GIT_CONFIG_COUNT=1", "-e", "GIT_CONFIG_KEY_0=safe.directory", "-e", "GIT_CONFIG_VALUE_0=/repo",
             "-v", f"{mounts.repo}:/repo:ro", "-v", f"{mounts.config}:/config/gitleaks.toml:ro", "-v", f"{mounts.ignore}:/ignore:ro",
-            "-v", f"{mounts.out}:/out", reference, mode, "--config", "/config/gitleaks.toml", "--ignore-gitleaks-allow",
+            "-v", f"{mounts.out}:/out"]
+    if mounts.git:
+        cmd += ["-e", f"GIT_DIR={git_dir}", "-e", "GIT_WORK_TREE=/repo", "-v", f"{mounts.git}:{GIT}:ro"]
+    cmd += [reference, mode, "--config", "/config/gitleaks.toml", "--ignore-gitleaks-allow",
             "--gitleaks-ignore-path", "/ignore", "--redact", "--exit-code", "0", "--no-banner", "--report-format", "json",
             "--report-path", "/out/report.json"]
     if mode == "git":
@@ -163,6 +190,7 @@ def scan(root: str, base: str, runner: Optional[Callable] = None, dockerfile: Op
     git = trees.is_repository(root)
     log_opts = revisions(root, base) if git else []
     docker_ready(runner)
+    common, git_dir = git_dirs(root) if git else ("", "")
     code, _, _ = run_docker(["docker", "image", "inspect", reference], timeout=60, runner=runner)
     if code != 0:
         code, out, said = run_docker(["docker", "pull", "-q", reference], timeout=PULL_TIMEOUT, runner=runner)
@@ -174,12 +202,14 @@ def scan(root: str, base: str, runner: Optional[Callable] = None, dockerfile: Op
         os.mkdir(ignore)
         os.mkdir(out_dir)
         user = f"{os.getuid()}:{os.getgid()}" if hasattr(os, "getuid") else None
-        cmd = command(reference, Mounts(root, os.path.realpath(str(config or CONFIG)), ignore, out_dir), log_opts,
-                      "git" if git else "dir", user)
+        cmd = command(reference, Mounts(root, os.path.realpath(str(config or CONFIG)), ignore, out_dir, common), log_opts,
+                      "git" if git else "dir", user, git_dir)
         code, out, said = run_docker(cmd, timeout=SCAN_TIMEOUT, runner=runner)
         if code != 0:
             raise Unavailable("gitleaks did not run (exit " + str(code) + "): " +
                               " ".join(report.printable(line) for line in tail(said or out, 3)))
+        if any(mark in (said or "") for mark in GIT_FAILED):
+            raise Unavailable("gitleaks could not read the history: " + " ".join(report.printable(line) for line in tail(said, 3)))
         return read_report(out_dir)
     finally:
         shutil.rmtree(work, ignore_errors=True)

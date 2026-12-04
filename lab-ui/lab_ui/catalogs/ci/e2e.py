@@ -13,14 +13,14 @@ request's commit to, because a push runs every workflow of the pushed commit wit
     e2e-gate PATH --change DIR --sha SHA
         E2E03 again, in the job that holds the license: the head can move between the plan and that job.
 
-    E2E01  An item whose own services (`project._own`: neither the core's nor an included unit's) reference the license variable in
-           `environment`, `env_file`, `command` or a build argument. Otherwise a unit could map the license into a container of its own
-           and send it out over open egress, and after a human review that would look like the legitimate use of the variable by the
-           platform's services. Only an overlay on a core service may read it. How it is found: the unit is read again by Compose, in
-           the scrubbed environment of 5.5, with the variable set to a marker made at random for this run, and a service of the unit's own
-           whose resolved definition holds the marker reads the license, whichever way the file wrote it (an alias, a block scalar, a
-           `$${...}` that is not a reference, an `env_file`). The summary says `Surface reads: license` for a unit whose files reference
-           the variable at all (REVIEWING.md asks about it).
+    E2E01  An item with a service that is not the core's (its own, or one of a unit it includes, with whatever the item overlays on
+           it) that references the license variable in `environment`, `env_file`, `command` or a build argument. Otherwise a unit could
+           map the license into a container that is not the platform's and send it out over open egress, and after a human review that
+           would look like the legitimate use of the variable by the platform's services. Only an overlay on a core service may read it.
+           How it is found: the unit is read again by Compose, in the scrubbed environment of 5.5, with the variable set to a marker made
+           at random for this run, and a service that is not the core's whose resolved definition holds the marker reads the license,
+           whichever way the file wrote it (an alias, a block scalar, a `$${...}` that is not a reference, an `env_file`). The summary
+           says `Surface reads: license` for a unit whose files reference the variable at all (REVIEWING.md asks about it).
     E2E02  A pull request tried from a ref other than `main`.
     E2E03  A head that is not the commit given.
     E2E04  A bad input: a commit that is not 40 hexadecimal characters, an `--items` word that does not name an item or starts with a
@@ -42,6 +42,8 @@ import re
 import secrets
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
+from ... import e2e as engine, paths
+from ...docker import compose
 from .. import gitx, report, tree as trees
 from ..report import Problem
 from ..rules import catalog_meta
@@ -54,8 +56,6 @@ MAIN = "refs/heads/main"
 SHA = re.compile(r"[0-9a-f]{40}")
 NUMBER = re.compile(r"[0-9]{1,7}")
 WORD = re.compile(r"(addon|playground|setup):(?:@([a-z][a-z0-9-]{0,22}[a-z0-9])/)?([a-z0-9-]{1,100})")
-# What a pull request may not touch if its items are to be tried (E2E05): they are read as code, and decide what every item is judged by
-GUARDED = (".github", ".catalog", "Makefile", "catalog.yml")
 SHOWN_PATHS = 5
 MAX_WORDS = 256
 TEXT_LIMIT = 1024 * 1024
@@ -125,22 +125,8 @@ def merge_base(change: str, sha: str, main_tip: Optional[str]) -> Optional[str]:
     return None
 
 
-def guarded_paths(change: str, base: str, sha: str) -> Optional[List[str]]:
-    """The paths below `.github/`, `.catalog/`, the `Makefile` and `catalog.yml` that the change touches since `base`, or None when git
-    cannot say. `git diff --name-only <merge-base> <sha> -- .github .catalog Makefile catalog.yml`."""
-    try:
-        done = gitx.run(["diff", "--name-only", "-z", "--no-renames", "--no-ext-diff", "--no-textconv", base, sha, "--", *GUARDED],
-                        cwd=os.path.realpath(change), env=trees.QUIET, timeout=120, limit=gitx.OUTPUT_LIMIT)
-    except (gitx.CatalogError, gitx.OutputLimit):
-        return None
-    if done.code != 0:
-        return None
-    return sorted({os.fsdecode(name) for name in done.out.split(b"\0") if name})
-
-
 def paths_text(found: Sequence[str]) -> str:
-    shown = ", ".join(report.printable(path) for path in list(found)[:SHOWN_PATHS])
-    return shown + (f" and {len(found) - SHOWN_PATHS} more" if len(found) > SHOWN_PATHS else "")
+    return report.spelled((report.printable(path) for path in found), SHOWN_PATHS)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -185,18 +171,24 @@ def folder_references_license(folder: str) -> bool:
     return False
 
 
+def core_services() -> frozenset:
+    """The services of the Lab's core file: the only ones whose definition may hold the license (an overlay on them). Read from the
+    Lab's own file, which a catalog's pull request cannot change."""
+    return frozenset(compose.top_keys((paths.ROOT / paths.CORE_FILE).read_text(encoding="utf-8"), "services"))
+
+
 class Surface(NamedTuple):
-    """What the license reaches in a unit: the own services that read it (E2E01), and whether its files reference it at all."""
+    """What the license reaches in a unit: the services that are not the core's and read it (E2E01), and whether its files reference
+    it at all."""
     own: List[str]
     reads: bool
 
 
 def license_surface(unit, root: str, tree=None) -> Surface:
-    """E2E01 for a loaded unit: its own services whose resolved definition holds a marker that only this run knows, set as the license
-    variable. The unit must be resolvable with it (`Loaded.resolve`); one that is not is Unavailable, because the run that follows holds
-    the real license."""
-    if not unit.own:   # (it defines no service of its own: there is none that could read the license)
-        return Surface([], unit_references_license(unit, root, tree))
+    """E2E01 for a loaded unit: the services of its resolved configuration that are not the core's (its own, and those of the units it
+    includes, which it may overlay) whose definition holds a marker that only this run knows, set as the license variable. The unit
+    must be resolvable with it (`Loaded.resolve`); one that is not is Unavailable, because the run that follows holds the real
+    license."""
     marker = "LABMARK-" + secrets.token_hex(12)
     try:
         resolved = unit.resolve({LICENSE_VARIABLE: marker})
@@ -204,10 +196,10 @@ def license_surface(unit, root: str, tree=None) -> Surface:
         raise Unavailable(f"{unit.key} could not be read again to look for the license: "
                           + report.printable(str(error))[:120]) from None
     services = resolved.get("services") if isinstance(resolved, dict) else None
+    core = core_services()
     exposed = []
-    for name in unit.own:
-        definition = (services or {}).get(name) if isinstance(services, dict) else None
-        if definition is not None and marker in json.dumps(definition, default=str):
+    for name, definition in (services.items() if isinstance(services, dict) else ()):
+        if name not in core and definition is not None and marker in json.dumps(definition, default=str):
             exposed.append(str(name))
     return Surface(sorted(exposed), unit_references_license(unit, root, tree))
 
@@ -260,16 +252,14 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
         if base is None:
             raise Unavailable("the pull request cannot be compared with main (is main fetched in its checkout?), so the plan cannot tell "
                               "whether it touches .github/, .catalog/, the Makefile or catalog.yml")
-        touched = guarded_paths(change, base, sha)
-        if touched is None:
+        changed = planning.changed_files(change, base, sha)
+        if changed is None:
             raise Unavailable("git could not say what the pull request changes")
+        # (what decides how every item is judged is read as code: a maintainer merges it first, E2E05)
+        touched = sorted({path for path in changed if planning.controls(path)})
         if touched:
             return Planned([], [problem("E2E05", paths=paths_text(touched))], [], notes)
         where = change
-        if mode == "changed":
-            changed = planning.changed_files(change, base, sha)
-            if changed is None:
-                raise Unavailable("git could not say what the pull request changes")
     elif mode == "changed":
         raise Usage("--changed measures a pull request: give --change DIR --sha SHA, or name the items, or use --all")
     tree = trees.FolderTree(where)
@@ -292,17 +282,12 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
         return Planned([], [], [], notes)
     names = [(key.partition(":")[0], key.partition(":")[2]) for key in selected]
     loading = load(where, names)
-    lacking = {f"{each.kind}:{each.name}": each for each in loading.refused if needs_settings(each)}
+    lacking = {each.key: each for each in loading.refused if needs_settings(each)}
     problems += refusals([each for each in loading.refused if not needs_settings(each)], "tried")
     units = {unit.key: unit for unit in loading.units}
     reads: List[str] = []
-    from ... import e2e as engine
-
-    def sets(item: str) -> int:
-        key = item.replace(f"@{ns}/", "")
-        unit = units.get(key)
-        return len([one for one in (unit.tested if unit else ()) if one])
     items = []
+    counts = {}   # (the sets of versions of each item; one that needs settings has none, and is planned on the core's defaults)
     for key in selected:
         item = engine.lab_item(ns, key)
         if key in lacking:
@@ -315,6 +300,7 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
         unit = units.get(key)
         if unit is None:
             continue
+        counts[item] = len([one for one in unit.tested if one])
         surface = license_surface(unit, where, tree)
         for service in surface.own:
             problems.append(problem("E2E01", unit.file, item=item, service=report.printable(service)))
@@ -323,7 +309,7 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
         items.append(item)
     if problems:
         return Planned([], problems, reads, notes)
-    jobs = engine.jobs(items, sets)
+    jobs = engine.jobs(items, lambda item: counts.get(item, 0))
     if len(jobs) > engine.JOBS_LIMIT:
         raise Usage(f"The plan has {len(jobs)} jobs and a matrix of GitHub runs {engine.JOBS_LIMIT} at most: try the items a part at "
                     "a time")
@@ -366,7 +352,6 @@ def plan_main(argv, out, err, **seams) -> int:
     out.write("\n".join(lines_of(planned)) + "\n")
     if planned.problems:
         out.write(report.render(planned.problems, "text"))
-    if planned.problems:
         return 1
     if args.github_output:
         write_outputs({"matrix": json_line({"include": planned.jobs}), "count": str(len(planned.jobs))})

@@ -44,6 +44,9 @@ SCOPE_APPROVAL_SECONDS = 300
 # The kinds of agent that AM starts with `private_key_jwt`; a file that gives one a secret has it sign in with it
 KEYED_KINDS = ("HOSTED_DELEGATED", "AUTONOMOUS")
 SCOPES_PER_PAGE = 50   # AM answers no more, whatever the request asks
+# The fields of a user that AM's update sets from its body, besides the profile
+USER_FIELDS = ("email", "firstName", "lastName", "displayName", "externalId", "client", "enabled", "preferredLanguage",
+               "forceResetPassword")
 # The response types of each flow that has them, all of which AM gives a web, browser or native application granted the
 # flow with none of them. On every save AM takes from such an application the response types of a flow it is not
 # granted, then grants any application the flow of a response type it holds, and takes away a flow it holds none of
@@ -118,11 +121,18 @@ class AccessManagement:
         return items(self.api.get(f"{self.env_url}/domains", params={"size": 200}).json())
 
     def find_domain(self, name):
-        """The domain with this name or hrid: a domain that is not there is an error."""
+        """The domain with this name or hrid, which the calls that follow then work in: a domain that is not there is an
+        error."""
         found = next((d for d in self.domains() if name in (d["name"], d.get("hrid"))), None)
         if not found:
             raise SeedError(f"AM domain '{name}' not found")
+        self.select(found["id"])
         return found
+
+    def select(self, domain_id):
+        """The domain the calls that follow work in."""
+        self.domain_id = domain_id
+        self.domain_url = f"{self.env_url}/domains/{domain_id}"
 
     def domain(self, spec):
         name = spec["name"]
@@ -138,8 +148,7 @@ class AccessManagement:
                 }).json()["id"]
                 record(SECTION, "domain", "domains", name, domain_id)
             log(SECTION, f"✓ Domain '{name}' created")
-        self.domain_id = domain_id
-        self.domain_url = f"{self.env_url}/domains/{domain_id}"
+        self.select(domain_id)
         body = {"enabled": True, **spec.get("settings", {})}
         if contains(self.api.get(self.domain_url).json(), body):
             log(SECTION, "  Settings as the file says")
@@ -173,6 +182,8 @@ class AccessManagement:
             spec = {"key": spec} if isinstance(spec, str) else spec
             if not spec.get("key"):
                 raise SeedError("seed/am/domain.yaml: a scope needs a key")
+            if any(char.isspace() for char in str(spec["key"])):   # AM would keep it with `_` and not find it again
+                raise SeedError(f"seed/am/domain.yaml: the scope '{spec['key']}' holds a space, which a scope key cannot")
             key, current = spec["key"], held.get(spec["key"])
             said = {"name": spec.get("name", key), "description": spec.get("description", spec.get("name", key))}
             if not current:
@@ -191,7 +202,7 @@ class AccessManagement:
 
     def application(self, spec):
         name, client_id = spec["name"], spec["clientId"]
-        found = self._find_application(client_id)
+        found = self.find_application(client_id)
         kind, label = ("agent", "AM agents") if spec.get("type") == "AGENT" else ("application", "applications")
         if found:
             app_id = found["id"]
@@ -206,10 +217,10 @@ class AccessManagement:
             log(SECTION, f"✓ Application '{name}' created")
             # What AM made of it, which the file is compared with: a kind of agent brings settings of its own
             found = self.api.get(f"{self.domain_url}/applications/{app_id}").json()
-        current, patched, settings = found, False, {}
+        patched, settings = False, {}
         wanted = self._oauth(spec) if spec.get("oauth") or spec.get("kind") else {}
         if wanted:
-            held = (current.get("settings") or {}).get("oauth") or {}
+            held = (found.get("settings") or {}).get("oauth") or {}
             if spec.get("kind"):
                 # An agent is saved only where it differs: what its kind gives it is not the file's to say
                 wanted = {key: value for key, value in wanted.items() if not holds(key, held.get(key), value)}
@@ -219,7 +230,7 @@ class AccessManagement:
                 settings["oauth"] = wanted
         if "skipConsent" in spec:
             advanced = {"skipConsent": spec["skipConsent"]}
-            if not contains((current.get("settings") or {}).get("advanced"), advanced):
+            if not contains((found.get("settings") or {}).get("advanced"), advanced):
                 settings["advanced"] = advanced
         if settings:
             self.api.patch(f"{self.domain_url}/applications/{app_id}", json={"settings": settings})
@@ -228,12 +239,12 @@ class AccessManagement:
         system = next((i for i in self.api.get(f"{self.domain_url}/identities").json() if i.get("system")), None)
         if system:
             providers = [{"identity": system["id"], "selectionRule": "", "priority": 0}]
-            if not contains(current.get("identityProviders"), providers):
+            if not contains(found.get("identityProviders"), providers):
                 self.api.patch(f"{self.domain_url}/applications/{app_id}", json={"identityProviders": providers})
                 patched = True
         log(SECTION, "  ✓ OAuth settings and identity provider" if patched else "  OAuth settings and identity provider as the file says")
 
-    def _find_application(self, client_id):
+    def find_application(self, client_id):
         for app in items(self.api.get(f"{self.domain_url}/applications", params={"q": client_id, "size": 200}).json()):
             detail = self.api.get(f"{self.domain_url}/applications/{app['id']}").json()
             if detail.get("settings", {}).get("oauth", {}).get("clientId") == client_id:
@@ -307,11 +318,14 @@ class AccessManagement:
             log(SECTION, f"✓ User created: {username}")
         if profile is None:
             return
-        current = self.api.get(f"{self.domain_url}/users/{user['id']}").json().get("additionalInformation") or {}
+        live = self.api.get(f"{self.domain_url}/users/{user['id']}").json()
+        current = live.get("additionalInformation") or {}
         if not contains(current, profile):
-            self.api.put(f"{self.domain_url}/users/{user['id']}", json={
-                "email": spec["email"], "firstName": spec["firstName"], "lastName": spec["lastName"],
-                "additionalInformation": {**current, **profile}})
+            # AM's PUT replaces the user (a field left out is cleared, `enabled` turns true): what it holds is sent back,
+            # with what the file says on top
+            body = {k: spec.get(k, live.get(k)) for k in USER_FIELDS}
+            self.api.put(f"{self.domain_url}/users/{user['id']}",
+                         json={**body, "additionalInformation": {**current, **profile}})
             log(SECTION, f"  ✓ Profile of {username}")
 
     def _find_user(self, username):
