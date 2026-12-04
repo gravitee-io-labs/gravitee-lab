@@ -136,7 +136,7 @@ function containerHtml(name, state) {
       <span></span>
       <span class="s-name"><span class="c-name" data-tip="${esc([`${service.label} (${name})`, service.description].filter(Boolean).join(": "))}">${esc(service.label)}</span><span class="c-id">${esc(name)}</span>${service.note_apply ? "" : noteBadge(service)}</span>
       ${stateCell(st, key)}
-      ${serviceCells(service)}
+      ${serviceCells(name)}
       <span class="s-uptime"></span>
       <span class="row-icons">${serviceOpen(name)}${GAP}${GAP}${actions.map((act) => rowButton(act, key, service.label)).join("")}</span>
     </li>`;

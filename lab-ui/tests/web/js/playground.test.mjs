@@ -983,7 +983,7 @@ test("a service's ports say how another container of the lab reaches it, only wh
   const ports = (found, platforms) => {
     store.state = { ...plain, platforms, services: { ...plain.services, "malt-box": found } };
     const el = page.doc.createElement("div");
-    el.innerHTML = serviceCells(found);
+    el.innerHTML = serviceCells("malt-box");
     return el.querySelector(".s-ports").getAttribute("data-tip");
   };
   assert.equal(ports(service, []), null, "none without a platform");

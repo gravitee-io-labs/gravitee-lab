@@ -28,9 +28,9 @@ function hostToasts() {
 document.addEventListener("close", hostToasts, true);
 
 // Every dialog has its cross at the top right. The large ones have it in their head (.dialog-head); the others get it here, in the corner,
-// when they open, so that no dialog made later is without one. It does what Cancel does (a Cancel that waits, as a form on its way, makes
-// it wait too), else what Escape does: the dialog hears `cancel` and may keep itself open, as the editor does for what was not saved.
-const CANCEL = "[data-cancel], #choice-cancel, #confirm-cancel, #create-cancel";
+// when they open, so that no dialog made later is without one. It does what Cancel, the button marked `data-cancel`, does (a Cancel
+// that waits, as a form on its way, makes it wait too), else what Escape does: the dialog hears `cancel` and may keep itself open, as
+// the editor does for what was not saved.
 function cross(dialog) {
   if ($(".dialog-head, .dialog-x", dialog)) return;
   const button = document.createElement("button");
@@ -40,7 +40,7 @@ function cross(dialog) {
   button.setAttribute("data-tip", "Close");
   button.innerHTML = icon("close");
   button.addEventListener("click", () => {
-    const cancel = $(CANCEL, dialog);
+    const cancel = $("[data-cancel]", dialog);
     if (cancel) cancel.click();
     else if (dialog.dispatchEvent(new Event("cancel", { cancelable: true }))) dialog.close();
   });
@@ -330,9 +330,12 @@ export function fileButtons(unit, aligned = true) {
   const said = esc(unit.readonly ? `View ${String(unit.file).split("/").pop()}` : `Edit ${unit.display_file || unit.file}`);
   return `
   <button class="icon-btn" data-file="${esc(unit.file)}" data-tip="${said}" aria-label="${said}">${icon("file")}</button>
-  ${unit.settings.length ? `<button class="icon-btn" data-settings="${esc(`${unit.kind}:${unit.id}`)}" data-tip="Settings" aria-label="${esc(`Settings ${unit.name || ""}`.trim())}">${icon("key")}</button>`
-    : aligned ? GAP : ""}`;
+  ${unit.settings.length ? settingsButton(unit) : aligned ? GAP : ""}`;
 }
+
+// The key that opens the settings of an add-on, a setup, a playground or the platform (`unit`: its kind and id), named after it when it has a name
+export const settingsButton = (unit) => `<button class="icon-btn" data-settings="${esc(`${unit.kind}:${unit.id}`)}" data-tip="Settings" aria-label="${
+  esc(`Settings ${unit.name || ""}`.trim())}">${icon("key")}</button>`;
 
 // What a row opens: nothing, a console, or the choice among several (`menu` names whose: "<kind>:<id>"). A console
 // that is down cannot be opened, and says so. An icon in its slot, with `text` the Open button of a list row, or with `named`
@@ -457,7 +460,7 @@ export function pluginWords(name, types = []) {
 // Where what is said of the license leads: the License dialog, open on the form that takes a new one, where "Edit
 // .env" still leads to its field. The attribute of a button that opens it so, which its page opens with
 // License.show({form: true}); `data-license` alone opens the dialog on what the license gives.
-export const licenseForm = () => 'data-license="form"';
+export const LICENSE_FORM = 'data-license="form"';
 
 // --- Tooltips and popovers ----------------------------------------------------------------
 //
@@ -808,7 +811,7 @@ export function noteHtml(x) {
   const look = `list-note ${x.note_tone || ""}`, title = x.note_title && x.note_title !== x.note
     ? `data-tip="${esc(x.note_title)}"` : `data-tip="${esc(x.note)}" data-tip-cut`;
   if (x.note_target) return `<a class="${esc(look)} text-link" href="${esc(hrefOf(x.note_target))}" ${title}>${esc(x.note)}</a>`;
-  if (x.note_file) return `<button class="${esc(look)} text-link" ${licenseForm()} ${title}>${esc(x.note)}</button>`;
+  if (x.note_file) return `<button class="${esc(look)} text-link" ${LICENSE_FORM} ${title}>${esc(x.note)}</button>`;
   return `<span class="${esc(look)}" ${title}>${esc(x.note)}</span>`;
 }
 
@@ -825,7 +828,7 @@ export function noteBadge(x) {
   const card = x.note_causes?.length ? needCard(x) : tooLong(more) ? { title: x.note, text: more } : null;
   const words = `<span class="pill-text">${esc(x.note)}</span>`, tip = tipAttrs(more, card), go = `${words}${icon("arrow-right")}`;
   if (x.note_target) return `<a class="${look}" href="${esc(hrefOf(x.note_target))}"${tip}>${go}</a>`;
-  if (x.note_file) return `<button type="button" class="${look}" ${licenseForm()}${tip}>${go}</button>`;
+  if (x.note_file) return `<button type="button" class="${look}" ${LICENSE_FORM}${tip}>${go}</button>`;
   // Settings without a value: its own settings take them
   if (x.note_causes?.[0]?.kind === "unset") return `<button type="button" class="${look}" data-settings="${esc(`${x.kind}:${x.id}`)}"${tip}>${go}</button>`;
   // A card without a sentence of the server's says its lines, not its title again: the note is the label already
@@ -841,7 +844,7 @@ export function blockerButton(x, fix = "") {
   const more = x.note_title && x.note_title !== x.note ? x.note_title : "", causes = x.note_causes?.length ? needCard(x) : null;
   let action = null;
   if (x.note_target) action = { label: "Open", href: hrefOf(x.note_target) };
-  else if (x.note_file) action = { label: "Add a license", attrs: licenseForm() };
+  else if (x.note_file) action = { label: "Add a license", attrs: LICENSE_FORM };
   else if (x.note_causes?.[0]?.kind === "unset") action = { label: "Open settings", attrs: `data-settings="${esc(`${x.kind}:${x.id}`)}"` };
   else if (fix) action = { label: "Fix it", attrs: `data-fix="${esc(fix)}"` };
   // The causes say what the explanation would repeat (the settings it lacks, the versions it needs)
@@ -866,21 +869,21 @@ export const serviceVersion = (service) => (service.built ? "local build" : bare
 // How another container of the lab reaches a service: its name and the port inside it, not the one published ("In the
 // lab: malt-box:80"), which the endpoint of an API made in a platform's console needs. Said only while a platform is
 // registered, for a service that publishes a port (`targets`: the port inside it, by the one published).
-function inLab(service) {
+function inLab(name, service) {
   if (!store.platforms.length) return "";
-  const name = Object.keys(store.state.services).find((key) => store.state.services[key] === service);
   const inside = service.ports.map((port) => service.targets?.[port]).filter(Boolean);
-  return name && inside.length ? ` data-tip="In the lab: ${esc(inside.map((port) => `${name}:${port}`).join(", "))}"` : "";
+  return inside.length ? ` data-tip="In the lab: ${esc(inside.map((port) => `${name}:${port}`).join(", "))}"` : "";
 }
 
 // A service's version and the ports it publishes, as the Stack and a detail show them. The version is the one its
 // container runs, without its system, its tooltip its image; when another one is saved its tooltip says which (the badge
 // "Apply needed" of its group says why, once: the version is not colored for it).
-export function serviceCells(service) {
+export function serviceCells(name) {
+  const service = store.service(name);
   const saved = service.running_tag && service.running_tag !== service.tag ? `${service.tag} is saved` : "";
   return `<span class="s-version" data-tip="${esc(saved || service.image)}">${service.built
     ? '<span class="muted">local build</span>' : esc(serviceVersion(service))}</span>
-  <span class="s-ports"${inLab(service)}>${service.ports.map((port) => `<span>${esc(port)}</span>`).join("")}</span>`;
+  <span class="s-ports"${inLab(name, service)}>${service.ports.map((port) => `<span>${esc(port)}</span>`).join("")}</span>`;
 }
 
 // NOTICE: a fact about the lab as a whole, in a slim callout above the page (the banner): its icon in its tone (warn, err, info, calm),

@@ -59,7 +59,7 @@ dialog.innerHTML = `
       <dl class="pairs" id="create-prompt"></dl>
     </div>
     <div class="dialog-actions">
-      <button class="btn" type="button" id="create-cancel"></button>
+      <button class="btn" type="button" id="create-cancel" data-cancel></button>
       <span class="agent-actions" id="create-agent-actions" hidden></span>
       <span class="act-slot" id="create-submit"></span>
     </div>

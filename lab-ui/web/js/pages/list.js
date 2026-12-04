@@ -190,7 +190,7 @@ function serviceRow(name, aligned) {
   const service = store.service(name);
   const note = service.note ? noteHtml(service) : "";
   return `<div class="panel-row">${named(service.state, esc(service.label), [service.label, service.description].filter(Boolean).join("\n"), dockerDown() ? "" : service.state.label, null, note)}
-    ${serviceCells(service)}
+    ${serviceCells(name)}
     <span class="panel-actions">${serviceOpen(name)}${aligned ? GAP + GAP : ""}</span></div>`;
 }
 

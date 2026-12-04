@@ -1,7 +1,7 @@
 // The shell around the pages: health and activity chips, the banner, theme and collapse
 
 import { $, esc, icon, setHTML, store, router, remember, recall } from "../core.js";
-import { actionButton, paintActions, showing, licenseForm, behindWhy, tipHtml, noticeHtml } from "./ui.js";
+import { actionButton, paintActions, showing, LICENSE_FORM, behindWhy, tipHtml, noticeHtml } from "./ui.js";
 import { runPlatform, jobTitle } from "../activity/jobs.js";
 import { openFile } from "../dialogs/editor.js";
 import { License } from "../dialogs/license.js";
@@ -114,7 +114,7 @@ function lab({ docker, platform, license, addons, playgrounds }) {
     notices.push({ tone: "calm", title: `${esc(platform.name)}${stopped ? " is stopped" : ""}`, action: START });
   }
   if (license?.problem) {
-    notices.push({ tone: "warn", title: esc(license.problem), action: `<button class="btn" ${licenseForm()}>Set license</button>` });
+    notices.push({ tone: "warn", title: esc(license.problem), action: `<button class="btn" ${LICENSE_FORM}>Set license</button>` });
   }
   if (late) applying = platform.behind;
   else if (!showing("platform", "apply")) applying = [];

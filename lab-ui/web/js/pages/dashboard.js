@@ -14,7 +14,7 @@ import { $, $$, esc, icon, setHTML, loading, ago, api, store, hrefOf, recall, re
 import { busy } from "../activity/jobs.js";
 import { actionButton, paintActions, paintBusy, paintProgress, stateDot, noteHtml, noteBadge, dockerDown, onKnown, keyed,
   showing, starButton, toggleStar, openMenu, Pager, emptyHtml, tipHtml, cardHtml, tipAttrs, statusHtml, refocus, safeHref, applyBadge,
-  contentStatus } from "../components/ui.js";
+  contentStatus, settingsButton } from "../components/ui.js";
 import { Combo } from "../components/combo.js";
 import { platformHead, paintHead, onHeadClick } from "./stack.js";
 import { itemButton, itemState, actOn, alive, words, startWarning, fix } from "./list.js";
@@ -351,7 +351,7 @@ function catalogItems(state) {
 // place when what they hold is absent: the warning of what its Start needs or does (as on the lists, just before it), its Start or Stop,
 // the lists' own button on its own key, and its Settings. Its consoles are on its own page and in its list.
 function itemRow(x) {
-  const edit = x.settings?.length ? `<button class="icon-btn" data-settings="${x.kind}:${esc(x.id)}" data-tip="Settings" aria-label="${esc(`Settings ${x.name}`)}">${icon("key")}</button>` : "";
+  const edit = x.settings?.length ? settingsButton(x) : "";
   const stuck = startWarning(x);   // what is in the way of its Start, or what it does, is the warning just before it
   const marks = `${x.personal ? '<span class="pill">Personal</span>' : ""}${stuck?.own ? "" : noteBadge(x)}`;
   return {
