@@ -9,7 +9,7 @@ import re
 import time
 
 from .apim import merge
-from .common import REFUSED, SeedError, contains, created, forget, load, log, owned, record, seed_file, wait_until
+from .common import SeedError, contains, created, forget, load, log, owned, record, seed_file
 from .gamma import UNSERVED, Gamma
 
 SECTION = "edge"
@@ -41,7 +41,8 @@ def seed():
     path = seed_file("edge", "configuration.yaml")
     if not path:
         return
-    api = Gamma().edge   # The route is served even when Gamma omits Edge from its module list.
+    gamma = Gamma()
+    api = gamma.edge   # The route is served even when Gamma omits Edge from its module list.
     # Gamma's routes answer a moment after the management API is healthy: a 404 is no configuration once it lasts.
     patience, found = time.time() + UNSERVED, []
 
@@ -50,7 +51,7 @@ def seed():
         if live is None and time.time() < patience:
             raise SeedError(f"GET {PATH}: HTTP 404")
         found.append(live)
-    wait_until(SECTION, "Edge Management", look, final=REFUSED)
+    gamma.connect(SECTION, look, "Edge Management")
     live = found[-1]
     wanted = merge(copy.deepcopy(live) or {}, load(path))
     normalize_interval(wanted)

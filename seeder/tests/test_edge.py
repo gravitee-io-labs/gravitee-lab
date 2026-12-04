@@ -50,6 +50,14 @@ class Configuration(Seed):
         self.assertEqual(self.live, {**CONFIGURATION, "reactorUrl": "https://seed.example"})
         self.assertEqual(common.created()[0]["before"], CONFIGURATION)
 
+    def test_a_platform_without_edge_stops_the_seed_at_once(self):
+        self.answer({("GET", PATH): (503, {"code": "not_configured"})})
+        self.spec(CONFIGURATION)
+        with self.assertRaisesRegex(common.Gone, "Edge Management is not available on this platform"):
+            edge.seed()
+        self.assertEqual(self.platform.changes(), [])
+        self.assertLess(self.clock.elapsed, gamma.UNSERVED)
+
     def test_update_keeps_omitted_fields_and_updates_urls_and_routes(self):
         self.live = copy.deepcopy(CONFIGURATION)
         wanted = {"gatewayUrl": "https://other.example", "proxy": {"routes": list(reversed(PROXY["routes"]))}}
