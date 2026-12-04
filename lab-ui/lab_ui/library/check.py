@@ -1135,7 +1135,7 @@ def _renamed_lines(meta, units, reads=None, history=None, outside=()):
         if readers:
             yield (f"renamed.settings: {old} is still read by {', '.join(readers)}: the Lab renames it in the .env of every item "
                    f"of the catalog, so read {settings[old]} there")
-    for old, new in sorted((renamed.get("items") or {}).items()):
+    for old, new in sorted(pairs.items()):
         if history is None or new not in have:
             continue
         kind, _, away = old.partition(":")
