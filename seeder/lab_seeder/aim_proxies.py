@@ -18,7 +18,8 @@ An MCP proxy is set up in four steps, each writing only what differs from its fi
 A studio is only seeded when a file of seed/aim/studios says so: it needs the tools of the catalog (MCP servers and APIs
 imported before it) and a gateway whose MCP libraries can serve a studio. Its file has one of two shapes, told apart by
 its keys. A file with `plan` and `fga` is created with its plan and has its authorization check and its `humanApproval`
-switched, the authorization flow first when both are on. Either shape sends
+switched, the authorization flow first when both are on; with `fga: true` its `authorization` is written over the flow of
+the check as in a file with `access` (step 3 below). Either shape sends
 each API of its tools the key its `upstreamAuth` lists, and gives its protocol versions as the platform takes them
 (versions.RELEASES, mcp-protocol-versions): the list `supportedProtocolVersions`, from either key, or the one value of
 `protocolVersion`. Either shape writes the file's `analytics` (what the gateway records: logs, their payloads, traces) on
@@ -33,8 +34,9 @@ writing only what differs:
     2. The plan of the agents (JWT) is published, then the registration plan is closed: it lets in any token and
        attributes the call to no one, while the plan of the agents keeps the subscription required.
     3. The authorization check is switched on, then its flow is given the arguments of the call, the attributes of the
-       person and, with `agentIdentityResolution`, the agent the token names (authz-pep 3.0.2 leaves it out by default);
-       human approval is switched on and given its hold window.
+       person and, with `agentIdentityResolution`, the agent the token names (authz-pep 3.0.2 leaves it out by default),
+       and the status and text of a refusal (`denyStatus`, `denyMessage`); human approval is switched on and given its
+       hold window.
     4. One deployment follows when anything changed, and the gateway must serve the studio and refuse a caller without a token.
 
 Re-seed starts the lessons over, and a lesson may add tools to a studio with Edit tools in Gamma: on every run, the tools of a
@@ -87,6 +89,9 @@ V4_PLAN_READ_ONLY = ("id", "apiId", "createdAt", "updatedAt", "publishedAt", "cl
 FGA_FLOW, APPROVAL_FLOW = "FGA Authorization", "Human approval"
 PEP, ASSIGN, APPROVAL = "authz-pep", "policy-assign-attributes", "human-approval"
 FLOW_PHASES = ("request", "response", "publish", "subscribe")
+# The keys of a file's `authorization` written as they are on the configuration of the check: authz-pep's own (3.0.3 and
+# 3.2.0, of API Management 4.13 and 4.14)
+CHECK_KEYS = ("agentIdentityResolution", "denyStatus", "denyMessage")
 KINDS = {"mcp-proxy": "MCP proxy", "studio": "MCP studio"}
 KINDS_PLURAL = {"MCP proxy": "MCP proxies", "MCP studio": "MCP studios"}   # of the label of a subscription's record
 # The keys of a studio's file that give its protocol versions, one of the two: which one depends on the build, and a release
@@ -180,9 +185,9 @@ def flow_of(api, name, studio):
 
 def authorization_flow(api, authorization, studio):
     """The 'FGA Authorization' flow made to read the call: an assign-attributes step before the check puts the call's
-    arguments where the check can read them, and the check is given the attributes of the person and the context it
-    judges. Written over the flow as the switch made it, step by step, so that what the file does not say is kept.
-    Whether anything changed."""
+    arguments where the check can read them, and the check is given the attributes of the person, the context it judges
+    and the keys of CHECK_KEYS the file gives. Written over the flow as the switch made it, step by step, so that what the
+    file does not say is kept. Whether anything changed."""
     steps = flow_of(api, FGA_FLOW, studio).setdefault("request", [])
     check = next((s for s in steps if s.get("policy") == PEP), None)
     if check is None:
@@ -212,10 +217,10 @@ def authorization_flow(api, authorization, studio):
         if entries is not None and configuration.get(key) != entries:
             configuration[key] = entries
             changed = True
-    resolution = authorization.get("agentIdentityResolution")
-    if resolution is not None and configuration.get("agentIdentityResolution") != resolution:
-        configuration["agentIdentityResolution"] = resolution
-        changed = True
+    for key in CHECK_KEYS:
+        if authorization.get(key) is not None and configuration.get(key) != authorization[key]:
+            configuration[key] = authorization[key]
+            changed = True
     return changed
 
 
@@ -264,13 +269,24 @@ def jwt_security(agents):
 
 
 def read_authorization(spec, studio):
-    """The `authorization` of a studio's file, checked before anything is made."""
+    """The `authorization` of a studio's file, checked before anything is made. A file with `plan` switches its check with
+    `fga`, so its `authorization` only says how the check that `fga: true` turns on judges, without `enabled`."""
     authorization = spec.get("authorization")
-    if authorization is not None and not isinstance(authorization, dict):
+    if authorization is None:
+        return
+    if not isinstance(authorization, dict):
         raise SeedError(f"MCP studio {studio}: authorization is a mapping")
-    resolution = (authorization or {}).get("agentIdentityResolution")
+    resolution, status, message = (authorization.get(key) for key in ("agentIdentityResolution", "denyStatus", "denyMessage"))
     if resolution is not None and not isinstance(resolution, bool):
         raise SeedError(f"MCP studio {studio}: authorization.agentIdentityResolution is true or false")
+    if status is not None and (isinstance(status, bool) or not isinstance(status, int) or not 400 <= status <= 499):
+        raise SeedError(f"MCP studio {studio}: authorization.denyStatus is an HTTP status from 400 to 499")   # authz-pep's schema
+    if message is not None and not isinstance(message, str):
+        raise SeedError(f"MCP studio {studio}: authorization.denyMessage is read as {type(message).__name__}, not as text: "
+                        "quote it")
+    if "access" not in spec and (spec.get("fga") is not True or "enabled" in authorization):
+        raise SeedError(f"MCP studio {studio}: a file with plan switches its check with fga: its authorization needs fga: true, "
+                        "and no enabled")
 
 
 def of_studio(api_id):
@@ -410,7 +426,9 @@ def check_category_keys(spec):
 
 
 def studio_check_flow(flow):
-    """The authorization and approval switches own their flows, even if one was renamed in the console."""
+    """The authorization and approval switches own their flows, even if one was renamed in the console. Agent Management
+    takes any flow whose request has an authz-pep step for the studio's check (5.2.1 and 6.0.1, of API Management 4.13 and
+    4.14): it shows the check on, and its switch deletes every such flow, so a custom one would not outlive a re-seed."""
     return flow.get("name") in (FGA_FLOW, APPROVAL_FLOW) or any(
         isinstance(step, dict) and step.get("policy") in (PEP, APPROVAL)
         for phase in FLOW_PHASES if isinstance(flow.get(phase), list) for step in flow[phase]
@@ -670,15 +688,13 @@ class McpProxies:
 
     def plain_studio(self, spec):
         """Created from the catalog's tools, and replaced when its file changed: its plan cannot be edited in place. Tools
-        someone changed are brought back to the file. Its checks are switched as its file says, then deployed, then its
-        applications are subscribed."""
+        someone changed are brought back to the file. Its checks are switched as its file says, and its `authorization`
+        written on the flow of its authorization check, then deployed, then its applications are subscribed."""
         name, path = spec["name"], spec["contextPath"]
         if "responseTemplates" in spec:
             raise SeedError(f"MCP studio {name}: responseTemplates is written for a studio built in steps (access), with the "
                             "flows it writes: give this one its access")
-        if "authorization" in spec:   # read by a studio built in steps, which writes its check's flow; this one only switches it
-            raise SeedError(f"MCP studio {name}: authorization is read for a studio built in steps (access); this one switches "
-                            "its check with fga")
+        read_authorization(spec, name)
         subscriptions = read_subscriptions(spec, name)
         read_analytics(spec, f"MCP studio {name}")   # read before anything is made, written by checks()
         body = {"name": name, "description": spec.get("description"), "contextPath": path, **protocol_versions(spec),

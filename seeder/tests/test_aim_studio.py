@@ -829,14 +829,19 @@ class WhatItNeeds(Studios):
         aim_proxies.check()
 
     def test_custom_flows_leave_the_generated_checks_to_their_switches(self):
-        for flows, message in (("[{name: FGA Authorization}]", "authorization and human approval"),
-                               ("[{name: Renamed, request: [{policy: human-approval}]}]", "authorization and human approval"),
-                               ("[{name: Guardrails, id: server-id}]", "without a platform id"),
-                               ("[{name: Guardrails}, {name: Guardrails}]", "names must be unique"),
-                               ("[{name: Guardrails, request: {policy: x}}]", "a list of mappings"),
-                               ("[{name: Guardrails, request: [x]}]", "a list of mappings")):
-            with self.subTest(flows=flows):
-                self.file(STUDIO + f"\nflows: {flows}\n")
+        # Agent Management takes a flow with an authz-pep step for the check, which its switch deletes, in either shape
+        unchecked = OLD_STUDIO.replace("fga: true", "fga: false")
+        for (flows, message), base in itertools.product((
+                ("[{name: FGA Authorization}]", "authorization and human approval"),
+                ("[{name: Renamed, request: [{policy: human-approval}]}]", "authorization and human approval"),
+                ("[{name: Tool authorization, request: [{policy: authz-pep, configuration: {denyMessage: Not yours}}]}]",
+                 "authorization and human approval"),
+                ("[{name: Guardrails, id: server-id}]", "without a platform id"),
+                ("[{name: Guardrails}, {name: Guardrails}]", "names must be unique"),
+                ("[{name: Guardrails, request: {policy: x}}]", "a list of mappings"),
+                ("[{name: Guardrails, request: [x]}]", "a list of mappings")), (STUDIO, unchecked)):
+            with self.subTest(flows=flows, shape="access" if base == STUDIO else "plan"):
+                self.file(base + f"\nflows: {flows}\n")
                 with self.assertRaisesRegex(common.SeedError, message):
                     aim_proxies.check()
                 self.assertEqual(self.platform.calls, [])
@@ -947,6 +952,31 @@ class OldShape(Studios):
         self.assertEqual(self.changes(), [("POST", "/apis/studio-1/deployments")])
         self.again()
         self.assertEqual(self.changes(), [])
+
+    def test_its_authorization_is_written_on_the_flow_of_the_check_that_fga_turns_on(self):
+        self.env(GATEWAY_INTERNAL_URL=None)
+        self.file(OLD_STUDIO + "authorization:\n  denyStatus: 404\n  denyMessage: Not a tool of your team\n"
+                  "  subject: {team: \"{#context.attributes['jwt.claims']['team']}\"}\n")
+        self.seed()
+        [flow] = [f for f in self.the_api()["flows"] if f["name"] == "FGA Authorization"]
+        check = flow["request"][-1]["configuration"]
+        self.assertEqual((check["denyStatus"], check["denyMessage"], check["subjectPropertiesExpr"], check["resourceType"]),
+                         (404, "Not a tool of your team", [{"name": "team", "value": "{#context.attributes['jwt.claims']['team']}"}],
+                          "MCPTool"))
+        self.assertEqual(self.changes(), [("POST", "/mcp-studios"), ("PUT", "/mcp-studios/studio-1/fga"), ("PUT", "/apis/studio-1"),
+                                          ("POST", "/apis/studio-1/deployments")])
+        self.again()
+        self.assertEqual(self.changes(), [])
+        check["denyMessage"] = "Forbidden"   # someone changed it in the console
+        self.again()
+        self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
+        self.assertEqual(self.the_flow("FGA Authorization")["request"][-1]["configuration"]["denyMessage"], "Not a tool of your team")
+
+    def test_an_authorization_that_switches_the_check_stops_the_seed_before_anything_is_made(self):
+        self.file(OLD_STUDIO + "authorization: {enabled: true, denyStatus: 404}\n")
+        with self.assertRaisesRegex(common.SeedError, "^MCP studio Old studio: a file with plan switches its check with fga"):
+            self.seed()
+        self.assertEqual(self.world.studios, {})
 
     def test_one_replaced_whose_answer_was_lost_is_the_seeds_at_the_next_run(self):
         self.seed()
@@ -1224,7 +1254,9 @@ class Subscriptions(Studios):
                 ("subscriptions: [{application: A, apiKey: ''}]", "the apiKey of A is empty"),
                 ("subscriptions: [{application: A, plan: 3}]", "the plan of A is the name of a plan"),
                 ("authorization: {agentIdentityResolution: true}",
-                 "^MCP studio Kazoo operations: authorization is read for a studio built in steps"),
+                 "^MCP studio Kazoo operations: a file with plan switches its check with fga: its authorization needs fga: true"),
+                ("authorization: {denyStatus: 200}", "^MCP studio Kazoo operations: authorization.denyStatus is an HTTP status from 400"),
+                ("authorization: {denyMessage: 404}", "^MCP studio Kazoo operations: authorization.denyMessage is read as int, not as text"),
                 ("responseTemplates: {GAPL_AUTHZ: {'*/*': {statusCode: 200}}}",
                  "^MCP studio Kazoo operations: responseTemplates is written for a studio built in steps")):
             with self.subTest(text=text), self.assertRaisesRegex(common.SeedError, message):
