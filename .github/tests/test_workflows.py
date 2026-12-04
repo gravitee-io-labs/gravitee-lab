@@ -126,7 +126,15 @@ class E2ETest(unittest.TestCase):
 
     def test_the_commit_is_checked_by_the_same_step_where_it_holds_the_license_as_where_the_shell_tests_run_it(self):
         marker = "The change is the one that was read"
-        self.assertEqual(*(re.sub(r"(?m)^\s*#.*\n", "", step_with(self.jobs[name], marker)) for name in ("plan", "e2e")))
+        runners = ("plan", "manifests", "e2e")   # every job that runs the change's code
+        texts = {re.sub(r"(?m)^\s*#.*\n", "", step_with(self.jobs[name], marker)) for name in runners}
+        self.assertEqual(len(texts), 1, "the same step in each")
+        for name in runners:
+            with self.subTest(job=name):
+                found = steps(self.jobs[name])
+                check = next(i for i, one in enumerate(found) if marker in one)
+                first = next(i for i, one in enumerate(found) if "lab/" in one and "actions/checkout@" not in one)
+                self.assertLess(check, first, "the commit is checked before any of its code runs")
 
     def test_only_the_night_may_write(self):
         writers = [name for name, body in self.jobs.items() if re.search(r"(?m)^\s+[a-z-]+: write$", body)]
