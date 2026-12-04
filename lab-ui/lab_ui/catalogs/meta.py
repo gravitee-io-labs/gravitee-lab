@@ -1,17 +1,21 @@
-"""The x-gravitee block of a compose text, read and changed as a block: its top-level keys, in block style or in flow style (on
-one line or several), the way YAML reads them. A key is never looked for by a pattern over the whole file, since the same words
-may be in a value, a comment or another block of a file someone else wrote. Only the keys the Lab writes are changed here
-(`copy_of`, `private_from`, `private_id`); their values are text.
+"""A top-level block of a YAML text (the x-gravitee block of a compose file, or x-gravitee-catalog of catalog.yml), read and
+changed as a block: its top-level keys, in block style or in flow style (on one line or several), the way YAML reads them. A key
+is never looked for by a pattern over the whole file, since the same words may be in a value, a comment or another block of a file
+someone else wrote. Only the keys the Lab writes are changed here: `copy_of`, `private_from` and `private_id` of x-gravitee, whose
+values are text, and `lab` of catalog.yml's block, written as a literal number.
 
+    keys(text)                  the top-level keys of the x-gravitee block, as written; [] when there is none or it is an alias
     value(text, key)            the value of `key` in the block, unquoted, or None
     drop(text, key, override)   the text without `key` in the block; with `override`, a block that takes keys from elsewhere (`<<:`,
                                 or the whole block an alias) says `key: ""`, which wins over what it takes
     put(text, key, value)       the text with `key: "value"` first in the block; None when there is no block
+    replaced(text, key, literal, name)
+                                the text with `key` of the block `name` written as `literal`, what follows it on its line kept;
+                                None when it cannot be changed safely
 """
 
 import re
 
-HEAD = re.compile(r"""(?m)^(?:"x-gravitee"|'x-gravitee'|x-gravitee)[ \t]*:""")
 ANCHOR = re.compile(r"[ \t]*(?:&[^\s{\[,]+[ \t]*)?")
 MERGE = "<<"
 
@@ -132,7 +136,7 @@ def _name_at(text, index, end):
 
 
 def _head(name):
-    return HEAD if name == "x-gravitee" else re.compile(rf"""(?m)^(?:"{re.escape(name)}"|'{re.escape(name)}'|{re.escape(name)})[ \t]*:""")
+    return re.compile(rf"""(?m)^(?:"{re.escape(name)}"|'{re.escape(name)}'|{re.escape(name)})[ \t]*:""")
 
 
 def _block(text, name="x-gravitee"):
