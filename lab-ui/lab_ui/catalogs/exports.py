@@ -548,7 +548,8 @@ def _said_origins(folder: Path):
 
 def _requires(text, needed):
     """catalog.yml with the catalogs `needed` ([(ns, name, url, min)]) in its requires.catalogs, as an export writes them."""
-    rows = "".join(f'      {ns}:\n        name: "{name}"\n        url: {url}\n        min: {least}\n' for ns, name, url, least in needed)
+    rows = "".join(f'      {ns}:\n        name: {json.dumps(name, ensure_ascii=False)}\n        url: {url}\n        min: {least}\n'
+                   for ns, name, url, least in needed)
     head = "\n  requires:\n    catalogs:\n"
     if head in text:
         return text.replace(head, head + rows, 1)
@@ -570,7 +571,7 @@ def _reuse(folder: Path, top):
             continue
         held = registry.lock_of(ns)
         least = held.get("version") if re.fullmatch(r"\d+\.\d+\.\d+", str(held.get("version") or "")) else "0.1.0"
-        needed[ns] = (ns, str(held.get("name") or ns).replace('"', "'"), url, least)
+        needed[ns] = (ns, str(held.get("name") or ns), url, least)
         table.append((f"{paths.CATALOGS_DIR}/{top}/{rel}", f"{paths.CATALOGS_DIR}/{ns}/{rel}"))
         gone.append(rel)
         reused.append({"name": str(one.get("name") or item), "catalog": str(held.get("name") or ns)})
