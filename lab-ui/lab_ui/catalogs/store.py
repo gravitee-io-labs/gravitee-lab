@@ -64,7 +64,7 @@ RELEASES = "refs/lab/releases/"
 _RELEASE = re.compile(r"v([0-9]{1,9})\.([0-9]{1,9})\.([0-9]{1,9})")
 _RECORD = re.compile(rb"(\d{6}) (?:blob|commit|tree) ([0-9a-f]{40}) +(-|\d+)\t(.*)", re.S)
 _PROGRESS = re.compile(r"(?:Receiving|Unpacking) objects:\s+(\d+)%")
-_RECEIVED = re.compile(r"\),\s+([\d.]+)\s+(bytes|KiB|MiB|GiB|TiB)")
+_RECEIVED = re.compile(r"\),\s+(\d+(?:\.\d+)?)\s+(bytes|KiB|MiB|GiB|TiB)")
 _UNITS = {"bytes": 1, "KiB": 1024, "MiB": MIB, "GiB": 1024 * MIB, "TiB": 1024 * 1024 * MIB}
 
 
@@ -180,8 +180,8 @@ def size(store) -> int:
 def parse_progress(line: str) -> Optional[Tuple[float, Optional[int]]]:
     """(fraction, bytes received) of a line of git's progress, or None when it is not the download's line. `Receiving
     objects` (a large pack) and `Unpacking objects` (a small one) are the download; the bytes are known once git
-    reports them."""
-    found = _PROGRESS.search(line)
+    reports them. Only git's own line counts, at the start: a line of the remote (`remote: ...`) is text it chose."""
+    found = _PROGRESS.match(line)
     if not found:
         return None
     received = _RECEIVED.search(line[found.end():])
