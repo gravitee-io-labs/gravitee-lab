@@ -303,7 +303,6 @@ def move(kind, uid, together, allow=False):
             warnings.append(service.remove(ns, keep_settings=False).get("warning"))   # what it held moved: nothing of it is kept
         else:   # the import stays, with its other items: what is said to remove is the moved item's own folder
             warnings += [STUCK.format(where=f"{paths.IMPORTS_DIR}/{ns}/{rel}") for rel in stuck]
-        project.forget()
     warning = " ".join(one for one in warnings if one)
     return {"moved": [{"kind": k, "id": f"{paths.LOCAL}/{_slug(one)}"} for k, one in moving], "id": f"{paths.LOCAL}/{_slug(uid)}",
             **({"warning": warning} if warning else {})}
