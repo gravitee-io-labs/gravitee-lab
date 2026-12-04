@@ -83,7 +83,7 @@ def ids(call):
 
 def checks(flow):
     """Whether Agent Management takes a flow for the studio's authorization check: any flow whose request has an authz-pep
-    step, whatever its name (McpFgaFlows.isFga and McpProxyAdapter.detectFgaEnabled, AIM 5.2.1 and 6.0.1)."""
+    step, whatever its name (McpFgaFlows.isFga and McpProxyAdapter.detectFgaEnabled, AIM 5.0.10, 5.2.1 and 6.0.1)."""
     return any(step.get("policy") == "authz-pep" for step in flow.get("request") or [])
 
 
@@ -953,31 +953,6 @@ class OldShape(Studios):
         self.again()
         self.assertEqual(self.changes(), [])
 
-    def test_its_authorization_is_written_on_the_flow_of_the_check_that_fga_turns_on(self):
-        self.env(GATEWAY_INTERNAL_URL=None)
-        self.file(OLD_STUDIO + "authorization:\n  denyStatus: 404\n  denyMessage: Not a tool of your team\n"
-                  "  subject: {team: \"{#context.attributes['jwt.claims']['team']}\"}\n")
-        self.seed()
-        [flow] = [f for f in self.the_api()["flows"] if f["name"] == "FGA Authorization"]
-        check = flow["request"][-1]["configuration"]
-        self.assertEqual((check["denyStatus"], check["denyMessage"], check["subjectPropertiesExpr"], check["resourceType"]),
-                         (404, "Not a tool of your team", [{"name": "team", "value": "{#context.attributes['jwt.claims']['team']}"}],
-                          "MCPTool"))
-        self.assertEqual(self.changes(), [("POST", "/mcp-studios"), ("PUT", "/mcp-studios/studio-1/fga"), ("PUT", "/apis/studio-1"),
-                                          ("POST", "/apis/studio-1/deployments")])
-        self.again()
-        self.assertEqual(self.changes(), [])
-        check["denyMessage"] = "Forbidden"   # someone changed it in the console
-        self.again()
-        self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
-        self.assertEqual(self.the_flow("FGA Authorization")["request"][-1]["configuration"]["denyMessage"], "Not a tool of your team")
-
-    def test_an_authorization_that_switches_the_check_stops_the_seed_before_anything_is_made(self):
-        self.file(OLD_STUDIO + "authorization: {enabled: true, denyStatus: 404}\n")
-        with self.assertRaisesRegex(common.SeedError, "^MCP studio Old studio: a file with plan switches its check with fga"):
-            self.seed()
-        self.assertEqual(self.world.studios, {})
-
     def test_one_replaced_whose_answer_was_lost_is_the_seeds_at_the_next_run(self):
         self.seed()
         self.file(OLD_STUDIO.replace("tool: getCustomer", "tool: searchCustomers"))
@@ -986,46 +961,75 @@ class OldShape(Studios):
         self.assertEqual([x["id"] for x in common.created() if x["kind"] == "studio"], list(self.world.studios))
 
 
-class AgentIdentity(Studios):
-    """authz-pep 3.0.2 puts the agent the token names in the context only with `agentIdentityResolution` on (off by default):
-    a policy that reads `context.agent` needs it."""
+class CheckKeys(Studios):
+    """The keys of `authorization` written on the check's own configuration (aim_proxies.CHECK_KEYS), in either shape: a file
+    with `access`, and a file with `plan` whose `fga: true` turns the check on. authz-pep 3.0.2 puts the agent the token names
+    in the context only with `agentIdentityResolution` on (off by default): a policy that reads `context.agent` needs it.
+    `denyStatus` and `denyMessage` are what a refused call gets."""
 
-    def with_resolution(self, value="true"):
-        self.file(STUDIO.replace("authorization:\n  enabled: true\n",
-                                 f"authorization:\n  enabled: true\n  agentIdentityResolution: {value}\n"))
+    KEYS = "  agentIdentityResolution: true\n  denyStatus: 404\n  denyMessage: Not a tool of your team\n"
+    WRITTEN = {"agentIdentityResolution": True, "denyStatus": 404, "denyMessage": "Not a tool of your team"}
+
+    def with_keys(self, keys=KEYS, shape="access"):
+        if shape == "access":
+            self.file(STUDIO.replace("authorization:\n  enabled: true\n", f"authorization:\n  enabled: true\n{keys}"))
+        else:   # with the subject of STUDIO: the rest of `authorization` is written as in a file with access
+            subject = STUDIO[STUDIO.index("  subject:\n"):STUDIO.index("  context:\n")]
+            self.file(OLD_STUDIO + f"authorization:\n{keys}{subject}")
 
     def check(self):
         return self.the_flow("FGA Authorization")["request"][-1]["configuration"]
 
-    def test_the_check_resolves_the_agent_when_the_file_says_so(self):
-        self.with_resolution()
-        self.seed()
-        self.assertIs(self.check()["agentIdentityResolution"], True)
-        self.assertEqual(len(self.platform.sent("PUT", V2 + "/apis/studio-1")), 1, "written with the other edits of the flow")
+    def test_the_check_takes_the_keys_the_file_gives(self):
+        for shape in ("access", "plan"):
+            with self.subTest(shape=shape):
+                self.setUp()
+                self.with_keys(shape=shape)
+                self.seed()
+                self.assertEqual({key: self.check()[key] for key in aim_proxies.CHECK_KEYS}, self.WRITTEN)
+                self.assertEqual(self.check()["subjectPropertiesExpr"], WANTED_SUBJECT)
+                self.assertEqual(self.check()["resourceType"], "MCPTool", "what the file does not say is kept")
+                self.assertEqual(len(self.platform.sent("PUT", V2 + "/apis/studio-1")), 1, "written in the one update of the API")
 
-    def test_a_file_that_says_nothing_leaves_the_switch_as_the_platform_wrote_it(self):
+    def test_a_file_that_says_nothing_leaves_the_check_as_the_platform_wrote_it(self):
         self.seed()
         self.assertNotIn("agentIdentityResolution", self.check())
+        self.assertNotIn("denyMessage", self.check())
+        self.assertEqual(self.check()["denyStatus"], 403)
 
-    def test_a_second_run_writes_nothing_and_a_resolution_someone_turned_off_is_turned_on_again(self):
-        self.with_resolution()
-        self.run_twice()
-        self.assertEqual(self.changes(), [])
-        self.check()["agentIdentityResolution"] = False
-        self.again()
-        self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
-        self.assertIs(self.check()["agentIdentityResolution"], True)
+    def test_a_second_run_writes_nothing_and_a_key_someone_changed_is_put_back(self):
+        for shape in ("access", "plan"):
+            with self.subTest(shape=shape):
+                self.setUp()
+                self.with_keys(shape=shape)
+                self.run_twice()
+                self.assertEqual(self.changes(), [])
+                self.check().update(agentIdentityResolution=False, denyMessage="Forbidden")   # in the console
+                self.again()
+                self.assertEqual(self.changes(), [("PUT", "/apis/studio-1"), ("POST", "/apis/studio-1/deployments")])
+                self.assertEqual({key: self.check()[key] for key in aim_proxies.CHECK_KEYS}, self.WRITTEN)
 
-    def test_a_file_may_turn_it_off(self):
-        self.with_resolution("false")
+    def test_a_file_may_turn_the_resolution_off(self):
+        self.with_keys("  agentIdentityResolution: false\n")
         self.seed()
         self.assertIs(self.check()["agentIdentityResolution"], False)
 
-    def test_a_value_that_is_not_true_or_false_stops_the_seed_before_anything_is_made(self):
-        self.with_resolution("'yes'")
-        with self.assertRaisesRegex(common.SeedError, "^MCP studio Customer desk: authorization.agentIdentityResolution is true or false$"):
-            self.seed()
-        self.assertEqual(self.world.studios, {})
+    def test_what_the_check_does_not_take_stops_the_seed_before_anything_is_made(self):
+        for shape, keys, message in (
+                ("access", "  agentIdentityResolution: 'yes'\n",
+                 "^MCP studio Customer desk: authorization.agentIdentityResolution is true or false$"),
+                ("access", "  denyStatus: 200\n", "^MCP studio Customer desk: authorization.denyStatus is an HTTP status from 400 to 499$"),
+                ("access", "  denyStatus: true\n", "authorization.denyStatus is an HTTP status from 400 to 499$"),
+                ("access", "  denyStatus: '403'\n", "authorization.denyStatus is an HTTP status from 400 to 499$"),
+                ("access", "  denyMessage: 404\n", "^MCP studio Customer desk: authorization.denyMessage is read as int, not as text: quote it$"),
+                # a file with plan switches its check with fga, and Agent Management with a flow of its own
+                ("plan", "  enabled: true\n  denyStatus: 404\n",
+                 "^MCP studio Old studio: a file with plan switches its check with fga: its authorization needs fga: true, and no enabled$")):
+            with self.subTest(keys=keys):
+                self.with_keys(keys, shape)
+                with self.assertRaisesRegex(common.SeedError, message):
+                    self.seed()
+                self.assertEqual(self.world.studios, {})
 
 
 class EditedTools(Studios):
@@ -1255,8 +1259,6 @@ class Subscriptions(Studios):
                 ("subscriptions: [{application: A, plan: 3}]", "the plan of A is the name of a plan"),
                 ("authorization: {agentIdentityResolution: true}",
                  "^MCP studio Kazoo operations: a file with plan switches its check with fga: its authorization needs fga: true"),
-                ("authorization: {denyStatus: 200}", "^MCP studio Kazoo operations: authorization.denyStatus is an HTTP status from 400"),
-                ("authorization: {denyMessage: 404}", "^MCP studio Kazoo operations: authorization.denyMessage is read as int, not as text"),
                 ("responseTemplates: {GAPL_AUTHZ: {'*/*': {statusCode: 200}}}",
                  "^MCP studio Kazoo operations: responseTemplates is written for a studio built in steps")):
             with self.subTest(text=text), self.assertRaisesRegex(common.SeedError, message):

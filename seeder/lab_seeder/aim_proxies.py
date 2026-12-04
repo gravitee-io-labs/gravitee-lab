@@ -89,8 +89,8 @@ V4_PLAN_READ_ONLY = ("id", "apiId", "createdAt", "updatedAt", "publishedAt", "cl
 FGA_FLOW, APPROVAL_FLOW = "FGA Authorization", "Human approval"
 PEP, ASSIGN, APPROVAL = "authz-pep", "policy-assign-attributes", "human-approval"
 FLOW_PHASES = ("request", "response", "publish", "subscribe")
-# The keys of a file's `authorization` written as they are on the configuration of the check: authz-pep's own (3.0.3 and
-# 3.2.0, of API Management 4.13 and 4.14)
+# The keys of a file's `authorization` written as they are on the configuration of the check: authz-pep's own, in the
+# schema of 3.0.2 to 3.2.0, which API Management 4.13.0 to 4.14.3 embed
 CHECK_KEYS = ("agentIdentityResolution", "denyStatus", "denyMessage")
 KINDS = {"mcp-proxy": "MCP proxy", "studio": "MCP studio"}
 KINDS_PLURAL = {"MCP proxy": "MCP proxies", "MCP studio": "MCP studios"}   # of the label of a subscription's record
@@ -427,8 +427,9 @@ def check_category_keys(spec):
 
 def studio_check_flow(flow):
     """The authorization and approval switches own their flows, even if one was renamed in the console. Agent Management
-    takes any flow whose request has an authz-pep step for the studio's check (5.2.1 and 6.0.1, of API Management 4.13 and
-    4.14): it shows the check on, and its switch deletes every such flow, so a custom one would not outlive a re-seed."""
+    takes any flow whose request has an authz-pep step for the studio's check (5.0.10, 5.2.1 and 6.0.1, of API Management
+    4.13.0, 4.13.13 and 4.14.3): it shows the check on, and switching the check deletes every such flow, so a custom one
+    would go each time a run or a person switches it."""
     return flow.get("name") in (FGA_FLOW, APPROVAL_FLOW) or any(
         isinstance(step, dict) and step.get("policy") in (PEP, APPROVAL)
         for phase in FLOW_PHASES if isinstance(flow.get(phase), list) for step in flow[phase]

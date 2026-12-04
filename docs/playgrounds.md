@@ -627,16 +627,20 @@ These keys serve the lessons:
   file may not name, or one a person added in the console; a flow of the file whose name such a flow holds stops the seed.
   A studio made again starts with no flows of the seed. A flow of the file with an `authz-pep` step stops the seed before
   any change, in either shape: Agent Management takes any flow whose request has one for the studio's authorization check,
-  shows the check on, and deletes every such flow when the check is switched, so a custom one would be deleted and written
-  again on every run. Switch the check with `fga` or `authorization.enabled`, and say how it judges with `authorization`.
+  so the console shows the check on, and switching the check deletes every such flow. Beside a check that is off, every
+  run would delete it and write it again. Switch the check with `fga` or `authorization.enabled`, and say how it judges
+  with `authorization`.
 
-- `authorization` says how the authorization check judges a call, written over the `authz-pep` step of the platform's
-  `FGA Authorization` flow on every run that finds it different, so what it leaves out stays as the platform wrote it. `agentIdentityResolution: true`
-  makes the check put the agent the token names in the context (`context.agent`), which authz-pep 3.0.2 leaves out by
-  default. `denyStatus` (400 to 499, 403 by default) and `denyMessage` are the status and the text of a refused call; a
-  `GAPL_AUTHZ` template of `responseTemplates` answers in their place for the media types it names. A file with `access`
-  switches its check with `authorization.enabled`, on when `authorization` is given. A file with `plan` switches it with
-  `fga`, and takes `authorization` with `fga: true` only, without `enabled`:
+- `authorization` says how the authorization check judges a call. It is written over the `authz-pep` step of the
+  platform's `FGA Authorization` flow on every run that finds it different, and what it leaves out stays as the platform
+  wrote it. `attributes` sets attributes of the request in a step before the check, such as an argument of the call;
+  `subject` and `context` are the attributes of the person and the context the check judges, each a mapping of names to
+  expressions. `agentIdentityResolution: true` makes the check put the agent the token names in the context
+  (`context.agent`), which authz-pep 3.0.2 leaves out by default. `denyStatus` (400 to 499, 403 by default) and
+  `denyMessage` are the status and the text of a refused call; in a file with `access`, a `GAPL_AUTHZ` template of
+  `responseTemplates` answers in their place for the media types it names. A file with `access` switches its check with
+  `authorization.enabled`, on when `authorization` is given. A file with `plan` switches it with `fga`, and takes
+  `authorization` with `fga: true` only, without `enabled`:
 
   ```yaml
   fga: true
