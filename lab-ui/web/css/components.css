@@ -162,7 +162,7 @@ input:is([type="checkbox"], [type="radio"]):disabled { cursor: default; }
 
 /* PILL: the one badge of a status or a label (Running, Pre-release, Apply needed, Connected). 24 px high, 10 px at its sides, 6 px
    between its parts: a leading dot or icon, its word, a trailing information mark when it opens an explanation (then the pill is the
-   button). Tones: neutral (none), ok, warn, err, info, each its soft fill, its foreground and a line of its own. The pill with a leading
+   button). Tones: neutral (none), ok, warn, err, each its soft fill, its foreground and a line of its own. The pill with a leading
    dot is .state, below. */
 .pill, .state {
   --pill-bg: var(--surface-2); --pill-fg: var(--text-2); --pill-line: var(--border-strong);
@@ -474,7 +474,7 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
 
 /* NOTICE: what is wrong with the lab, above every page, one callout for each fact (the banner, sidebar.js): its icon, its headline, a
    short summary that a popover explains, its action at the right. 44 px with a button; the words wrap first, the button keeps its size.
-   Tones: warn, err, info, and calm (neutral) for a fact that is no problem (the platform is stopped). */
+   Tones: warn, err, and calm (neutral) for a fact that is no problem (the platform is stopped). */
 .banner { display: grid; gap: var(--sp-2); margin-top: var(--sp-5); }
 .notice {
   --n-bg: var(--warn-soft); --n-fg: var(--warn); --n-line: var(--warn-line);
@@ -503,7 +503,6 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
 
 .table-wrap { overflow: auto; border-top: 1px solid var(--border); }
 .table { width: 100%; border-collapse: collapse; }
-/* The name of a column: of a table, a list, the Stack, a panel, a guide's table, the Dashboard's */
 /* TABLES: one family for the card tables of every page (the lists, Containers, Images, the Dashboard, Gravitee Cloud). The head of the
    columns is 32 px of caption (12 px, medium, muted, sentence case); a group of rows opens with a band (.stack-sep, the Dashboard's
    .dash-sub); rows are 56, 48 or 40 px for one kind, cells centered on the row, hairlines between rows, a hover that tints. The first
@@ -808,7 +807,7 @@ p.panel-row { padding-block: 9px; }
 .combo-group { position: sticky; top: 0; z-index: 1; margin: 0 -4px; padding: 10px 14px 4px; background: var(--surface); }
 .combo-list > :first-child:not(.combo-group) { margin-top: 4px; }
 /* A title inside a group: a part of it, under a hairline, quieter than the group's own */
-.combo-subgroup { margin: 6px 0 0; padding: 10px 14px 4px 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-1); font-weight: var(--fw-1); line-height: var(--lh-1); }   /* in line with the names of the options, lighter than the group's title */
+.combo-subgroup { margin: 6px 0 0; padding: 10px 14px 4px 40px; border-top: 1px solid var(--border); color: var(--muted); font-size: var(--fs-1); font-weight: var(--fw-1); line-height: var(--lh-1); }   /* in line with the names of the options */
 .combo-option {
   display: flex; align-items: center; gap: 8px; min-height: var(--h-option); padding: 0 10px; border-radius: var(--r-inner); cursor: pointer;
 }

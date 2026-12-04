@@ -1044,7 +1044,6 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .license { flex: 1; min-height: 0; display: grid; grid-template-columns: 430px minmax(0, 1fr); --label: 96px; }
 /* Its facts: the label and value lines of a dialog, each on one line */
 .license > .facts { margin: 0; padding: var(--pad); gap: 10px; border-right: 1px solid var(--border); align-content: start; overflow: auto; }
-/* Without a license model there are no packs: the facts alone, in a dialog of their size */
 /* With no license: one line, then two cards of one height whose buttons sit at the same line at the bottom */
 .license.none { grid-template-columns: minmax(0, 1fr); align-content: start; }
 .license.none .license-packs, .license.none > .facts { display: none; }
@@ -1058,6 +1057,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .cta-icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--r-control); background: var(--surface-2); color: var(--text-2); }
 .cta-actions { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: auto; padding-top: var(--sp-2); }
 @media (max-width: 640px) { .license-cta { grid-template-columns: minmax(0, 1fr); } }
+/* Without a license model there are no packs: the facts alone, in a dialog of their size */
 .license-dialog.compact { width: min(680px, calc(100vw - 48px)); height: fit-content; max-height: calc(100dvh - 48px); }
 .license-dialog.compact .license { grid-template-columns: minmax(0, 1fr); }
 .license-dialog.compact .license > .facts { border-right: 0; }
