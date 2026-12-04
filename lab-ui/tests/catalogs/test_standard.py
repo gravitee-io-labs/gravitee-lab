@@ -595,6 +595,8 @@ class Drift(Case):
         self.assertEqual([each.message for each in found if each.code == "SD09"], [".github/dependabot.yml has no cooldown. Fix: add it."])
         good = withactions + "    cooldown:\n      default-days: 7\n"
         self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": good.encode()}) if each.code == "SD09"], [])
+        crlf = good.replace("\n", "\r\n")
+        self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": crlf.encode()}) if each.code == "SD09"], [])
         quoted = good.replace("package-ecosystem: github-actions", "package-ecosystem: 'github-actions' # actions")
         self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": quoted.encode()}) if each.code == "SD09"], [])
         cooldown_for_pip_only = mine + "    cooldown:\n      default-days: 7\n" + "  - package-ecosystem: github-actions\n    directory: /\n"
@@ -1270,6 +1272,14 @@ class Upgrading(Case):
         self.assertEqual(found["lab"], {"ref": lab.git("rev-parse", "HEAD").strip(), "repository": "acme/gravitee-lab"})
         self.assertEqual((repo.root / "README.md").read_bytes(), b"# mine\n")
         self.assertEqual(standard.drift(FolderTree(repo.root)), [])
+
+    def test_adopt_with_a_lab_checkout_that_has_no_release_says_to_fetch_its_tags(self):
+        lab = support.lab_checkout(self, on_origin=False)
+        repo = self.repo(files={"catalog.yml": render()["catalog.yml"]})
+        code, out, err = self.upgrade(repo, "--adopt", "--maintainers", "@acme/maintainers", "--write", lab=lab.root)
+        self.assertEqual(code, 2)
+        self.assertIn("git fetch --tags", err)
+        self.assertFalse((repo.root / ".github/standard.json").exists())
 
     def test_a_bad_lab_ref_is_refused(self):
         repo = self.repo()
