@@ -135,10 +135,9 @@ def _account(client, wanted):
 
 
 def _unique(name, records):
-    """An id made of the name, and a number when another platform has it."""
-    base = paths.slug(name)
-    if not base:
-        raise ValueError("The name needs a letter or a digit")
+    """An id made of the name ("platform" when the Cloud's name has no letter or digit a-z, 0-9: the person does not choose
+    it), and a number when another platform has it."""
+    base = paths.slug(name) or "platform"
     uid, number = base, 1
     while any(record["id"] == uid for record in records):
         number += 1

@@ -152,9 +152,11 @@ class Register(Platforms):
         address = self.served(lambda *asked: (200, json.dumps({"id": "acc", "name": "x" * 80}), None))
         self.assertEqual(platforms.add(address, "t", "acc")["name"], "x" * platforms.NAME_LIMIT)
 
-    def test_an_account_named_without_a_letter_or_a_digit_is_refused(self):
-        with self.assertRaisesRegex(ValueError, "needs a letter"):
-            self.add("!!")
+    def test_an_account_named_without_a_letter_or_a_digit_is_named_platform(self):
+        found = self.add("株式会社テスト")
+        self.assertEqual((found["id"], found["name"]), ("platform", "株式会社テスト"))
+        self.assertEqual(self.second("!!")["id"], "platform-2")
+        self.assertIn("PLATFORM_PLATFORM_TOKEN", envfiles.read(".env"))
 
     def test_a_name_is_used_once(self):
         """Whatever its case: the second is refused, nothing is kept. Another account, so that it is the name that is refused."""
