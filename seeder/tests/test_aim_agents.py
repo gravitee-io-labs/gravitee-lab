@@ -990,13 +990,20 @@ class ExternalProvider(Agents):
             ("DELETE", re.compile(PROVIDERS + "/[^/]+")): self.unregister,
             ("GET", re.compile(ENV + "/applications/[^/]+")):
                 lambda call: (200, self.apim_applications[call.path.rsplit("/", 1)[1]]),
-            ("GET", re.compile(ENV + "/applications/[^/]+/subscriptions")):
-                lambda call: (200, {"data": [{"id": "old-sub"}], "page": {"total_elements": 1}}),
+            ("GET", re.compile(ENV + "/applications/[^/]+/subscriptions")): self.subscriptions_of_application,
             ("DELETE", re.compile(ENV + "/applications/[^/]+")): self.archive,
         })
 
     read_identity = LinkedIdentity.read_identity
     unlink = LinkedIdentity.unlink
+
+    @staticmethod
+    def subscriptions_of_application(call):
+        """Those of the statuses asked, accepted ones alone by default, as APIM's v1 route answers."""
+        statuses = call.params.get("status", "ACCEPTED").split(",")
+        found = [s for s in ({"id": "old-sub", "status": "ACCEPTED"}, {"id": "paused-sub", "status": "PAUSED"})
+                 if s["status"] in statuses]
+        return 200, {"data": found, "page": {"total_elements": len(found)}}
 
     def associate(self, call):
         agent = agent_of(call)
@@ -1099,6 +1106,7 @@ class ExternalProvider(Agents):
         common.record("apim", "application", "applications", "Desk copilot app", "apim-old")
         common.record("apim", "application", "applications", "Other app", "apim-other")
         common.record("aim-proxies", "subscription", "subscriptions", "Desk copilot app → Customer desk (Agents)", "old-sub")
+        common.record("apim", "subscription", "subscriptions", "Desk copilot app → Orders (paused)", "paused-sub")
         aim_agents.seed()
         self.assertEqual(self.changed(), [("POST", PROVIDERS), ("DELETE", ENV + "/applications/apim-old"), ("POST", self.PATH),
                                           ("POST", SUBSCRIPTIONS)])

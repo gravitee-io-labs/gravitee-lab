@@ -363,7 +363,9 @@ class Agents:
             found = answer.json() if answer.status_code == 200 else {}
             if found.get("status") != "ACTIVE" or ((found.get("settings") or {}).get("app") or {}).get("client_id") != client_id:
                 continue
-            held = {s["id"] for s in items(self.g.v1.get(f"/applications/{x['id']}/subscriptions").json())}
+            # Every status that archiving ends, on APIM's largest page: the route lists accepted ones alone by default
+            held = {s["id"] for s in items(self.g.v1.get(f"/applications/{x['id']}/subscriptions",
+                                                         params={"status": ",".join(HELD), "size": 200}).json())}
             self.g.v1.delete(f"/applications/{x['id']}")
             forget(x, *[r for r in created() if r["kind"] == "subscription" and r["id"] in held])
             log(SECTION, f"✓ Application deleted: {x['name']}, whose client id {client_id} the agent '{agent_name}' takes")
