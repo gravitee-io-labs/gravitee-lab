@@ -485,19 +485,18 @@ def _unit(kind, uid, project, raw, context=None):
     meta = _meta(raw[path])   # not a mapping: the project says so, and nothing of it is read
     unit = project[f"{kind}s"][uid]
     inert = bool(unit.get("blocked"))   # it cannot start: it has no services in the project, and what it writes is read here
-    if inert and not unit.get("services"):
-        unit = {**unit, "services": _written(unit, raw)}
+    names = _own_services(unit, raw)
     yield from _metadata(kind, meta, project["categories"])
     yield from _level(meta.get("requires"))
     if not inert:
         yield from _together(project, _brings(unit))
-    yield from _images(raw[path], unit.get("services", []))
+    yield from _images(raw[path], names)
     if kind != "setup":
         yield from _readme(kind, uid)
     if kind == "playground":
         yield from _listing(meta)
-    yield from _restart(raw[path], unit.get("services", []))
-    yield from _labeled(raw[path], unit.get("services", []))
+    yield from _restart(raw[path], names)
+    yield from _labeled(raw[path], names)
     if kind == "addon":
         yield from _conflicts(unit)
         yield from _license(unit["requires"])
@@ -510,9 +509,12 @@ def _unit(kind, uid, project, raw, context=None):
         yield from _playground(unit, project, inert)
 
 
-def _written(unit, raw):
-    """The services a unit writes itself, as its file says them: a unit that cannot start has none in the project, but it is
-    still checked for what it wrote. Not the core's, and not those of the units it includes."""
+def _own_services(unit, raw):
+    """The services a unit defines itself: its services in the project, or, for a unit that cannot start (it has none
+    there), the ones its file writes, since it is still checked for what it wrote. Not the core's, and not those of the
+    units it includes."""
+    if unit.get("services") or not unit.get("blocked"):
+        return unit.get("services") or []
     core = set((raw.get(CORE_FILE) or {}).get("services") or {})
     theirs = {name for file in _included(unit) if file in raw for name in (raw[file].get("services") or {})}
     return [name for name in ((raw.get(unit["file"]) or {}).get("services") or {}) if name not in core | theirs]
@@ -550,7 +552,7 @@ def _publishers(project, raw, sharing=None, order=None):
     yield CORE_FILE, "platform", [], _published(core, core.get("services") or {})
     for unit in units:
         theirs = set().union(*(added.get(paths.unit_file("addon", uid), set()) for uid in brought(unit)))
-        names = unit["services"] or (_written(unit, raw) if unit.get("blocked") else [])
+        names = _own_services(unit, raw)
         yield unit["file"], unit["kind"], _brings(unit), _published(raw[unit["file"]], names) | (added[unit["file"]] - theirs)
 
 
@@ -667,15 +669,15 @@ def _within(path, root):
     return bool(path) and bool(root) and (path == root or path.startswith(root.rstrip("/") + "/"))
 
 
-def _geometry(unit, config, folder, declared, anchors):
-    """Where the paths of a unit's own services lead: a bind source or a build context that is neither in the unit's
+def _geometry(names, config, folder, declared, anchors):
+    """Where the paths of a unit's own services (`names`, `_own_services`) lead: a bind source or a build context that is neither in the unit's
     folder nor an anchor (the seeder, a plugin folder, and for a bind the folder of a unit it includes) is outside, which the
     policy refuses with its own line; this one says the fix. It is the copied `../../seeder`, three folders short, that would
     otherwise be a Compose error or an empty folder that Docker makes as root. What a service says why it takes
     (`host_access`) is the policy's. Only a path that a depth mistake could have made is told: one in the project, or one
     named like an anchor."""
     unit_root = os.path.realpath(folder)
-    for name in unit.get("services") or []:
+    for name in names:
         service = ((config or {}).get("services") or {}).get(name) or {}
         if name in declared:
             continue
@@ -1208,11 +1210,10 @@ def catalog_problems(ns, project=None, inputs=None):
             except RecursionError:   # a file nested deeper than anyone writes one: it is said, not left to stop the check
                 here.append("is nested too deep to be checked")
             if kind != "setup":
-                written = unit if unit.get("services") or not unit.get("blocked") else {**unit, "services": _written(unit, raw)}
                 roots = _roots(file, _included(unit), products)
                 said_why = _meta(raw.get(file)).get("host_access")
-                here += _geometry(written, (inputs.get("configs") or {}).get(file), ROOT / paths.unit_folder(kind, uid),
-                                  said_why if isinstance(said_why, dict) else {},
+                here += _geometry(_own_services(unit, raw), (inputs.get("configs") or {}).get(file),
+                                  ROOT / paths.unit_folder(kind, uid), said_why if isinstance(said_why, dict) else {},
                                   {**_anchors(products), "closure": roots["closure"]})
         found += [(where, line) for line in here]
     for problem in (project.get("catalog_problems") or {}).get(ns, ()):
@@ -1386,7 +1387,7 @@ def audit_units(ns, project, inputs):
         written = (raw.get(unit["file"]) or {}).get("services")
         if not isinstance(written, dict):
             continue
-        names = unit.get("services") or (_written(unit, raw) if unit.get("blocked") else [])
+        names = _own_services(unit, raw)
         folder = os.path.join(os.fspath(ROOT), posixpath.dirname(unit["file"]))
         rows.append({"kind": kind, "id": paths.split_ref(uid)[1], "file": unit["file"][len(base):],
                      "config": {"services": {name: _spelled(written[name], folder) for name in names

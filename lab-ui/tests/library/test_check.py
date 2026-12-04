@@ -1763,16 +1763,16 @@ class Authoring(Shared):
 
     def test_a_build_from_a_repository_is_no_folder_to_find(self):
         pinned = "https://example.invalid/app.git#" + "a" * 40
-        unit, folder = {"services": ["svc"]}, self.root / ".lab/catalogs/partner/addons/api"
+        names, folder = ["svc"], self.root / ".lab/catalogs/partner/addons/api"
         config = {"services": {"svc": {"build": {"context": pinned}}}}
         anchors = {"project": os.path.realpath(self.root), "seeder": os.path.realpath(self.root / "seeder"), "plugins": [],
                    "closure": []}
-        self.assertEqual(list(check._geometry(unit, config, folder, {}, anchors)), [])
+        self.assertEqual(list(check._geometry(names, config, folder, {}, anchors)), [])
         for context in ("git@example.invalid:team/app.git", "https://example.invalid/app.git#main"):
             config["services"]["svc"]["build"]["context"] = context
-            self.assertEqual(list(check._geometry(unit, config, folder, {}, anchors)), [], context)
+            self.assertEqual(list(check._geometry(names, config, folder, {}, anchors)), [], context)
         config["services"]["svc"]["build"]["context"] = str(self.root / "somewhere")
-        self.assertEqual(len(list(check._geometry(unit, config, folder, {}, anchors))), 1, "a folder of the project is not its own")
+        self.assertEqual(len(list(check._geometry(names, config, folder, {}, anchors))), 1, "a folder of the project is not its own")
 
     def test_a_unit_the_screen_refused_for_a_word_is_told_which_word(self):
         words = [line for line in self.said("partner", "addons/words/compose.yml") if line.startswith("env_file is refused")]
@@ -1834,13 +1834,13 @@ class FreshClone(Shared):
         self.assertEqual([line for line in said if "outside the folder" in line], [])
 
     def test_the_right_depth_is_still_told_for_a_folder_that_is_not_an_anchor(self):
-        unit, folder = {"services": ["hyssop-gateway"]}, self.root / ".lab/catalogs/partner/addons/hyssop"
+        names, folder = ["hyssop-gateway"], self.root / ".lab/catalogs/partner/addons/hyssop"
         config = {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/other")}]}}}
         anchors = {**check._anchors(project._plugin_folders()), "closure": []}
-        [said] = check._geometry(unit, config, folder, {}, anchors)
+        [said] = check._geometry(names, config, folder, {}, anchors)
         self.assertIn("is outside the folder of this unit", said)
         self.assertEqual(list(check._geometry(
-            unit, {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/apim")}]}}},
+            names, {"services": {"hyssop-gateway": {"volumes": [{"type": "bind", "source": str(self.root / "plugins/apim")}]}}},
             folder, {}, anchors)), [])
 
 
