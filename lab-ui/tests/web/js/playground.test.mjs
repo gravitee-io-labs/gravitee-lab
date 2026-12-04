@@ -880,7 +880,7 @@ test("with a record on This machine alone, Stop is today's: no place named", asy
 // --- Start, which stops another playground ------------------------------------------------------------------------------------------
 
 // The Start of This machine (no platform registered) of Acme Bakery, with `dialog` the plan the checks read and `offer` the start that
-// switches its images, if any. What it sent back once the dialogs are answered (`startsSent`): the bodies of its POST /start, none when
+// switches its images, if any. What it posts once the dialogs are answered (`startsSent`): the bodies of its POST /start, none when
 // canceled
 const BAKERY = { kind: "playground", id: "bank", name: "Acme Bakery" };
 async function startBakery(dialog, offer) {
