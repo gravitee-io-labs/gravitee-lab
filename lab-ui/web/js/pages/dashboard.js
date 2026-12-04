@@ -22,7 +22,7 @@ import { accountState } from "./platforms.js";
 import { gatewayList, gatewayCount, environmentStatus, gatewayCell } from "../platform/environments.js";
 import { connectAccount, perform } from "../platform/environment-actions.js";
 import { coreOf, onCloud, movable, runsControl, environmentControl, chooseCore, pickEnvironment } from "../platform/core-choice.js";
-import { KINDS as PLATFORMS, openReplaceToken } from "../dialogs/platform.js";
+import { KINDS as PLATFORMS, kindOf, openReplaceToken } from "../dialogs/platform.js";
 import { openSettings } from "../dialogs/editor.js";
 import { License } from "../dialogs/license.js";
 
@@ -263,7 +263,6 @@ function localRow(unit, state) {
 
 // --- Gravitee Cloud ---------------------------------------------------------------------
 
-const kindOf = (p) => PLATFORMS[p.kind] || Object.values(PLATFORMS)[0];
 const account = (p) => (p.name === kindOf(p).name ? "" : p.name);
 
 // A state whose reason is its popover: the word, then the server's sentence
