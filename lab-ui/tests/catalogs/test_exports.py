@@ -779,6 +779,14 @@ class Untrusted(Case):
         self.assertEqual(message, f"{exports.NOT_A_PLAYGROUND} Its folder, evil, is not the id of its catalog, other.")
         self.assertFalse((paths.ROOT / exports.IMPORTS_DIR / "evil").exists())
 
+    def test_an_archive_whose_compose_file_is_not_utf8_is_refused(self):
+        tickets = len(service.TICKETS)
+        data = zipped({"evil/catalog.yml": EVIL_CATALOG.replace("{id}", "evil").encode(),
+                       "evil/playgrounds/evil/compose.yml": evil_playground(privileged=False).encode() + b"# caf\xe9\n"})
+        self.assertEqual(self.refused(lambda: exports.receive(data), "import_invalid"), exports.NOT_A_PLAYGROUND)
+        self.assertFalse((paths.ROOT / exports.IMPORTS_DIR / "evil").exists())
+        self.assertEqual(len(service.TICKETS), tickets)
+
     def test_a_preview_takes_to_personal_only_the_files_it_judged(self):
         calm = evil_playground(privileged=False)
         first = exports.receive(evil_zip(playground=calm))

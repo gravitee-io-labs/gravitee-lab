@@ -765,7 +765,10 @@ def receive(data):
         try:
             _extract(archive, members, incoming)
             content = _digest(incoming)   # what the file holds, as it came: what settings kept from an import of it are bound to
-            reused = _reuse(incoming, top)
+            try:
+                reused = _reuse(incoming, top)
+            except UnicodeDecodeError:   # a compose file or catalog.yml that is not UTF-8 text: no export writes one
+                raise _fail("import_invalid", NOT_A_PLAYGROUND) from None
             final = base / top
             with service._changing():
                 _refused_id(archive, top)
@@ -841,7 +844,11 @@ def _judged_import(final, top, content, reused):
     if preview["catalog"]["id"] != top:   # its settings start with the id: the folder and the catalog are one name
         service.forget(preview.get("ticket"))
         raise _fail("import_invalid", f"{NOT_A_PLAYGROUND} Its folder, {top}, is not the id of its catalog, {preview['catalog']['id']}.")
-    items = _for_personal(final, top)
+    try:
+        items = _for_personal(final, top)
+    except UnicodeDecodeError:   # a compose file that is not UTF-8 text: no export writes one
+        service.forget(preview.get("ticket"))
+        raise _fail("import_invalid", NOT_A_PLAYGROUND) from None
     # What the judgement did not produce, since Compose could not read it, is judged by nothing: it cannot go to Personal
     judged = set(service._held(preview["ticket"], "add").get("judged") or ())
     preview["blocked"] = [*(preview.get("blocked") or ()), *({"kind": kind, "id": f"@{top}/{slug}", "name": name,
