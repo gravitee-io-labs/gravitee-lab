@@ -1,5 +1,5 @@
 """The MCP proxy of Acme Bakery and its studio, from their real seed files, against a platform that keeps what it is given:
-the three steps of the proxy, a second run that writes nothing, what is put back when someone changed it, and removal."""
+the four steps of the proxy, a second run that writes nothing, what is put back when someone changed it, and removal."""
 
 import copy
 import itertools

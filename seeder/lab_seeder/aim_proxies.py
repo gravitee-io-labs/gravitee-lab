@@ -3,7 +3,7 @@
     seed/aim/mcp-proxies/*.yaml   an MCP server of the catalog behind the gateway, with its sign-in, plan and flows
     seed/aim/studios/*.yaml       an MCP studio: tools of the catalog, from MCP servers and REST APIs, under one endpoint
 
-An MCP proxy is set up in three steps, each writing only what differs from its file:
+An MCP proxy is set up in four steps, each writing only what differs from its file:
 
     1. The Automation API creates it, by its hrid, with its sign-in, plan and flows. The steps the controls of
        seed/controls.yaml name (controls.py) are in it enabled or disabled as the mode says, and put back so on every run.
