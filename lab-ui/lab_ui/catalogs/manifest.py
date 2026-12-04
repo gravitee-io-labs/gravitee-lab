@@ -562,7 +562,7 @@ def with_legacy(text: str, lab: Optional[int]) -> str:
     have = found.get("lab")
     if lab is None:
         written = have[1].group("value").strip().strip("\"'") if have else ""
-        lab = int(written) if written.isdigit() else 1
+        lab = int(written) if re.fullmatch(r"[0-9]+", written) else 1   # isdigit takes ², which int refuses
     wanted = {"schema": SCHEMA, "lab": lab}
     for key, (at, match) in found.items():
         lines[at] = f"{match.group('head')}{wanted[key]}{match.group('tail')}"
@@ -571,7 +571,7 @@ def with_legacy(text: str, lab: Optional[int]) -> str:
     if "lab" not in found:
         after = next((at for at in range(end - 1, start, -1) if re.match(rf"{pad}[\"']?version[\"']?[ \t]*:", lines[at])), None)
         place = after + 1 if after is not None else end
-        while place > start + 1 and place == end and not lines[place - 1].strip():
+        while after is None and place > start + 1 and not lines[place - 1].strip():
             place -= 1   # before the blank lines that end the block
         lines.insert(place, f"{pad}lab: {lab}   {LEGACY_NOTE}{end_of_line}")
     if "schema" not in found:
