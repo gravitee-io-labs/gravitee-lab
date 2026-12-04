@@ -181,8 +181,11 @@ class AccessManagement:
         return 201, user
 
     def put_user(self, call):
+        # AM's update replaces these fields with the body's, a field it lacks too, and `enabled` is true unless false
         user = self.kept(call, "users")[call.path.rsplit("/", 1)[1]]
-        user.update({k: call.json[k] for k in ("email", "firstName", "lastName", "additionalInformation")})
+        user.update({k: call.json.get(k) for k in ("email", "firstName", "lastName", "displayName", "externalId", "client",
+                                                   "preferredLanguage", "forceResetPassword", "additionalInformation")})
+        user["enabled"] = call.json.get("enabled") is not False
         return 200, user
 
     # Groups and resources
@@ -329,6 +332,14 @@ class Bank(Case):
         self.again()
         self.assertEqual(tina["additionalInformation"], {"role": "teller", "sub": "from-am", "given_name": "Tina", "name": "Tina Torres"})
         self.assertEqual(self.writes(), [("PUT", f"{DOMAINS}/{self.domain_id()}/users/{tina['id']}")])
+
+    def test_a_profile_made_again_keeps_the_other_fields_someone_changed(self):
+        tina = self.am.one("users", username="tina@acme-bakery.test")
+        tina.update(displayName="T.", enabled=False, client="app-1")
+        tina["additionalInformation"]["role"] = "customer"
+        self.again()
+        self.assertEqual((tina["displayName"], tina["enabled"], tina["client"]), ("T.", False, "app-1"))
+        self.assertEqual(tina["additionalInformation"]["role"], "teller")
 
     def test_a_group_that_lost_a_member_gets_it_back_and_the_others_stay(self):
         customers = self.am.one("groups", name="customers")

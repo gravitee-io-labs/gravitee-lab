@@ -44,6 +44,9 @@ SCOPE_APPROVAL_SECONDS = 300
 # The kinds of agent that AM starts with `private_key_jwt`; a file that gives one a secret has it sign in with it
 KEYED_KINDS = ("HOSTED_DELEGATED", "AUTONOMOUS")
 SCOPES_PER_PAGE = 50   # AM answers no more, whatever the request asks
+# The fields of a user that AM's update sets from its body, besides the profile
+USER_FIELDS = ("email", "firstName", "lastName", "displayName", "externalId", "client", "enabled", "preferredLanguage",
+               "forceResetPassword")
 # The response types of each flow that has them, all of which AM gives a web, browser or native application granted the
 # flow with none of them. On every save AM takes from such an application the response types of a flow it is not
 # granted, then grants any application the flow of a response type it holds, and takes away a flow it holds none of
@@ -307,11 +310,14 @@ class AccessManagement:
             log(SECTION, f"✓ User created: {username}")
         if profile is None:
             return
-        current = self.api.get(f"{self.domain_url}/users/{user['id']}").json().get("additionalInformation") or {}
+        live = self.api.get(f"{self.domain_url}/users/{user['id']}").json()
+        current = live.get("additionalInformation") or {}
         if not contains(current, profile):
-            self.api.put(f"{self.domain_url}/users/{user['id']}", json={
-                "email": spec["email"], "firstName": spec["firstName"], "lastName": spec["lastName"],
-                "additionalInformation": {**current, **profile}})
+            # AM's PUT replaces the user (a field left out is cleared, `enabled` turns true): what it holds is sent back,
+            # with what the file says on top
+            body = {k: spec.get(k, live.get(k)) for k in USER_FIELDS}
+            self.api.put(f"{self.domain_url}/users/{user['id']}",
+                         json={**body, "additionalInformation": {**current, **profile}})
             log(SECTION, f"  ✓ Profile of {username}")
 
     def _find_user(self, username):
