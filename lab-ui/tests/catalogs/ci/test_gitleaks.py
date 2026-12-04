@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from lab_ui.docker import compose
-from lab_ui.catalogs import ci
+from lab_ui.catalogs import ci, tree
 from lab_ui.catalogs.ci import gitleaks
 from tests import Case
 from tests.data.rules import support
@@ -230,6 +230,41 @@ class Scan(support.WithGit):
         for word in command:
             self.assertNotIn(f"{real}/.gitleaks", word)   # nothing of the catalog's own is a file the scan is told to read
             self.assertFalse(word.endswith((".gitleaksignore", ".gitleaks.toml")), word)
+
+    def container_git(self, command):
+        """What the git in the container would print of the whole history, run here on the folders mounted where it looks:
+        `GIT_DIR` (else /repo/.git) and the work tree at /repo. A `.git` file names a place of this machine, not of the container."""
+        held = {pair.split(":")[1]: pair.split(":")[0] for pair in options(command, "-v")}
+        env = dict(word.split("=", 1) for word in options(command, "-e"))
+        where = env.get("GIT_DIR", "/repo/.git")
+        mount = next((target for target in held if where == target or where.startswith(target + "/")), None)
+        git_dir = Path(held[mount], where[len(mount):].lstrip("/")) if mount else None
+        self.assertTrue(git_dir and git_dir.is_dir(), f"{where} is not a git directory in the container")
+        return self.git(held["/repo"], "--git-dir", str(git_dir), "--work-tree", held["/repo"], "log", "-p", "--all")
+
+    def test_a_linked_work_tree_and_a_submodule_are_read_through_their_common_git_directory(self):
+        repo, _ = self.plant()
+        linked = self.holder / "linked"
+        self.git(repo, "worktree", "add", "-q", "-b", "feature", str(linked))
+        holder = self.work("holder", files={"README.md": "# Holder\n"})
+        self.git(holder, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(repo), "sub")
+        for checkout, git_dir in ((linked, "/git/worktrees/linked"), (holder / "sub", "/git")):
+            with self.subTest(checkout=checkout.name):
+                self.fake.clear()
+                self.out = io.StringIO()
+                self.assertTrue((checkout / ".git").is_file())
+                self.assertEqual(self.stage(checkout, "--base", ""), 1, self.err.getvalue())
+                self.assertIn(message("src/config.py", 1), self.out.getvalue())
+                command = self.run_command()
+                self.assertEqual(self.mapped(command, "/git"), tree.common_dir_of(checkout))
+                self.assertIn(f"{gitleaks.GIT}:ro", " ".join(options(command, "-v")))
+                self.assertEqual(sorted(word for word in options(command, "-e") if word.startswith("GIT_") and "CONFIG" not in word),
+                                 [f"GIT_DIR={git_dir}", "GIT_WORK_TREE=/repo"])
+                self.assertIn(f'+TOKEN = "{token()}"', self.container_git(command))
+        self.fake.clear()
+        self.stage(repo, "--base", "")
+        self.assertNotIn("GIT_WORK_TREE=/repo", options(self.run_command(), "-e"), "a clone's own .git is in /repo")
+        self.assertIn(f'+TOKEN = "{token()}"', self.container_git(self.run_command()))
 
     def test_a_range_is_two_commits_of_this_repository(self):
         repo, first = self.plant()
