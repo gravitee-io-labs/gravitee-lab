@@ -329,7 +329,7 @@ def _shared(kind, old_uid, new_uid):
     if not isinstance(kept, dict) or f"{kind}:{old_uid}" not in kept:
         return
     kept.setdefault(f"{kind}:{new_uid}", kept.pop(f"{kind}:{old_uid}"))
-    moves._replaced(file, json.dumps(kept, indent=2, sort_keys=True) + "\n")
+    moves._record(file, kept)
 
 
 def rename_settings(text: str, settings: Dict[str, str]) -> str:

@@ -484,6 +484,12 @@ def _replaced(file, text):
     paths.write_atomic(path, text, mode=stat.S_IMODE(path.stat().st_mode))
 
 
+def _record(file, data):
+    """Replaces a record of this machine whole (paths.write_record), with the mode it has, as _replaced."""
+    path = paths.ROOT / file
+    paths.write_record(path, data, mode=stat.S_IMODE(path.stat().st_mode))
+
+
 def _stars(pairs):
     """starred.json with every old id of the pairs replaced by the new one."""
     found = _object(STARRED)
@@ -495,7 +501,7 @@ def _stars(pairs):
             changed = True
     if changed:
         _step("rekey:starred")
-        _replaced(STARRED, json.dumps(found, indent=2) + "\n")
+        _record(STARRED, found)
 
 
 def _union(old, new):
@@ -522,7 +528,7 @@ def _tested(pairs):
             changed = True
     if changed:
         _step("rekey:tested")
-        _replaced(TESTED, json.dumps(found, indent=2, sort_keys=True))
+        _record(TESTED, found)
 
 
 def rekey(mapping: dict) -> None:

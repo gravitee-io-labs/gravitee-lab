@@ -28,7 +28,6 @@ Every function reads `paths.ROOT` at call time. The catalogs lock is held while 
 replaced, never while the network is asked."""
 
 import contextlib
-import json
 import os
 import posixpath
 import re
@@ -1378,7 +1377,7 @@ def _remember_renames(to, items, mapping):
     kept = kept if isinstance(kept, dict) else {}
     for kind, _, slug in items:
         kept[f"{kind}:{paths.unit_id(to, slug)}"] = dict(mapping)
-    paths.write_atomic(path, json.dumps(kept, indent=2, sort_keys=True) + "\n")
+    paths.write_record(path, kept)
 
 
 def _rename_settings(kind, uid):
@@ -1392,7 +1391,7 @@ def _rename_settings(kind, uid):
     if isinstance(mapping, dict) and mapping and env and (paths.ROOT / env).is_file():
         file = paths.ROOT / env
         paths.write_atomic(file, renames.rename_settings(file.read_text(encoding="utf-8"), mapping), mode=stat.S_IMODE(file.stat().st_mode))
-    paths.write_atomic(path, json.dumps(kept, indent=2, sort_keys=True) + "\n")
+    paths.write_record(path, kept)
 
 
 LEGACY_NOT_RAISED = ("{catalog} now holds what older Gravitee Labs do not read, and its catalog.yml could not be updated for them. "

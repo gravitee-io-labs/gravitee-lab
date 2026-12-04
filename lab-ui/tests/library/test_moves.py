@@ -811,7 +811,7 @@ class Rekey(Moves):
                 self.stars(before)
                 moves.rekey(mapping)
                 self.assertEqual(self.read(".lab/starred.json"), after)
-                self.assertEqual(self.text(".lab/starred.json"), json.dumps(after, indent=2) + "\n")
+                self.assertEqual(self.text(".lab/starred.json"), json.dumps(after, indent=2, sort_keys=True) + "\n")
 
     def test_the_tested_sets_follow_a_playground(self):
         self.versions({"mine": sets("4.12.1", "4.12.2"), "shop": sets("4.11.0")})
