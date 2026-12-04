@@ -522,9 +522,7 @@ def drafted(project, core=None, others=None):
 def env_hashes(project, env_file, values):
     """What Compose would make each service of what is on from, were these values saved in this .env, as
     save_settings() writes them: (hashes, exact), as drafted() says it."""
-    variables = _variables(project, env_file)
-    defaults = {v["key"]: v["default"] or "" for v in variables}
-    _checked(values, defaults)
+    defaults = _checked(project, env_file, values)
     if env_file == ENV_FILE:
         return drafted(project, core=_changes(values, defaults))
     return drafted(project, others={env_file: values})
@@ -577,13 +575,16 @@ def settings(project, env_file):
     return {"sections": sections, "version": _version(env_file)}
 
 
-def _checked(values, defaults):
-    """Refuses form values that are not the form's, or not one line each."""
+def _checked(project, env_file, values):
+    """The defaults of a .env's form, {variable: default}, once the values given for it are checked: refuses form values
+    that are not the form's, or not one line each."""
+    defaults = {v["key"]: v["default"] or "" for v in _variables(project, env_file)}
     if not isinstance(values, dict) or not set(values) <= set(defaults):
         raise ValueError("Only secrets and settings can be changed here")
     for key, value in values.items():
         if not isinstance(value, str) or "\n" in value or "\r" in value:
             raise ValueError(f"{key}: one line only")
+    return defaults
 
 
 def _changes(values, defaults):
@@ -593,10 +594,8 @@ def _changes(values, defaults):
 
 def save_settings(project, env_file, values, version):
     """Writes form values into a .env, keeping its comments and order. A value that is the default needs no line."""
-    variables = _variables(project, env_file)
+    defaults = _checked(project, env_file, values)   # first: an env file of the project is known before it is read
     _unchanged(env_file, version)
-    defaults = {v["key"]: v["default"] or "" for v in variables}
-    _checked(values, defaults)
     with envfiles.LOCK:   # no other write of a .env between the comparison and this one
         _unchanged(env_file, version)
         envfiles.write(env_file, _changes(values, defaults))
