@@ -419,9 +419,8 @@ def folders():
     found = []
     if common.SEED_DIR.joinpath("apim", "portal").is_dir():
         found.append((None, ("apim",)))
-    environments = common.SEED_DIR / "environments"
-    if environments.is_dir():
-        found += [(p.name, ("environments", p.name)) for p in sorted(environments.iterdir()) if (p / "portal").is_dir()]
+    found += [(env, ("environments", env)) for env in common.folders("environments")
+              if common.SEED_DIR.joinpath("environments", env, "portal").is_dir()]
     return found
 
 

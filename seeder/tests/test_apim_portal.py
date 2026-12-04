@@ -1662,6 +1662,11 @@ class Environments(Portals):
         self.run_seed()
         self.assertNotIn("fern", " ".join(c.path for c in self.platform.calls))
 
+    def test_a_hidden_environment_folder_is_no_environment(self):
+        self.seed_files({"environments/.old/portal/portal.yaml": PORTAL})
+        self.run_seed()
+        self.assertNotIn("/.old", " ".join(c.path for c in self.platform.calls))
+
 
 class Quiet(Seed):
 
