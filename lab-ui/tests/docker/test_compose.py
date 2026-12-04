@@ -1707,6 +1707,7 @@ class XGravitee(ProjectFolder):
         known = compose.named_by(text, self.here)
         self.assertEqual(known, ["playgrounds/mine/compose.yml", "playgrounds/mine/.env", "playgrounds/mine/tool.yml"])
         self.assertEqual(compose.named_by(text, self.root / "setups", "mine.yml")[:2], ["setups/mine.yml", "setups/.env"])
+        self.assertEqual(compose.named_by(text, self.root.parent), [], "a folder out of the project")
         self.assertEqual(compose.cause(f"open {self.root}/playgrounds/mine/.env: permission denied", known),
                          "playgrounds/mine/.env cannot be opened")
         self.assertEqual(compose.cause(f"yaml: line 3 in {self.root}/playgrounds/mine/compose.yml: SECRET", known),
