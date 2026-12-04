@@ -376,10 +376,14 @@ def response_templates(spec, what):
     return templates
 
 
-def with_templates(live, templates):
-    """The platform's templates with the file's: a key's media types merge, and one the file names replaces its own."""
-    live = live or {}
-    return {**live, **{key: {**(live.get(key) or {}), **media} for key, media in templates.items()}}
+def with_templates(api, templates):
+    """The platform's templates with the file's, written on the API as it was read: a key's media types merge, and one the
+    file names replaces its own. Whether anything changed."""
+    live = api.get("responseTemplates") or {}
+    if contains(live, templates):
+        return False
+    api["responseTemplates"] = {**live, **{key: {**(live.get(key) or {}), **media} for key, media in templates.items()}}
+    return True
 
 
 def read_analytics(spec, what):
@@ -493,8 +497,8 @@ class McpProxies:
     def proxy(self, spec):
         automation = fill(spec["automation"], self.server_slug(spec["server"]))
         hrid, name = automation["hrid"], automation["name"]
-        response_templates(spec, f"MCP proxy {name}")   # read before anything is made, written on its API
-        read_analytics(spec, f"MCP proxy {name}")
+        templates = response_templates(spec, f"MCP proxy {name}")   # read before anything is made, written on its API
+        analytics = read_analytics(spec, f"MCP proxy {name}")
         subscriptions = read_subscriptions(spec, name, "MCP proxy")
         found_controls = controls.of("mcp-proxy", name)
         controls.align(automation.get("flows"), found_controls)   # written in both modes: a step someone switched is put back
@@ -511,7 +515,8 @@ class McpProxies:
             found = self.g.automation.put("/aim/mcp-proxies", json=automation).json()
             log(SECTION, f"✓ MCP proxy updated: {name}")
         api_id = found["id"]
-        written = [self.plans(api_id, spec.get("securityConfiguration") or {}), self.api(api_id, spec), self.versions(api_id, spec)]
+        written = [self.plans(api_id, spec.get("securityConfiguration") or {}),
+                   self.api(api_id, spec["readTimeout"], templates, analytics), self.versions(api_id, spec)]
         self.deploy(api_id, any(written))
         if found_controls:
             log(SECTION, f"Controls of {name} are {'on' if controls.protected() else 'off'}: {controls.named(found_controls)}")
@@ -532,21 +537,17 @@ class McpProxies:
                 changed = True
         return changed
 
-    def api(self, api_id, spec):
+    def api(self, api_id, timeout, templates, analytics):
         """The response template of a refusal, the read timeout of the endpoint and what the gateway records (tracing),
         written over the API as it was read."""
         api = self.g.v2.get(f"/apis/{api_id}").json()
-        timeout, analytics = spec["readTimeout"], read_analytics(spec, f"MCP proxy {spec['automation']['name']}")
-        templates = response_templates(spec, f"MCP proxy {spec['automation']['name']}")
 
         def waits(group):
             return ((group.get("sharedConfiguration") or {}).get("http") or {}).get("readTimeout") == timeout
 
-        if (contains(api.get("responseTemplates") or {}, templates) and all(waits(g) for g in api["endpointGroups"])
-                and contains(api.get("analytics") or {}, analytics)):
+        waiting = not all(waits(g) for g in api["endpointGroups"])
+        if not any([with_templates(api, templates), with_analytics(api, analytics), waiting]):   # a list: each one writes
             return False
-        api["responseTemplates"] = with_templates(api.get("responseTemplates"), templates)
-        api["analytics"] = merge(api.get("analytics") or {}, analytics)
         for group in api["endpointGroups"]:
             group["sharedConfiguration"] = group.get("sharedConfiguration") or {}
             group["sharedConfiguration"].setdefault("http", {})["readTimeout"] = timeout
@@ -930,10 +931,7 @@ class McpProxies:
             return changed
         api = self.g.v2.get(f"/apis/{api_id}").json()
         recording, categorized = with_analytics(api, analytics), self.with_categories(api, categories)
-        flowed = []
-        if not contains(api.get("responseTemplates") or {}, templates):
-            api["responseTemplates"] = with_templates(api.get("responseTemplates"), templates)
-            flowed.append(True)
+        flowed = [with_templates(api, templates)]
         if authorize:
             flowed.append(authorization_flow(api, authorization, studio))
         if window is not None:
