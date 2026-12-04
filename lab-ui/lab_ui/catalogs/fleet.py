@@ -3,8 +3,8 @@
     audit_fleet(owner, runner, options) -> Fleet     `repo-settings --fleet OWNER`: one Row(repo, findings, error) for each
                                                      repository that carries the topic gravitee-lab-catalog
     upgrade_fleet(owner, runner, lab_ref) -> [Upgraded]
-                                                     `upgrade --fleet OWNER --lab-ref COMMIT`: for each of them, one pull
-                                                     request that brings the managed files to the Lab's level
+                                                     `upgrade --fleet OWNER --lab-ref COMMIT or latest`: for each of them, one
+                                                     pull request that brings the managed files to the Lab's level
 
 The repositories are listed through `runner` (the transport of settings.py, which wraps the maintainer's own `gh`). The upgrade
 works in a temporary clone of each repository, made by a git that runs no hook, makes no link and checks every object
@@ -27,7 +27,8 @@ from typing import Callable, List, NamedTuple, Optional
 
 from . import gitx, settings, standard as standards
 from .report import escape_data
-from .standard import pin_problem, release_state
+from .rules import say
+from .standard import NO_RELEASE, RULES, latest_release, pin_problem, release_state
 from .tree import FolderTree
 from .settings import Refused, Unusable, Usage, as_dict, clean, is_int, plan_limit, refusal
 
@@ -182,6 +183,13 @@ class _Work:
                         "command")
             raise _Failed(f"git {verb} failed: " + clean(gitx.redact(result.err or ""), 300))
         return result.out.decode("utf-8", "replace")
+
+    def lab_git(self, args):
+        """git in the Lab checkout that runs this; None when its folder is gone, which says nothing of a release."""
+        try:
+            return self.git(args, cwd=str(self.lab), timeout=30)
+        except OSError:
+            return None
 
 
 def _open_pull(runner: Callable, repo: str) -> Optional[int]:
@@ -351,15 +359,9 @@ def _on_lab_main(work: _Work) -> None:
     its `origin/main`, as the Lab checkout that runs this knows it (`standard.release_state`). A commit that exists only in a fork
     of the Lab, one that no release names, or a typo would otherwise become a pull request in each repository, and the code it
     names would judge every pull request after it."""
-    def git(args):
-        try:
-            return work.git(args, cwd=str(work.lab), timeout=30)
-        except OSError:                                # the folder of the Lab is gone: nothing says the commit is a release
-            return None
-    if release_state(work.lab, work.lab_ref, git=git) != "yes":
-        raise Unusable(f"The Lab commit {work.lab_ref[:7]} is not a release of the Lab. Fix: pin the latest release "
-                       "(catalog.py upgrade --lab-ref latest).")
-    problem = pin_problem(work.lab, work.lab_ref, work.standard.LEVEL, git=git)
+    if release_state(work.lab, work.lab_ref, git=work.lab_git) != "yes":
+        raise Unusable(say(RULES["SD11"].message, sha7=work.lab_ref[:7]))
+    problem = pin_problem(work.lab, work.lab_ref, work.standard.LEVEL, git=work.lab_git)
     if problem:   # the release must ship the standard the fleet writes, or the catalogs' CI calls what it does not have
         raise Unusable(problem)
 
@@ -367,17 +369,22 @@ def _on_lab_main(work: _Work) -> None:
 def upgrade_fleet(owner: str, runner: Callable, lab_ref: str, *, standard=None, tree: Optional[Callable] = None,
                   git: Optional[Callable] = None, remote: Optional[Callable] = None, workdir: Optional[str] = None,
                   today: Optional[Callable] = None, lab: Optional[str] = None) -> List[Upgraded]:
-    """One Upgraded for each catalog of `owner`. `lab_ref` is the full commit of the Lab that every catalog is moved to; it
-    has to be a release of the Lab checkout that runs this (SD11), or nothing is listed, cloned or
-    written and the answer is Unusable. The keywords are the seams of a test: `standard` (a module with `upgrade_plan(tree,
-    options)` and `upgrade_apply(root, plan)`, else the Lab's), `tree` (root -> Tree, else FolderTree), `git` (args, cwd,
-    timeout -> gitx.Result, else gitx.run), `remote` (OWNER/REPO -> the address git clones, else its https address),
-    `workdir` (where the clones are made, else the system's temporary folder), `today` (the date in the name of the branch)
-    and `lab` (the Lab checkout, else the one that holds this file)."""
-    if not isinstance(lab_ref, str) or not COMMIT.fullmatch(lab_ref):
-        raise Usage("--lab-ref takes the full commit of the Lab: 40 hexadecimal characters.")
+    """One Upgraded for each catalog of `owner`. `lab_ref` is the full commit of the Lab that every catalog is moved to, or
+    `latest` for the latest release the Lab checkout that runs this knows (`standard.latest_release`); it has to be a
+    release of that checkout (SD11), or nothing is listed, cloned or written and the answer is Unusable. The keywords are
+    the seams of a test: `standard` (a module with `upgrade_plan(tree, options)` and `upgrade_apply(root, plan)`, else the
+    Lab's), `tree` (root -> Tree, else FolderTree), `git` (args, cwd, timeout -> gitx.Result, else gitx.run), `remote`
+    (OWNER/REPO -> the address git clones, else its https address), `workdir` (where the clones are made, else the
+    system's temporary folder), `today` (the date in the name of the branch) and `lab` (the Lab checkout, else the one that
+    holds this file)."""
     work = _Work(runner, lab_ref, standard or standards, tree or FolderTree, git or _default_git,
                  remote or _plain_address, workdir, today or _today, Path(lab) if lab else LAB)
+    if lab_ref == "latest":
+        work.lab_ref = latest_release(work.lab, git=work.lab_git)
+        if not work.lab_ref:
+            raise Usage(NO_RELEASE)
+    if not isinstance(work.lab_ref, str) or not COMMIT.fullmatch(work.lab_ref):
+        raise Usage("--lab-ref takes the full commit of the Lab, 40 hexadecimal characters, or latest.")
     _on_lab_main(work)
     return [_one(work, entry) for entry in catalogs_of(owner, runner)]
 
@@ -412,14 +419,14 @@ def upgrade_exit_code(results) -> int:
 
 
 def main(argv: Optional[List[str]] = None, runner: Optional[Callable] = None, stdout=None, stderr=None, **seams) -> int:
-    """`catalog.py upgrade --fleet OWNER --lab-ref COMMIT [--format text or json or github]`. Exit 0, 1 when a repository could
-    not be upgraded, 2 when it cannot be done: no `gh`, no sign-in, no `standard` module yet, a commit that is not a release
-    of the Lab (SD11), a command line that makes no sense. `seams` are those of `upgrade_fleet`."""
+    """`catalog.py upgrade --fleet OWNER --lab-ref COMMIT or latest [--format text or json or github]`. Exit 0, 1 when a
+    repository could not be upgraded, 2 when it cannot be done: no `gh`, no sign-in, no `standard` module yet, a commit that
+    is not a release of the Lab (SD11), a command line that makes no sense. `seams` are those of `upgrade_fleet`."""
     out, err = stdout or sys.stdout, stderr or sys.stderr
     try:
         parser = settings.Parser(prog="catalog.py upgrade")
         parser.add_argument("--fleet", required=True, metavar="OWNER")
-        parser.add_argument("--lab-ref", required=True, metavar="COMMIT")
+        parser.add_argument("--lab-ref", required=True, metavar="COMMIT or latest")
         parser.add_argument("--format", choices=("text", "json", "github"), default="text")
         args = parser.parse_args(argv)
         results = upgrade_fleet(args.fleet, runner or settings.Gh(), args.lab_ref, **seams)

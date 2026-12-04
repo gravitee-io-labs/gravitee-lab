@@ -958,7 +958,7 @@ def _unit_at(ns, key, commit) -> dict:
 
 def _damaged(ns, error=None):
     """Marks catalog `ns` damaged, which Repair clears. An operation a hold stopped (`held`: an item it renames has a
-    container) stays under way: Repair finishes it once nothing runs, and the row says what holds it."""
+    container) stays under way: Repair says what holds it, and finishes it once nothing runs."""
     registry.set_lock(ns, error="damaged", **({} if getattr(error, "code", None) == "held" else {"pending": None}))
 
 

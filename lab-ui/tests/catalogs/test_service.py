@@ -1164,6 +1164,11 @@ class Adding(Seam):
         self.assertFalse((self.root / ".lab" / "catalogs" / ".stage-partner").exists())
         self.assertFalse(registry.new_store_dir(first).exists())
         self.assertTrue(registry.new_store_dir(second).exists())
+        clock[0] += service.TTL + 1
+        third = service.check_address(self.remotes["lab-new"].url)["ticket"]
+        self.assertTrue((self.root / ".lab" / "catalogs" / ".stage-lab-new").is_dir(), "the expired ticket of the same catalog")
+        self.assertFalse(registry.new_store_dir(second).exists())
+        self.assertEqual(service.add(third)["catalog"]["id"], "lab-new")
 
     def test_a_second_change_at_the_same_time_is_busy_and_the_ticket_is_still_good_afterwards(self):
         ticket = service.check_address(self.remote("partner").url)["ticket"]

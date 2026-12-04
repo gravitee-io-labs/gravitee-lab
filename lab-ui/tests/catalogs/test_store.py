@@ -470,7 +470,8 @@ class Progress(Case):
     def test_other_lines_are_not_the_download(self):
         for line in ("Resolving deltas:  50% (5/10)", "remote: Counting objects:  50% (1/2)", "remote: Compressing objects: 100%",
                      "From file:///x", " * [new branch]      main       -> refs/lab/tip", "", "Receiving objects: lots",
-                     "fatal: could not read Username"):
+                     "fatal: could not read Username", "remote: Receiving objects: 5% (1/2), ... bytes",
+                     "remote: Receiving objects: 50% (1/2), 900 MiB | 1.00 MiB/s", "remote: Unpacking objects: 999% (1/2)"):
             self.assertIsNone(store.parse_progress(line), line)
 
     def test_a_download_reports_a_fraction_that_only_grows_across_chunks_of_any_size(self):
