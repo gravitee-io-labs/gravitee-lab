@@ -545,8 +545,8 @@ class _Audit:
 
     def ruleset_fix(self, key: str):
         """The request that makes the template's ruleset `key` the one in force: the replacement of the ruleset of its name
-        when there is one (with a sole maintainer's bypass of main kept), else its creation. The rulesets of main and of the tags come with their history (COMPANIONS): a deploy
-        key passes the first, never the second."""
+        when there is one (with a sole maintainer's bypass of main kept), else its creation. The rulesets of main and of the
+        tags come with their history (COMPANIONS): a deploy key passes the first, never the second."""
         found = [self._ruleset_request(key)]
         if key in COMPANIONS:
             found += self._companion(key)
