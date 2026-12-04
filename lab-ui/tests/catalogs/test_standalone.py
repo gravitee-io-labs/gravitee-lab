@@ -366,7 +366,7 @@ class Folder(Case):
         # The folders a container writes to hold nothing in the archive: Compose makes them at the first start, as on a new Lab
         self.assertEqual([name for name in names if "/.state/" in name or "/secrets/" in name], [])
 
-    def test_a_dockerignore_that_lets_files_back_in_is_left_to_the_build(self):
+    def test_a_dockerignore_is_left_to_the_build(self):
         web = paths.ROOT / Path(fixtures.unit_file("fixture", "playground", "shop")).parent / "apps" / "web"
         web.chmod(web.stat().st_mode | 0o200)
         (web / ".dockerignore").write_text("*\n!Dockerfile\n!index.html\n", encoding="utf-8")
@@ -374,6 +374,13 @@ class Folder(Case):
         _, names, _ = self.unpacked()
         self.assertIn("shop/shop/apps/web/Dockerfile", names)
         self.assertIn("shop/shop/apps/web/index.html", names)
+        (web / ".dockerignore").write_text("Dockerfile\nREADME.md\n.dockerignore\n", encoding="utf-8")
+        (web / "src").mkdir(exist_ok=True)
+        (web / "src" / "README.md").write_text("nested", encoding="utf-8")
+        project.forget()
+        _, names, _ = self.unpacked()
+        for kept in ("Dockerfile", ".dockerignore", "src/README.md"):
+            self.assertIn(f"shop/shop/apps/web/{kept}", names, "Docker sends it to the build, or matches the name at the root only")
 
     def test_a_plugin_is_carried_by_its_exact_name_at_its_highest_version(self):
         apim = paths.ROOT / "plugins" / "apim"

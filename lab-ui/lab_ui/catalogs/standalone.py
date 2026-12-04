@@ -200,18 +200,10 @@ def _place(source, places):
 
 
 def _ignore(folder: Path):
-    """What is never copied of a folder: caches, settings (any .env but .env.example), Git and what a seed recorded, a link
-    that leads out of the folder, and what its build leaves out (its .dockerignore, when its patterns are plain names: one that
-    lets files back in with `!` or names a path with `/` is matched from the root by Docker, which a name cannot say, and is
-    left to the build)."""
-    never = list(NEVER)
-    own = folder / ".dockerignore"
-    if own.is_file():
-        lines = [line.strip().removeprefix("**/") for line in own.read_text(encoding="utf-8").splitlines()
-                 if line.strip() and not line.lstrip().startswith("#")]
-        if not any(line.startswith("!") or "/" in line.rstrip("/") for line in lines):
-            never += [line.rstrip("/") for line in lines]
-    names = shutil.ignore_patterns(*never)
+    """What is never copied of a folder: caches, settings (any .env but .env.example), Git and what a seed recorded, and a link
+    that leads out of the folder. A build's .dockerignore travels with its folder and the build applies it: Docker matches its
+    patterns from the root and always sends the Dockerfile, which a name matched at every depth cannot say."""
+    names = shutil.ignore_patterns(*NEVER)
     root = folder.resolve()
 
     def ignore(directory, entries):
