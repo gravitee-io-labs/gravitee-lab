@@ -439,7 +439,7 @@ $("#license-form").addEventListener("drop", (e) => {
 $("#license-form").addEventListener("submit", (e) => e.preventDefault());
 $("#license-save-slot").addEventListener("click", (e) => {
   const button = e.target.closest("#license-save");
-  if (button && !button.disabled) saveLicense();
+  if (button) saveLicense();
 });
 // The core's settings, at the field that holds the license: this dialog makes way for the editor
 $("#license-env").addEventListener("click", () => {
