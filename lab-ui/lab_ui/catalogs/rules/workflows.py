@@ -911,12 +911,16 @@ def _wf13(doc):
         yield doc.line_at(found.start()), {}
 
 
+def _is_off(entry: Optional[_Entry]) -> bool:
+    return entry is not None and entry.value.kind == "scalar" and entry.value.text.strip().lower() == "false"
+
+
 @_rule("WF14")
 def _wf14(doc):
     for entry in doc.entries:
         if entry.name.lower() == "continue-on-error":
             node = entry.value
-            if node.kind != "null" and not (node.kind == "scalar" and node.text.strip().lower() == "false"):
+            if node.kind != "null" and not _is_off(entry):
                 yield entry.line, {}
 
 
@@ -924,10 +928,6 @@ _CACHE = re.compile(r"cache[-_](?:from|to)|type\s*=\s*(?:gha|registry)\b", re.I)
 # The inputs that switch a cache on, and the actions that cache with no input at all unless it says false (the input to say it)
 _CACHE_INPUTS = ("cache", "bundler-cache", "enable-cache")
 _CACHED_BY_DEFAULT = {"actions/setup-go": "cache", "astral-sh/setup-uv": "enable-cache"}
-
-
-def _is_off(entry: Optional[_Entry]) -> bool:
-    return entry is not None and entry.value.kind == "scalar" and entry.value.text.strip().lower() == "false"
 
 
 @_rule("WF17")
@@ -944,8 +944,7 @@ def _wf17(doc):
                     inputs = doc.get(entry.map, "with")
                     if not _is_off(doc.get(inputs.value, switch) if inputs is not None else None):
                         seen.add(entry.line)
-        elif name in _CACHE_INPUTS and doc.in_with(entry) and node.kind != "null" \
-                and not (node.kind == "scalar" and node.text.strip().lower() == "false"):
+        elif name in _CACHE_INPUTS and doc.in_with(entry) and node.kind != "null" and not _is_off(entry):
             seen.add(entry.line)
     for found in _CACHE.finditer(doc.blob()[0]):
         seen.add(doc.line_at(found.start()))
