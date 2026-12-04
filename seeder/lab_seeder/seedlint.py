@@ -242,16 +242,17 @@ def _slow(path, text):
 
 def _uses(path, text):
     """[(match, offset)] of the variables the seeder replaces in a file: in each string of a YAML document it loads, keys
-    included, at the offset where the string starts (common._filler), so that a comment needs no value; in the whole text of
-    any other file (JSON, a page, the api-docs/ and content/ of a portal, YAML that is none until its variables are replaced)."""
+    included (common._filler), so that a comment needs no value; in the whole text of any other file (JSON, a page, the
+    api-docs/ and content/ of a portal, YAML that is none until its variables are replaced). The offset is where the variable
+    is written in the string, else, when an escape wrote it, where the string starts."""
     if path.suffix in (".yaml", ".yml") and not any(a == "portal" and b in TEXTS for a, b in zip(path.parts, path.parts[1:])):
         try:
             root = yaml.compose(text, Loader=yaml.SafeLoader)
         except Exception:  # noqa: BLE001 - a text that does not compose is replaced as text by the seeder
             pass
         else:
-            found = [(m, node.start_mark.index) for node in common.scalars(root) if "$" in node.value
-                     for m in _variables(node.value)]
+            found = [(m, max(text.find(m.group(0), node.start_mark.index, node.end_mark.index), node.start_mark.index))
+                     for node in common.scalars(root) if "$" in node.value for m in _variables(node.value)]
             return sorted(found, key=lambda use: use[1])
     return [(m, m.start()) for m in _variables(text)]
 

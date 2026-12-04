@@ -152,7 +152,7 @@ class Problems(Made):
     def test_a_variable_in_a_comment_needs_a_value_only_where_the_seed_reads_the_file_as_text(self):
         comment = "a: 1   # set ${NOBODY} to change it\nb: |\n  x\n  ${NOR}\n"
         files = {"seed/apim/a.yaml": comment, "seed/apim/portal/api-docs/feed.yaml": comment}
-        self.assertEqual(self.found(self.playground(files)), [("variable", "seed/apim/a.yaml", 2),
+        self.assertEqual(self.found(self.playground(files)), [("variable", "seed/apim/a.yaml", 4),
                                                               ("variable", "seed/apim/portal/api-docs/feed.yaml", 1),
                                                               ("variable", "seed/apim/portal/api-docs/feed.yaml", 4)])
 
