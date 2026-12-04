@@ -430,7 +430,7 @@ def _load(path, provided=None):
 def _reader(folder, variables, found):
     """(rendered, says, specs) for one folder of the seed: a file of it read as the seed reads it, with these variables and
     the names the engine gives; a problem of a file added to `found`, by its path under the folder; the files of a folder of
-    it, in name order."""
+    it, as common.files lists them, in name order."""
 
     def rendered(path, given):
         try:
@@ -443,12 +443,12 @@ def _reader(folder, variables, found):
     def says(path, text):
         found.append((str(path.relative_to(folder)), text))
 
-    def specs(*parts, suffixes=(".yaml", ".yml")):
+    def specs(*parts, suffixes=(".yaml", ".yml", ".json")):
         folders = folder.joinpath(*parts)
         if folders.is_symlink():
             says(folders, "is a link. Fix: a seed holds files, not links: copy the folder")
             return []
-        return sorted(p for p in folders.iterdir() if p.name.endswith(suffixes)) if folders.is_dir() else []
+        return sorted(p for p in folders.iterdir() if p.suffix in suffixes and not p.name.startswith(".")) if folders.is_dir() else []
 
     return rendered, says, specs
 
