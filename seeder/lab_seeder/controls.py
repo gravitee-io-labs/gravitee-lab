@@ -216,11 +216,11 @@ def _steps(container, control, enabled):
     return changed
 
 
-def align(flows, controls, enabled=None):
+def align(flows, controls):
     """Sets the steps the controls name in `flows` (the flows of an API or of an MCP proxy, as the platform or a seed file
     gives them) enabled or disabled, as the mode says. The flows are changed in place; the answer is whether any step was
     not so already."""
-    enabled = protected() if enabled is None else enabled
+    enabled = protected()
     changed = False
     for control in controls:
         if control.failover:
@@ -232,11 +232,11 @@ def align(flows, controls, enabled=None):
     return changed
 
 
-def align_failover(api, controls, enabled=None):
+def align_failover(api, controls):
     """Sets the failover of an API (its `failover` block, in the definition of a seed file or the entity the platform gives)
     on or off, as the mode says, for the failover controls among `controls`. The API is changed in place; the answer is
     whether it was not so already. An API without a failover block is an error: the file says how it fails over."""
-    enabled = protected() if enabled is None else enabled
+    enabled = protected()
     changed = False
     for control in controls:
         if not control.failover:
@@ -249,21 +249,21 @@ def align_failover(api, controls, enabled=None):
     return changed
 
 
-def align_router(router, controls, enabled=None):
+def align_router(router, controls):
     """The same for the router of an AI workspace: {"request": [steps], "response": [steps]}."""
-    enabled = protected() if enabled is None else enabled
+    enabled = protected()
     changed = False
     for control in controls:
         changed = _steps(router, control, enabled) or changed
     return changed
 
 
-def align_subscription(status, controls, enabled=None):
+def align_subscription(status, controls):
     """What a subscription the controls name needs to be as the mode says, from its status: `_pause` (the controls are on),
     `_resume` (they are off), or None when it is so already. Only an accepted or a paused subscription is either."""
     if not controls:
         return None
-    paused = protected() if enabled is None else enabled
+    paused = protected()
     if status not in ("ACCEPTED", "PAUSED"):
         raise Missing(f"control {named(controls)}: subscription '{controls[0].target}' is {str(status).lower()}, "
                       "only an accepted subscription is paused")
