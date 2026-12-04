@@ -554,7 +554,7 @@ function list(kind, title, noun) {
         return;
       }
       if ((!button || "toggle" in button.dataset) && on(".list-row") && !on("a")) return toggle(id);
-      if (!button || button.disabled || button.ariaDisabled === "true") return;
+      if (!button) return;   // one that cannot be used is no click (the document's handler in ui.js)
       const data = button.dataset, x = store.item(kind, id);
       if ("new" in data) { if (store.state) openCreate({ kind, mode: "new" }); }   // its form is drawn from the state
       else if ("import" in data) openImport();

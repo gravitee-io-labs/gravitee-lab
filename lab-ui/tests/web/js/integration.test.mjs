@@ -1,8 +1,8 @@
 // The seams between the pages that the Catalogs work left to the shell of the page (web/js/main.js, core.js, jobs.js, ui.js, combo.js,
 // environment-actions.js, pages/stack.js): the code a refusal of the server carries, a key that only the click that holds it lets go, the
-// timer of the menu, the bubble hosted in the dialog that is open, an effects dialog that starts with nothing chosen, the row that says where an
-// item comes from in a plan, the picker that counts catalogs from two, the entries of `state.catalogs` that are no row, and Start all in the
-// Cloud held while no add-on can run its gateway. Run for real over a small DOM.
+// timer of the menu and its separators, the bubble hosted in the dialog that is open, an effects dialog that starts with nothing chosen, the
+// row that says where an item comes from in a plan, the picker that counts catalogs from two, the entries of `state.catalogs` that are no
+// row, and Start all in the Cloud held while no add-on can run its gateway. Run for real over a small DOM.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
@@ -94,7 +94,7 @@ test("the holder is the last click, whatever the order they end in; a click alon
   assert.equal(store.pending.has("catalog-op:refused"), false);
 });
 
-// --- The timer of the menu ------------------------------------------------------------------------------------------------------------
+// --- The menu: its timer and its separators -------------------------------------------------------------------------------------------
 
 test("a menu whose button is drawn away closes once the state is drawn, on a timer with the delay a browser reads", () => {
   store.state = lab();
@@ -117,6 +117,18 @@ test("a menu whose button is drawn away closes once the state is drawn, on a tim
   } finally {
     globalThis.setTimeout = set;
   }
+});
+
+test("a separator of a menu parts two entries: none first, last or twice in a row, and a click runs the entry it is on", () => {
+  const button = page.doc.createElement("button"), chosen = [];
+  page.doc.body.append(button);
+  const entry = (label) => ({ label, onSelect: () => chosen.push(label) }), sep = { separator: true };
+  ui.openMenu(button, [sep, entry("Logs"), sep, sep, entry("Restart"), sep]);
+  const menu = page.ids.menu;
+  assert.deepEqual(menu.children.map((el) => el.className.trim()), ["menu-item", "menu-sep", "menu-item"]);
+  page.doc.dispatchEvent(new Ev("click", { target: menu.querySelectorAll(".menu-item").find((el) => text(el) === "Restart") }));
+  assert.deepEqual(chosen, ["Restart"], "the entries a click finds are those drawn");
+  button.remove();
 });
 
 // --- The bubble in the dialog ---------------------------------------------------------------------------------------------------------

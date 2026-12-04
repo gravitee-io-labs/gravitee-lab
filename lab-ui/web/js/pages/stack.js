@@ -16,10 +16,9 @@ import { License } from "../dialogs/license.js";
 const headButton = (verb, label, glyph, title = "") => actionButton({ key: "platform", verb, label, icon: glyph,
   attrs: `data-busy${verb === "stop" ? '="name"' : ""} data-stack="${verb}"${title ? ` data-tip="${title}"` : ""} hidden` });
 
-// The head of a page of the platform: its title, the badge "Apply needed" while something runs behind what is saved (the
-// platform's state is the sidebar's chip, on every page), then its actions. The Containers' has all the actions, and
-// the menu whose two actions show on its button: a spinner in place of its icon. Apply also shows the apply of a change (the
-// Save & apply of Images and of the editor). The Dashboard's is `lean`: the one action that fits, Start all or Stop all (the whole platform), and
+// The head of a page of the platform: its title (the platform's state is the sidebar's chip, on every page), then its actions. The
+// Containers' has all the actions, and the menu whose two actions show on its button: a spinner in place of its icon. Apply also
+// shows the apply of a change (the Save & apply of Images and of the editor). The Dashboard's is `lean`: the one action that fits, Start all or Stop all (the whole platform), and
 // neither Restart, Update nor the menu, which are the Containers page's. One head, one set of buttons on one key: both pages
 // start and stop the platform the same way, and show the same progress. As in every head, the primary (Start or Apply) is the
 // last button, before the menu.

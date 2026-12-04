@@ -952,7 +952,7 @@ function init(section) {
       const [mode, id] = on("[data-consoles]").dataset.consoles.split(":"), unit = store.state.platform.groups.find((found) => found.id === id);
       const link = (one) => ({ label: one.label, href: one.url, dot: "healthy" }), mine = linksOf(unit, store.state);
       const older = mine.filter((one) => one.legacy).map(link), main = mine.filter((one) => !one.legacy).map(link);
-      openMenu(on("[data-consoles]"), mode === "older" ? older : [...main, ...(main.length && older.length ? [{ separator: true }] : []), ...older]);
+      openMenu(on("[data-consoles]"), mode === "older" ? older : [...main, { separator: true }, ...older]);
     } else if (on("[data-settings]")) {
       const x = rowOf(on("[data-settings]"));
       if (x) openSettings(x);
