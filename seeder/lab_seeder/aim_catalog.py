@@ -565,7 +565,7 @@ def seed_model_sources(aim):
             say("model-source", "created", name)
             continue
         if {k: v for k, v in found["definition"].items() if k != "slug"} == definition:   # 4.14.x adds a slug of its own
-            if ours.get("file") != file:   # recorded before the record named its file
+            if ours.get("file") != file:   # a file renamed: the record follows, so a later change of kind finds it
                 record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
             say("model-source", "up to date", name)
             continue

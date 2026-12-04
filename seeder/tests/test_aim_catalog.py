@@ -1609,11 +1609,15 @@ class ModelSources(Catalog):
                          [("Anthropic", self.source("anthropic")["id"], "anthropic.yaml"), ("Local", new["id"], "on-prem.yaml")])
         self.assertEqual(self.run_seed(), [])
 
-    def test_a_source_recorded_before_the_record_named_its_file_gets_its_file_and_nothing_is_written(self):
+    def test_a_source_whose_record_names_another_file_or_none_gets_its_file_and_nothing_is_written(self):
         self.run_seed()
         common.save_created([{k: v for k, v in x.items() if k != "file"} for x in common.created()])
         self.assertEqual(self.run_seed(), [])
         self.assertEqual([x["file"] for x in self.records("model-source")], ["anthropic.yaml", "on-prem.yaml"])
+        (common.SEED_DIR / "aim/model-sources/on-prem.yaml").unlink()
+        self.seed_files({"aim/model-sources/local.yaml": ONPREM_SOURCE})
+        self.assertEqual(self.run_seed(), [])
+        self.assertEqual(sorted(x["file"] for x in self.records("model-source")), ["anthropic.yaml", "local.yaml"])
 
     def test_a_source_of_that_kind_the_seed_did_not_create_stops_the_seed_and_is_left_alone(self):
         theirs = {"id": "theirs", "sourceKind": "llm.provider.anthropic", "definition": {"type": "llm-provider", "name": "Mine"}}
