@@ -42,7 +42,7 @@ import re
 import secrets
 from typing import List, NamedTuple, Optional, Sequence, Tuple
 
-from ... import paths
+from ... import e2e as engine, paths
 from ...docker import compose
 from .. import gitx, report, tree as trees
 from ..report import Problem
@@ -287,7 +287,6 @@ def make_plan(root: str, change: Optional[str], sha: Optional[str], ref: str, mo
     problems += refusals([each for each in loading.refused if not needs_settings(each)], "tried")
     units = {unit.key: unit for unit in loading.units}
     reads: List[str] = []
-    from ... import e2e as engine
 
     def sets(item: str) -> int:
         key = item.replace(f"@{ns}/", "")

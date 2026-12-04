@@ -53,8 +53,8 @@ from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequenc
 
 from ...library import check, layers
 from ...docker import compose
-from ... import paths
-from .. import defaults, explain, registry, report, standard, store, tree as trees, trust
+from ... import e2e as engine, paths
+from .. import audit, defaults, explain, registry, report, standard, store, tree as trees, trust
 from ..report import ERROR, Problem
 from ..rules import say
 
@@ -634,7 +634,6 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
     resolved again with `docker compose config` and the scrubbed environment of 5.5, so that no value of the runner is in what is
     built. The catalogs it includes from have to be the Lab's own (installed or linked). `hidden`: units of the catalog that the
     project is not to read at all (`hidden_units`)."""
-    from ... import e2e
     ns, needs = catalog_of(folder, "read")
     scrubbed = compose.scrubbed_environment()
     found: List[Loaded] = []
@@ -669,7 +668,7 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
                 # (the gateway as the file says it: the project clears one that N04 does not offer, and the unit still wants its token)
                 found.append(Loaded(kind, name, file, folder_here, _realized(config, linked),
                                     tuple(sorted(unit.get("services") or ())), tuple(unit.get("tested") or ()),
-                                    frozenset(e2e.image_variables(built)), _resolver(folder, ns, needs, unit["file"], scrubbed),
+                                    frozenset(engine.image_variables(built)), _resolver(folder, ns, needs, unit["file"], scrubbed),
                                     bool((unit.get("requires") or {}).get("license")
                                          or check._meta(inputs["raw"][unit["file"]]).get("gateway")
                                          or layers.unset_settings(unit))))
@@ -697,7 +696,6 @@ def refusals(refused: Iterable[Refused], what: str) -> List[Problem]:
 def seeder_anchor(lab=None) -> Tuple[Tuple[str, ...], str]:
     """(the repositories of the Lab's seeder image, the real path of the Lab's seeder folder): what tells a service built from
     the Lab's own code, which the stages leave to the Lab's CI."""
-    from .. import audit
     root = Path(lab) if lab else Path(paths.ROOT)
     return audit.lab_seeder_images(root), os.path.realpath(str(root / SEEDER_DIR))
 
