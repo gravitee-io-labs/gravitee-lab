@@ -541,6 +541,8 @@ class Options(Folder):
         folder = self.catalog()
         self.assertEqual(self.check(folder, "--pr", "7", "--base", "HEAD"),
                          (2, "", "catalog.py: --base cannot be combined with --pr: the base of a pull request is main\n"))
+        self.assertEqual(self.check(folder, "--pr", "7", "--history"),
+                         (2, "", "catalog.py: --history cannot be combined with --pr: a pull request is read from its merge base with main\n"))
 
     def test_a_file_name_with_workflow_commands_in_it_is_one_annotation(self):
         folder = self.catalog(files={"a%0A::error::x.txt": "x\n", ".env": "A=1\n"})

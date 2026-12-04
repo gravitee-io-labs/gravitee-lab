@@ -832,6 +832,8 @@ def run_check(args):
     could not read what a check needs, and for a catalog that is not here."""
     if args.pr is not None and args.base is not None:
         raise Usage("--base cannot be combined with --pr: the base of a pull request is main")
+    if args.pr is not None and args.history:
+        raise Usage("--history cannot be combined with --pr: a pull request is read from its merge base with main")
     fmt = args.format or ("github" if args.ci else "text")
     error = _codes(args.error)
     target = _target(args.target)
