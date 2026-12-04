@@ -1464,7 +1464,8 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
         along = [(k, one, s, collect(k, s, to, source, moved=moved)) for k, one, s, source in members]
         # What is private content says so in the catalog it goes to, which takes away only its own origin (without); a Public one
         # takes none, so it takes no private content
-        found = {(k, s): _origins_or_said(other, one, resolve.name_of(units, (k, one))) for k, one, s, other in [(kind, uid, slug, copy), *along]}
+        found = {(k, s): _origins_or_said(other, one, resolve.name_of(units, (k, one)))
+                 for k, one, s, other in [(kind, uid, slug, copy), *along]}
         found = {key: [("", UNKNOWN)] if said is None and row["audience"] != "public" else said or [] for key, said in found.items()}
         # What was asked out of the lock holds for what is shared now, to the catalog it was asked of; else nothing goes
         if address is not None and any(found.values()) and row["audience"] != "public":
@@ -1492,7 +1493,8 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
     answer = {"audience": row["audience"], "problems": problems,
               "changes": [_shown(paths.in_catalog(kind, slug), kind, slug)] if copy.text != copy.kept else [],
               "identity": who["email"] if who and row["audience"] == "public" else None,
-              "carries": [resolve.name_of(units, (k, one)) for k, one, _, _ in members], "reuses": [resolve.name_of(units, (k, one)) for k, one, _ in reused],
+              "carries": [resolve.name_of(units, (k, one)) for k, one, _, _ in members],
+              "reuses": [resolve.name_of(units, (k, one)) for k, one, _ in reused],
               "renames": [{"from": old, "to": new} for old, new in sorted(renames.items())]}
     if check_only:
         return answer

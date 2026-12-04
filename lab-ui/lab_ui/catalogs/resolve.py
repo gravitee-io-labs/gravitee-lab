@@ -1,6 +1,6 @@
-"""The pure helpers of the resolver: the units of a loaded project, the closure of a unit and a unit's name, the order in which names are claimed and who
-loses a clash, the audience rule, what a unit needs from other catalogs, the add-on that runs the gateway of a platform,
-and whether a personal unit and a catalog unit are the same item. Nothing here reads a disk, runs a command or knows a
+"""The pure helpers of the resolver: the units of a loaded project, the closure of a unit and its reach in a project, a
+unit's name, the order in which names are claimed and who loses a clash, the audience rule, what a unit needs from other
+catalogs, the add-on that runs the gateway of a platform, and whether a personal unit and a catalog unit are the same item. Nothing here reads a disk, runs a command or knows a
 product: `project.build` hands in what `gather` read and gets answers back.
 
 A unit is named by a key, `(kind, id)`, because an add-on and a playground of one catalog may share an id. The ids are

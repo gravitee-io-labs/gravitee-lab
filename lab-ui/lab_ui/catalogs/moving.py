@@ -200,7 +200,8 @@ def replaced_on(found, kind, slug):
     try:
         personals._not_held(found, kind, uid)
     except RuntimeError as error:
-        return f"{resolve.name_of(resolve.units(found), (kind, uid))} in Personal is on and would be replaced. Fix: {str(error)[:1].lower()}{str(error)[1:]}."
+        return (f"{resolve.name_of(resolve.units(found), (kind, uid))} in Personal is on and would be replaced. "
+                f"Fix: {str(error)[:1].lower()}{str(error)[1:]}.")
     return ""
 
 
@@ -214,7 +215,8 @@ def _check(kind, uid):
     if kind not in paths.KINDS or uid not in (found.get(f"{kind}s") or {}):
         raise paths.NotFound(f"No {kind} {uid}")
     if not registry.imported(paths.origin(uid)):
-        raise _fail("not_imported", f"{resolve.name_of(resolve.units(found), (kind, uid))} is not an imported item: only those move to Personal.")
+        raise _fail("not_imported",
+                    f"{resolve.name_of(resolve.units(found), (kind, uid))} is not an imported item: only those move to Personal.")
     return found
 
 
@@ -552,8 +554,8 @@ def _copy_check(found, copies, switches):
         if (home / rel).exists():
             return f"{resolve.name_of(units, (k, one))} is in Personal already: delete or rename that one first"
         if rel in placed:   # items of two catalogs with one name: both copies would be one item of Personal
-            return (f"{resolve.name_of(units, placed[rel])} and {resolve.name_of(units, (k, one))} would both be {_slug(one)} in Personal: "
-                    f"copy {resolve.name_of(units, copies[0])} alone")
+            return (f"{resolve.name_of(units, placed[rel])} and {resolve.name_of(units, (k, one))} would both be {_slug(one)} "
+                    f"in Personal: copy {resolve.name_of(units, copies[0])} alone")
         placed[rel] = (k, one)
     reason = _judged(units, copies)[1]
     if reason:

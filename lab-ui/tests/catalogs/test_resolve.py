@@ -1,5 +1,6 @@
-"""resolve: the closure of a unit, who claims a name first and who loses a clash, the audience, what a unit needs from other
-catalogs, the add-on that runs the gateway of a platform, and the same item twice."""
+"""resolve: the closure of a unit, its reach in a loaded project and its name, who claims a name first and who loses a
+clash, the audience, what a unit needs from other catalogs, the add-on that runs the gateway of a platform, and the same
+item twice."""
 
 import unittest
 
