@@ -855,7 +855,7 @@ class Logs(Case):
         self.patch(api.project, "load", return_value=PROJECT)
         self.patch(api, "_started", return_value=(False, None))
         popen = self.patch(subprocess, "Popen")
-        popen.return_value.stdout = iter([])
+        popen.return_value.stdout = io.StringIO()
 
         def until_spawned(req, lines):
             deadline = time.time() + 5

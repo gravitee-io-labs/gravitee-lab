@@ -11,6 +11,7 @@ import ssl
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 
 from . import compose, envfiles
 from .. import paths
@@ -452,6 +453,8 @@ def tags(project, component, registry=None):
             return _azure_tags(host, repository) if AZURE.fullmatch(host) else _oci_tags(host, repository)
         except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
             raise RuntimeError(web_error(error, host or "Docker Hub")) from error
+        except (ValueError, LookupError, TypeError, AttributeError) as error:   # an answer that is not a registry's
+            raise RuntimeError(f"{host or 'Docker Hub'} answered what is not a list of tags") from error
     return compose.CACHE.get(f"tags:{host}:{repository}", 600, ask)
 
 
@@ -511,7 +514,6 @@ def private_images(images):
     """{registry: [images]} of the images, among `images`, that a person with no login cannot pull: the registry as the page
     names it (its host, or "Docker Hub"). An image a registry does not answer about is left out: nothing is said that is not
     known. Each image is asked once an hour, all at once."""
-    from concurrent.futures import ThreadPoolExecutor
     asked = {}
     for image in dict.fromkeys(images):
         if image:
@@ -554,7 +556,7 @@ def registry_status(project):
     """Whether Docker can pull from the Azure registries in use, and the Azure account that lists their tags:
     {host, label, account, registry_login}. `host` is the registry to log in to; None when none is in use."""
     found = components(project)
-    hosts = [registry for registry in _registries(project, found) if AZURE.fullmatch(registry)]
+    hosts = list(dict.fromkeys(registry_host(r) for r in _registries(project, found) if _azure(r)))
     if not hosts:
         return {"host": None, "label": None, "account": None, "registry_login": False}
     probe = next(c for c in found if c["registry_key"])   # any Gravitee image: the first one
@@ -604,16 +606,17 @@ def _gh():
 
 def _github_login(gh):
     """The step of a login to ghcr.io. The GitHub CLI signs in, or adds the right to read packages to a session that
-    lacks it, as `gh auth login` does it without a terminal: it copies a one-time code, opens github.com/login/device
-    in the browser, where the person pastes it, and waits. A fine-grained token says no scopes: it is tried as it is.
+    lacks it, as `gh auth login` does it without a terminal: it copies a one-time code (`--clipboard`, whatever its
+    config says) and prints github.com/login/device, which the job's row shows and the person opens to paste the code
+    in (no browser opens without a terminal), and waits. A fine-grained token says no scopes: it is tried as it is.
     Its token then goes to `docker login` on standard input, in no argument and no line of the job."""
     def step(job):
         rc, out, _ = compose.run([gh, "api", "--include", "user"], timeout=30)
         scopes = SCOPES.search(out)
         if rc != 0:
-            job.exec([gh, "auth", "login", "--hostname", GITHUB, "--web", "--scopes", "read:packages"])
+            job.exec([gh, "auth", "login", "--hostname", GITHUB, "--web", "--clipboard", "--scopes", "read:packages"])
         elif scopes and not PACKAGES.search(scopes.group(1)):
-            job.exec([gh, "auth", "refresh", "--hostname", GITHUB, "--scopes", "read:packages"])
+            job.exec([gh, "auth", "refresh", "--hostname", GITHUB, "--clipboard", "--scopes", "read:packages"])
         rc, user, err = compose.run([gh, "api", "user", "--jq", ".login"], timeout=30)
         if rc == 0:
             rc, token, err = compose.run([gh, "auth", "token", "--hostname", GITHUB], timeout=30)

@@ -1,6 +1,7 @@
 """The images a job pulls: Compose's JSON progress, as it printed it for a pull, read layer by layer. Nothing is run: a
 command prints the lines, and the clock is a list of instants."""
 
+import io
 import json
 import threading
 import unittest
@@ -265,7 +266,7 @@ class Run(unittest.TestCase):
         def command(cmd, **options):
             printed.append(cmd)
             job.cancel()
-            return mock.Mock(stdout=iter([]), wait=lambda: 0, returncode=0, poll=lambda: 0)
+            return mock.Mock(stdout=io.StringIO(), wait=lambda: 0, returncode=0, poll=lambda: 0)
         job = Job("Start the stack", [UP], key="platform", verb="start")
         with mock.patch.object(jobs.compose.subprocess, "Popen", command):
             job.run()

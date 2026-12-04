@@ -181,8 +181,9 @@ docker login
 **Cause:** Docker pulls with its own credentials, not the GitHub CLI's, and pulling a private image takes the
 `read:packages` scope, which `gh auth login` does not ask for.
 
-**Fix:** click *Log in* next to the failed start. The Lab UI asks the GitHub CLI for that scope (paste the code it copied
-in the page it opens on github.com), gives its token to Docker, then you start again. Without the Lab UI:
+**Fix:** click *Log in* next to the failed start. The Lab UI asks the GitHub CLI for that scope (open
+github.com/login/device, which the job shows, and paste the code it copied), gives its token to Docker, then you start
+again. Without the Lab UI:
 
 ```bash
 gh auth refresh --hostname github.com --scopes read:packages

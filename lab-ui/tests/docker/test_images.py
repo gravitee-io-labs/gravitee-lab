@@ -208,6 +208,12 @@ class Images(Case):
                                                   registry="acme.azurecr.io/team")
         self.assertFalse(self.state()["azure_in_use"])
         self.assertTrue(self.state(["tools"])["azure_in_use"])
+        # and its host is the registry the page logs in to
+        compose.CACHE.drop("local:registry")
+        self.addCleanup(compose.CACHE.drop, "local:registry")
+        self.patch(images, "_can_pull", return_value=False)
+        self.patch(compose, "run", return_value=(1, "", ""))
+        self.assertEqual(images.registry_status(self.project)["host"], "acme.azurecr.io")
 
     def test_an_image_written_with_docker_hubs_own_prefixes_is_pulled_as_docker_lists_it(self):
         self.patch(compose, "image_ids", return_value={"mongo:8.0.29": "a"})
@@ -384,12 +390,13 @@ class Images(Case):
         answers["--include"] = (0, "X-Oauth-Scopes: gist, read:org, repo\n\n{}", "")
         job = mock.Mock(lines=[])
         steps[0](job)
-        job.exec.assert_called_once_with([images.GH, "auth", "refresh", "--hostname", "github.com", "--scopes", "read:packages"])
+        job.exec.assert_called_once_with([images.GH, "auth", "refresh", "--hostname", "github.com", "--clipboard", "--scopes",
+                                          "read:packages"])
         answers["--include"] = (1, "", "To get started with GitHub CLI, please run:  gh auth login")
         job = mock.Mock(lines=[])
         steps[0](job)
-        job.exec.assert_called_once_with([images.GH, "auth", "login", "--hostname", "github.com", "--web", "--scopes",
-                                          "read:packages"])
+        job.exec.assert_called_once_with([images.GH, "auth", "login", "--hostname", "github.com", "--web", "--clipboard",
+                                          "--scopes", "read:packages"])
         # Docker refusing the login fails the job with its reason
         answers["login"] = (1, "", "Error response from daemon: Get https://ghcr.io/v2/: denied")
         with self.assertRaisesRegex(images.JobFailed, "denied$"):
@@ -458,6 +465,18 @@ class Images(Case):
                 with self.subTest(words=words, where=where), self.assertRaises(RuntimeError) as failed:
                     images.tags(self.project, cid)
                 self.assertEqual(str(failed.exception), words.format(where))
+
+        class Answer(io.BytesIO):
+            headers = {}
+        # A web site, or a registry's own page, that answers every address
+        hub, ghcr = ("ELASTICSEARCH_VERSION", "Docker Hub"), ("MALT_LENS_VERSION", "ghcr.io")
+        for body, (cid, where) in ((b"<html>a page</html>", hub), (b"<html>a page</html>", ghcr), (b"[]", hub), (b"[]", ghcr),
+                                   (b"{}", hub)):
+            compose.CACHE.drop("tags:")
+            self.patch(images.urllib.request, "urlopen", lambda request, timeout: Answer(body))
+            with self.subTest(body=body, where=where), self.assertRaises(RuntimeError) as failed:
+                images.tags(self.project, cid)
+            self.assertEqual(str(failed.exception), f"{where} answered what is not a list of tags")
 
     def test_a_long_list_of_tags_is_read_page_by_page(self):
         # The registry API lists a thousand at most, by name, and says where the next ones are (Link): the newest

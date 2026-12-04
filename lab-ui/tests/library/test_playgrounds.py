@@ -3,6 +3,7 @@ stop it, on the small project of test_layers, and on a place besides This machin
 fake Cloud. No Docker: commands are collected, not run."""
 
 import gc
+import io
 import json
 import os
 import re
@@ -1466,7 +1467,7 @@ class Deploys(test_places.Places):
 
         def command(cmd, **options):
             if "--ignore-pull-failures" in cmd:   # the pull before an `up`: the images are there
-                return mock.Mock(stdout=iter([]), wait=lambda: 0, returncode=0)
+                return mock.Mock(stdout=io.StringIO(), wait=lambda: 0, returncode=0)
             calls.append((cmd, options))
             if seen:
                 seen(cmd, options)
