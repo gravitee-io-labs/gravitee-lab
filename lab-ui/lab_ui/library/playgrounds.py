@@ -622,8 +622,8 @@ def _stop_seed(job, playground):
     Compose gives them, its own and those of a run. A job that is not canceled leaves it as it is."""
     if not (job.canceled and playground["seed"]):
         return
-    project = f"label=com.docker.compose.project={compose.project_name()}"
-    rc, out, _ = compose.run(["docker", "ps", "-q", "--filter", project, "--filter",
+    label = f"label=com.docker.compose.project={compose.project_name()}"
+    rc, out, _ = compose.run(["docker", "ps", "-q", "--filter", label, "--filter",
                               f"label=com.docker.compose.service={playground['seed']}"])
     if rc == 0 and out.split():
         job.lines.append("Stopping the seed")
@@ -749,9 +749,9 @@ def _started(project, plan, delete, undo=None):
         # every other folder a bind of its units names (layers.make_binds)
         (_folder(pid) / CREATED_FILE).parent.mkdir(exist_ok=True)
         # Started by name like any plan's (layers.steps), but what shares a plugin folder starts one at a time
-        start = [lambda job: plugins.up(job, project, named)] if named else []   # Compose reads no name as every service
+        bring_up = [lambda job: plugins.up(job, project, named)] if named else []   # Compose reads no name as every service
         try:
-            job.run_steps([*layers.steps(project, plan, []), *start])
+            job.run_steps([*layers.steps(project, plan, []), *bring_up])
         finally:   # canceled while `up` started its seed
             _stop_seed(job, playground)
 
