@@ -52,6 +52,13 @@ def _states(project, names, containers):
             for name in names}
 
 
+def _awaited_start(project, names):
+    """What a job that starts `names` waits for (jobs.awaited). A service that only the user's own on file adds is not
+    one of the project's: it is not measured."""
+    services = project["services"]
+    return awaited(services, start=[name for name in names if name in services])
+
+
 def _start(project):
     """Runs the platform and everything that is on, what was stopped on purpose too, but a seed; what was started
     outside the Lab UI is left as it is. It waits for the containers of what is on that it names."""
@@ -70,11 +77,8 @@ def _restart(project):
              if model.service_state(containers.get(name), False, False)["running"]]
     if not names:   # Compose reads an empty list as every service
         raise RuntimeError("Nothing runs")
-    services = project["services"]
-    # A service that only the user's own on file adds is not one of the project's: it is not measured
     return JOBS.start("Restart the stack", [[*COMPOSE, "restart", *names]], key="platform", verb="restart",
-                      changes={"start": [["service", name] for name in names]},
-                      waits=[awaited(services, start=[name for name in names if name in services])])
+                      changes={"start": [["service", name] for name in names]}, waits=[_awaited_start(project, names)])
 
 
 def _applies(project, saved=None, maybe=()):
@@ -102,7 +106,7 @@ def _apply(project):
     stopped, what else has no container is not created, what was started outside the Lab UI stays: nothing is removed
     as an orphan. While nothing of what is on runs, nothing does: what was saved applies at the next start."""
     found = _applies(project)
-    names, services = found["names"], project["services"]
+    names = found["names"]
 
     def say(job):
         for part, verb in (("restarts", "Restarts"), ("starts", "Starts")):
@@ -114,8 +118,7 @@ def _apply(project):
         steps = [lambda job: job.lines.append("Nothing to apply")]
     else:
         steps = [say, [*COMPOSE, "up", "-d", "--no-deps", *names]]
-    # A service that only the user's own on file adds is not one of the project's: it is not measured
-    waits = [awaited(services, start=[name for name in names if name in services])] if names else []
+    waits = [_awaited_start(project, names)] if names else []
     return JOBS.start("Apply changes", steps, key="platform", verb="apply",
                       changes={"start": [["service", n] for n in names]}, waits=waits)
 
@@ -131,12 +134,11 @@ def _update(project):
     found = layers.applies(project, on, _states(project, on, containers), None)
     if not found["runs"]:
         raise RuntimeError("Nothing runs")
-    units, names, services = _units(state), found["names"], project["services"]
-    # A service that only the user's own on file adds is not one of the project's: it is not measured
+    units, names = _units(state), found["names"]
     return JOBS.start("Update the stack", [PULL, [*COMPOSE, "up", "-d", "--no-deps", *names]],
                       key="platform", verb="update", changes={"start": [["service", n] for n in names]},
-                      waits=[awaited(services, images=_pulled(project, units)),
-                             awaited(services, start=[name for name in names if name in services])])
+                      waits=[awaited(project["services"], images=_pulled(project, units)),
+                             _awaited_start(project, names)])
 
 
 def effects(project, hashes=None, maybe=()):
