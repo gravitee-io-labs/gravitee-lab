@@ -388,7 +388,7 @@ async function removeGateway(p, id) {
     { label: "Turns off", items: gateway.here ? turnsOff(addonOf(p)) : [] }];
   if (!(await confirmRemove(`Remove gateway of ${byId(checks.get(p.id)?.environments || [], gateway.environmentId)?.name || gateway.name}`, rows))) return;
   await removed(() => dropGateway(p, id));
-  check(p.id);
+  check(p.id, false, true);
   store.refresh();
 }
 
@@ -400,7 +400,7 @@ async function removeToken(p, id) {
     { label: "Stays there", items: [`the token in ${kindOf(p).name}`], note: true }];
   if (!(await confirmRemove("Remove Cloud Token", rows))) return;
   await removed(() => dropToken(p, id));
-  check(p.id);
+  check(p.id, false, true);
   store.refresh();
 }
 
@@ -420,7 +420,7 @@ async function stopUsing(p, env) {
     if (token) await dropToken(p, env.id);
     for (const g of own) await dropGateway(p, g.id);
   });
-  check(p.id);
+  check(p.id, false, true);
   store.refresh();
 }
 
@@ -485,7 +485,7 @@ connection.addEventListener("click", (e) => {
   else if (e.target.closest("[data-connection-replace]") && connected) {
     const p = connected;
     connection.close();
-    openReplaceToken({ platform: p, done: () => check(p.id) });
+    openReplaceToken({ platform: p, done: () => check(p.id, false, true) });
   }
 });
 
@@ -549,7 +549,7 @@ function init(el) {
     else if ("accountMore" in data) openMenu(button, accountMenu(p));
     else if ("connection" in data) openConnection(p);
     else if ("recheck" in data) check(p.id, true);
-    else if ("account" in data) openReplaceToken({ platform: p, done: () => check(p.id) });
+    else if ("account" in data) openReplaceToken({ platform: p, done: () => check(p.id, false, true) });
     else if ("show" in data) {
       if (!wide.delete(p.id)) wide.add(p.id);
       draw();

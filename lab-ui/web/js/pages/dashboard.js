@@ -944,7 +944,7 @@ function init(section) {
     else if (on("[data-recheck]")) check(on("[data-recheck]").dataset.recheck, true);
     else if (on("[data-account]")) {
       const id = on("[data-account]").dataset.account, p = store.platforms.find((x) => x.id === id);
-      if (p) openReplaceToken({ platform: p, done: () => check(id, true) });
+      if (p) openReplaceToken({ platform: p, done: () => check(id, true, true) });
     }
     else if (on("[data-res-head]")) fold(!unfolded);   // the chevron, or anywhere on the line of Resources
     else if (on("[data-license]")) License.show({ form: on("[data-license]").dataset.license === "form" });   // the note of what needs one

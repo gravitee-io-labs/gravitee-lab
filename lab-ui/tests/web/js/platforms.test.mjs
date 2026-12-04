@@ -964,6 +964,23 @@ test("Remove gateway says it removes it in Gravitee Cloud, and turns off the add
   assert.equal(posted("/delete").length, 1, "a canceled one removes nothing");
 });
 
+test("Remove gateway, while a read that began before it is on its way, reads the platform again once that read answered", async () => {
+  await open(ok([gateway({ id: "g2", name: "second", environmentId: "env-test" })], { Development: VALID, Test: VALID }));
+  let release;
+  server.hold = new Promise((resolve) => { release = resolve; });
+  accountMore().click();
+  await choose("Check again");   // asked while the gateway is there: it answers with it
+  server.hold = null;
+  menu(envMore("Test"));
+  await choose("Remove gateway");
+  server.check = ok([], { Development: VALID, Test: VALID });
+  await answer(true);
+  release();
+  await settle();
+  assert.deepEqual(posted("/delete").map((c) => c.path), ["/api/platforms/cloud-eu/gateways/g2/delete"]);
+  assert.deepEqual(store.cloud.checks.get("cloud-eu").gateways, [], "the page says the gateway is gone");
+});
+
 // --- Cloud Tokens ----------------------------------------------------------------------
 
 test("Remove Cloud Token says the Lab forgets it and the platform keeps it", async () => {
