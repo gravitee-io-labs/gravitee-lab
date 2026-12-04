@@ -298,6 +298,18 @@ def contained(path, root):
         return False
 
 
+def under(path, root):
+    """Whether `path` is `root` or below it, by name: no link is followed, as contained() follows them. False for a
+    blank path or root."""
+    return bool(path) and bool(root) and (path == root or path.startswith(root.rstrip("/") + "/"))
+
+
+def unrooted(text):
+    """A text with the project folder taken off the paths in it: where the project sits on this machine is for no
+    message."""
+    return str(text).replace(os.fspath(ROOT) + "/", "")
+
+
 def unit_folder(kind, uid):
     """The folder of an add-on or a playground, which holds its compose file; a setup is a single file."""
     return unit_file(kind, uid).rsplit("/", 1)[0] if kind != "setup" else None

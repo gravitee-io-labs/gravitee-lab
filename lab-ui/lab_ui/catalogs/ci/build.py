@@ -39,6 +39,7 @@ import re
 import time
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
+from ... import paths
 from ...docker import compose
 from .. import report, trust
 from ..report import ERROR, Problem
@@ -96,10 +97,6 @@ def t18(path: str, service: str, variant: int = 0) -> Problem:
     return Problem("T18", ERROR, path, 0, f"{service}: {reason}. Fix: {trust.FIXES['T18']}")
 
 
-def inside(path: str, root: str) -> bool:
-    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
-
-
 def command_of(image: str, platform: str, dockerfile: str, context: str, args: Dict[str, str], target: str,
                labels: Dict[str, str]) -> List[str]:
     """The `docker buildx build` of 5.6, exactly: the arguments and the labels in the order of their names."""
@@ -151,7 +148,7 @@ def one(unit: Loaded, name: str, service: dict, platform: str, root: str, seeder
             return None, [t18(where, name, 1)], Row(unit.key, name, image, "refused", note="its context is not pinned")
     elif os.path.isabs(context):
         real = os.path.realpath(context)
-        if not inside(real, root) or not os.path.isdir(real):
+        if not paths.under(real, root) or not os.path.isdir(real):
             return None, [t18(where, name, 0)], Row(unit.key, name, image, "refused", note="its context is outside the catalog")
         context = real
     else:
@@ -162,7 +159,7 @@ def one(unit: Loaded, name: str, service: dict, platform: str, root: str, seeder
             return None, [t18(where, name, 0)], Row(unit.key, name, image, "refused", note="its Dockerfile leaves the context")
     else:
         dockerfile = os.path.realpath(os.path.join(context, dockerfile))
-        if not inside(dockerfile, root) or not os.path.isfile(dockerfile):
+        if not paths.under(dockerfile, root) or not os.path.isfile(dockerfile):
             return None, [t18(where, name, 0)], Row(unit.key, name, image, "refused", note="its Dockerfile is outside the catalog")
     args, labels = {}, {}
     for kind, given, into, pattern in (("args", build.get("args"), args, ARG_NAME), ("labels", build.get("labels"), labels, LABEL_NAME)):

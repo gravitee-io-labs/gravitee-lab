@@ -8,14 +8,13 @@ what a playground deployed in a place are in its own folder, under that id."""
 
 import json
 import os
-import stat
 import threading
 import time
 
 from . import cloud, platforms
 from .. import paths
 from ..library import project as projects
-from ..catalogs import trust
+from ..catalogs import registry, trust
 
 TTL = 60   # seconds a read of a platform is served before it is made again
 RECORD, META = "created.json", "meta.json"   # in a place's folder: what the seed created, and the name of its environment
@@ -263,14 +262,10 @@ def read_state(pid, file):
     target = _folder(pid) / file
     if not inside(pid, target):
         return None
-    flags = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)   # a pipe would wait for a writer
+    data = registry._read(target, STATE_LIMIT, follow=False)[0]   # no link, no wait on a pipe, never over the limit
     try:
-        with open(target, "rb", opener=lambda name, how: os.open(name, how | flags)) as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                return None
-            data = handle.read(STATE_LIMIT + 1)
-        return data.decode("utf-8") if len(data) <= STATE_LIMIT else None
-    except (OSError, UnicodeDecodeError):
+        return None if data is None else data.decode("utf-8")
+    except UnicodeDecodeError:
         return None
 
 

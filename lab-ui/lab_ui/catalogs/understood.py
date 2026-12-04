@@ -134,17 +134,13 @@ def _names(value) -> List[str]:
     return [str(name) for name in value] if isinstance(value, (dict, list)) else []
 
 
-def _within(path: str, root: str) -> bool:
-    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
-
-
 def _anchor(source, root: str, lab: str) -> Optional[str]:
     """The place of the engine that a build context or a bind source names (`seeder`, `plugins/apim`, or the path of another),
     None for a path that is not in the engine: in the unit's folder, in a catalog, or outside the project."""
     if not isinstance(source, str) or not os.path.isabs(source) or "${" in source:   # Compose gives a bind's path whole
         return None
     real = os.path.realpath(source)
-    if not _within(real, root) or _within(real, lab):
+    if not paths.under(real, root) or paths.under(real, lab):
         return None
     parts = Path(os.path.relpath(real, root)).as_posix().split("/")
     return "/".join(parts[:2]) if parts[0] == "plugins" and len(parts) > 1 else parts[0]

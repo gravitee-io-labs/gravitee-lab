@@ -766,6 +766,43 @@ class Contained(Case):
         self.assertFalse(paths.contained(secret, "unit"))
 
 
+class Under(unittest.TestCase):
+    """By name alone: nothing is resolved, so a link is never followed."""
+
+    def test_the_root_and_what_is_below_it_are_under_it(self):
+        for path, root in (("/a/b", "/a/b"), ("/a/b/c", "/a/b"), ("/a/b/c/d", "/a/b"), ("/a/b/c", "/a/b/"),
+                           ("/a/b", "/"), ("/", "/")):
+            with self.subTest(path=path, root=root):
+                self.assertTrue(paths.under(path, root))
+
+    def test_a_sibling_that_shares_the_prefix_is_not(self):
+        for path, root in (("/a/bc", "/a/b"), ("/a/bc/d", "/a/b/"), ("/a", "/a/b"), ("/a/b/../c", "/a/c")):
+            with self.subTest(path=path, root=root):
+                self.assertFalse(paths.under(path, root))
+
+    def test_a_blank_path_or_root_is_under_nothing(self):
+        for path, root in (("", "/a"), ("/a", ""), (None, "/a"), ("/a", None), ("", "")):
+            with self.subTest(path=path, root=root):
+                self.assertIs(paths.under(path, root), False)
+
+
+class Unrooted(Case):
+
+    def setUp(self):
+        self.folder(paths)
+
+    def test_the_project_folder_is_taken_off_every_path(self):
+        text = f"cannot read {self.root}/.lab/on.yml: it names {self.root}/docker-compose.yml"
+        self.assertEqual(paths.unrooted(text), "cannot read .lab/on.yml: it names docker-compose.yml")
+
+    def test_a_folder_beside_the_project_and_any_other_path_stay(self):
+        text = f"{self.root}-old/x and /etc/hosts"
+        self.assertEqual(paths.unrooted(text), text)
+
+    def test_what_is_not_text_is_taken_as_its_text(self):
+        self.assertEqual(paths.unrooted(OSError(f"{self.root}/x")), "x")
+
+
 class WriteAtomic(Case):
 
     def setUp(self):

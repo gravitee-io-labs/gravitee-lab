@@ -71,11 +71,6 @@ def _rel(path):
     return absolute[len(root) + 1:] if absolute.startswith(root + os.sep) else absolute
 
 
-def _inside(path, folder):
-    """Whether `path` is `folder` or below it, by name."""
-    return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
-
-
 def _parents(target):
     """Makes the folders above `target` that are missing: 0700 where only the person reads, else as `mkdir` does. A private
     folder that exists with a wider mode is closed."""
@@ -87,7 +82,7 @@ def _parents(target):
             break
         current = above
     top = _abs(MIGRATION)
-    private = _inside(target, top)
+    private = paths.under(target, top)
     for folder in reversed(missing):
         os.mkdir(folder, 0o700 if private else 0o777)
     if private and os.path.isdir(top) and not os.path.islink(top):
@@ -343,7 +338,7 @@ def _holds_project(path):
     a link."""
     path = os.path.normpath(path)
     root, (parent, name) = os.path.normpath(str(paths.ROOT)), os.path.split(path)
-    return _inside(root, path) or _inside(os.path.realpath(root), os.path.join(os.path.realpath(parent), name))
+    return paths.under(root, path) or paths.under(os.path.realpath(root), os.path.join(os.path.realpath(parent), name))
 
 
 def relocate(src, dst) -> str:
@@ -362,7 +357,7 @@ def relocate(src, dst) -> str:
         raise Refused("The project folder is not moved")
     if not os.path.lexists(source):
         return "gone"
-    if _inside(os.path.normpath(target), os.path.normpath(source)):
+    if paths.under(os.path.normpath(target), os.path.normpath(source)):
         raise Refused(f"{_rel(source)} cannot be moved to {_rel(target)}, which is the same place or inside it")
     if tracked(source):
         raise Refused(f"{_rel(source)} is tracked by git: it is not moved")

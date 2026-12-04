@@ -1243,19 +1243,11 @@ NOT_WRITTEN = ("{name}: the Lab cannot write {what} in this file. Fix: write its
 NOT_READ = "{name}: its compose file cannot be read ({error}). Fix: correct it so that docker compose config reads it, then try again."
 
 
-def _relative(error):
-    """What Compose said, the paths of the Lab's folder written from it."""
-    text = str(error)
-    for root in sorted({str(paths.ROOT), os.path.realpath(paths.ROOT)}, key=len, reverse=True):
-        text = text.replace(root + "/", "")
-    return text
-
-
 def _unread(name, error, known=()):
     """The refusal of an item whose file, or a file it includes, Compose cannot read: named by the item whose file Compose names
     among the files the Lab knows it reads (`known`: an add-on it includes, say), else by `name`."""
     cause, culprit = compose.cause(error, known), name
-    said = _relative(error)
+    said = paths.unrooted(error)
     for rel in sorted((one for one in known if paths.unit_of(one) and one in said), key=said.find):
         unit = paths.unit_of(rel)   # its name as its own block says it, else its folder's
         data = registry._read(paths.ROOT / rel, bare.TEXT_FILE, follow=False)[0] or b""

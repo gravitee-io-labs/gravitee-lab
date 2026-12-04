@@ -668,10 +668,6 @@ def _contract_keys(core):
                "ghcr.io/owner/repo/seeder, the only image a seed service may have")
 
 
-def _within(path, root):
-    return bool(path) and bool(root) and (path == root or path.startswith(root.rstrip("/") + "/"))
-
-
 def _geometry(names, config, folder, declared, anchors):
     """Where the paths of a unit's own services (`names`, _own_services) lead: a bind source or a build context that is
     neither in the unit's folder nor an anchor (the seeder, a plugin folder, and for a bind the folder of a unit it
@@ -693,8 +689,8 @@ def _geometry(names, config, folder, declared, anchors):
             if "://" in source or source.startswith("git@"):   # a source of git: the policy pins it (T18), no folder is meant
                 continue
             real = os.path.realpath(source)
-            if _within(real, unit_root) or _within(real, anchors["seeder"]) \
-                    or any(_within(real, root) for root in anchors["plugins"] + (anchors["closure"] if bind else [])):
+            if paths.under(real, unit_root) or paths.under(real, anchors["seeder"]) \
+                    or any(paths.under(real, root) for root in anchors["plugins"] + (anchors["closure"] if bind else [])):
                 continue
             fix = _fix(real, anchors)
             if fix:
@@ -709,7 +705,7 @@ def _fix(real, anchors):
         return f"the seeder is {SEEDER_FROM_A_UNIT} from the folder of a unit"
     if os.path.basename(os.path.dirname(real)) == "plugins":
         return f"the plugin folder of {base} is {PLUGINS_FROM_A_UNIT.format(base)} from the folder of a unit"
-    if _within(real, anchors["project"]):
+    if paths.under(real, anchors["project"]):
         return ("keep what it reads in its own folder, or reach a place of the engine that units may use: the seeder, "
                 f"{SEEDER_FROM_A_UNIT}, or a plugin folder, {PLUGINS_FROM_A_UNIT.format('<product>')}")
     return None

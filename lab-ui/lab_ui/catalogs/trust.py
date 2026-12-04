@@ -41,6 +41,7 @@ files, because the reader of a catalog never has them."""
 import posixpath
 import re
 
+from .. import paths
 from .report import spelled
 from .resolve import as_dict, as_list, shown as _clean, target_of
 
@@ -264,15 +265,11 @@ def _resolver(realpath=None):
     return resolve
 
 
-def _inside(path, root):
-    return bool(path) and bool(root) and (path == root or path.startswith(root.rstrip("/") + "/"))
-
-
 def _beside(path, root):
     """Whether a path is a file of the Lab or holds one: inside the root or around it. Case does not matter, as it does not
     on the file system of a Mac: `.ENV` is the file `.env` there, and a false match is a false Blocked, the safe side."""
     path, root = path.casefold(), root.casefold()
-    return _inside(path, root) or _inside(root, path)
+    return paths.under(path, root) or paths.under(root, path)
 
 
 def build_roots(root, folder, closure=(), products=(), realpath=None):
@@ -314,7 +311,7 @@ def _roots(roots, resolve):
 
 def _allowed(path, roots):
     """Whether a path is inside a root that a bind may reach: the unit's folder, a plugin folder, a folder of its closure."""
-    return any(_inside(path, root) for root in [roots["unit"], *roots["plugins"], *roots["closure"]])
+    return any(paths.under(path, root) for root in [roots["unit"], *roots["plugins"], *roots["closure"]])
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -864,7 +861,7 @@ def elevations(service, roots=None, realpath=None, home=None, members=None):
             what.append("mounts the Docker socket")
         elif volume.get("type") == "bind" and source and reach and not _allowed(resolve(source), reach):
             path = resolve(source) or str(source)
-            what.append(f"mounts {'~' + path[len(home):] if home and _inside(path, home) else path} of this machine")
+            what.append(f"mounts {'~' + path[len(home):] if home and paths.under(path, home) else path} of this machine")
     return list(dict.fromkeys(what))
 
 
@@ -1264,8 +1261,8 @@ class _Run:
                     else:
                         self.hit(name, "T11")
                 elif not _true(volume.get("read_only")) and (
-                        _inside(path, roots["unit"]) and not (_inside(path, roots["state"]) or _inside(path, roots["secrets"]))
-                        or any(_inside(path, folder) for folder in roots["closure"])):
+                        paths.under(path, roots["unit"]) and not (paths.under(path, roots["state"]) or paths.under(path, roots["secrets"]))
+                        or any(paths.under(path, folder) for folder in roots["closure"])):
                     self.say("T12")
 
     def attachments(self, service):
@@ -1302,11 +1299,11 @@ class _Run:
             path = self.resolve(context, roots["unit"]) if context else roots["unit"]
             from_seeder = bool(seeder) and path == seeder
             dockerfile = build.get("dockerfile")
-            if not (_inside(path, roots["unit"]) or from_seeder):
+            if not (paths.under(path, roots["unit"]) or from_seeder):
                 self.say("T18", 0)
             if isinstance(dockerfile, str) and dockerfile:
                 where = self.resolve(dockerfile, path)
-                if not (_inside(where, roots["unit"]) or from_seeder and _inside(where, seeder)):
+                if not (paths.under(where, roots["unit"]) or from_seeder and paths.under(where, seeder)):
                     self.say("T18", 0)
         image = _repository(service.get("image"))
         taken = {_repository(as_dict(other).get("image")) for other in as_dict(self.core.get("services")).values()}
@@ -1326,7 +1323,7 @@ class _Run:
             self.say("T15")
         unit = self.roots["unit"]
         for key in ("secrets", "configs"):
-            if any(definition.get("file") is not None and not _inside(self.resolve(definition["file"]), unit)
+            if any(definition.get("file") is not None and not paths.under(self.resolve(definition["file"]), unit)
                    or definition.get("environment") or _true(definition.get("external"))
                    for definition in added(key).values()):
                 self.say("T16")
@@ -1361,7 +1358,7 @@ class _Run:
         for volume in _volumes({"volumes": added.get("volumes")}):
             if not (volume.get("type") == "volume" and volume.get("source") in self.declared   # T14 judges its declaration
                     or volume.get("type") == "bind" and _true(volume.get("read_only"))
-                    and any(_inside(self.resolve(volume.get("source")), folder) for folder in folders)):
+                    and any(paths.under(self.resolve(volume.get("source")), folder) for folder in folders)):
                 return True
         return not all(_loopback(port) for port in as_list(added.get("ports")))
 
@@ -1502,7 +1499,7 @@ class _Run:
                     ports.add(int(published))
             for volume in _volumes(service):
                 path = self.resolve(volume.get("source")) if volume.get("type") == "bind" else ""
-                plugins.update(posixpath.basename(root) for root in self.roots["plugins"] if _inside(path, root))
+                plugins.update(posixpath.basename(root) for root in self.roots["plugins"] if paths.under(path, root))
             if self.hits.get(name):
                 found["uses_machine"].append({
                     "service": name, "label": self.label(name),

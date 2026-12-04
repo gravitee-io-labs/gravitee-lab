@@ -107,14 +107,6 @@ def _transient(error) -> bool:
         or gitx.ENDING in str(detail.get("output") or "")
 
 
-def _relative(text):
-    """A text with the project folder taken off the paths in it: what `detail` holds is for the log and the dialog's
-    "Show output", and the place of the project on this machine is for neither."""
-    for root in {os.fspath(paths.ROOT), os.path.realpath(paths.ROOT)}:
-        text = text.replace(root + os.sep, "")
-    return text
-
-
 class Unsafe(CatalogError):
     """A write the Lab refuses because something other than the Lab changed the folder it was to write in: a link where
     a folder must be, a file where one is to be made, a folder where a file goes. Nothing is written. It is the
@@ -123,7 +115,7 @@ class Unsafe(CatalogError):
 
     def __init__(self, why, ns=None):
         name = registry.name_of(ns) if ns else "This catalog"
-        super().__init__("damaged", DAMAGED.format(name=name), 409, why=_relative(why), id=ns)
+        super().__init__("damaged", DAMAGED.format(name=name), 409, why=paths.unrooted(why), id=ns)
 
 
 def _exclusive():
