@@ -2420,6 +2420,10 @@ class HostChecks(Case):
                 found, why = playgrounds._host_check({"check": "http://localhost:11434/api/tags"})
             self.assertFalse(found)
             self.assertRegex(why, r"^Not reachable \(.+\)$")
+        # A character a request line cannot hold fails before any connection, as a line of its own
+        found, why = playgrounds._host_check({"check": "http://localhost:9/api/tags?model=café"})
+        self.assertFalse(found)
+        self.assertRegex(why, r"^Not reachable \(.+\)$")
 
     def test_only_an_http_or_https_address_is_opened(self):
         secret = self.folder() / "secret.txt"
