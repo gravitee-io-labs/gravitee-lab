@@ -2,7 +2,7 @@
 
 import { $, $$, esc, icon, setHTML, loading, ago, compareVersions, api, store, drafts } from "../core.js";
 import { Pager, emptyHtml, confirmEffects, refocus, actionButton, paintActions, paintBusy, dockerDown,
-  noteBadge, pluginWords, setOff } from "../components/ui.js";
+  noteBadge, noteHtml, pluginWords, setOff } from "../components/ui.js";
 import { runJob, busy } from "../activity/jobs.js";
 import { Combo, CategoryFilter } from "../components/combo.js";
 import { openFile } from "../dialogs/editor.js";
@@ -193,8 +193,7 @@ function stateOf(r) {
 // that leads to the form that takes a new license, unless a change says what it will do
 function stateCell(r) {
   const [tone, word, note] = stateOf(r), licensed = !changes.has(r.name) && installed[product].licensed?.[r.name];
-  const under = licensed ? noteBadge(licensed)
-    : note ? `<span class="list-note" data-tip="${esc(note)}" data-tip-cut>${esc(note)}</span>` : "";
+  const under = licensed ? noteBadge(licensed) : noteHtml({ note });
   return `<div class="list-state">${word ? `<span class="pill ${tone}">${word}</span>` : ""}${under}</div>`;
 }
 
