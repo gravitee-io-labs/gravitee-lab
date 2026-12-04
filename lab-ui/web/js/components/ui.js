@@ -79,8 +79,9 @@ export function toast(message, error = false) {
 
 // --- Dialogs ----------------------------------------------------------------------
 
-// Cancel is a plain button: the action is the button of its form, the one Enter presses
+// Cancel and the second way are plain buttons: the action is the one submit button of its form, the one Enter presses
 for (const id of ["confirm", "choice"]) $(`#${id}-cancel`).addEventListener("click", () => $(`#${id}`).close());
+$("#choice-alt").addEventListener("click", () => $("#choice").close("alt"));
 
 // Resolves with true when confirmed. With `word`, the button waits for that word to be typed. The title is the
 // label that was clicked, the action its verb.

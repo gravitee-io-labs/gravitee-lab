@@ -1598,7 +1598,8 @@ dark, at 1440 and 900 px wide.
    - "Before you start": the platform line first, the names that lead to their items (the playground's own line has its
      key only), a license line that opens the
      License form, a version line whose "Images page" opens that row (`#/images/<VARIABLE>`).
-   - Its guide is readable before it starts. Start until it runs, Re-seed, then its two ways to stop.
+   - Its guide is readable before it starts. Start until it runs, Re-seed, then its two ways to stop, the first one with Enter on
+     *Keep what it created*.
    - Stopped from Containers, its Start runs it again in one job, without its seed. Re-seed says which service it waits for.
    - Its settings (the key) say whether its apps are built here or pulled.
    - The reason Start is off wraps whole under its button, inside its card.
