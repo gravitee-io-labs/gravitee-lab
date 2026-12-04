@@ -351,13 +351,13 @@ def _entry(raw, listed):
         if not (_plain(raw.get("path")) and os.path.isabs(raw["path"])):
             return None, f"{ns} has no valid folder", False
         entry["path"] = raw["path"]
-    if isinstance(raw.get("branch"), str) and 0 < len(raw["branch"]) <= 200 and _plain(raw["branch"], 200):
+    if _plain(raw.get("branch"), 200):
         entry["branch"] = raw["branch"]
     if isinstance(raw.get("auto"), bool):
         entry["auto"] = raw["auto"]
     if raw.get("host") is True and ns not in listed:   # a listed catalog's allowance is implied, and dropped
         entry["host"] = True
-    if isinstance(raw.get("added"), str) and _plain(raw["added"], 40):
+    if _plain(raw.get("added"), 40):
         entry["added"] = raw["added"]
     shadows = raw.get("shadows")
     if kind == "folder" and isinstance(shadows, dict) and _plain(shadows.get("url")) \
