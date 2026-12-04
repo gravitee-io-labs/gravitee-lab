@@ -80,9 +80,9 @@ LINES = {
 UNDECLARED = "Includes {item} ({owner}), which {catalog} does not declare."   # the reason of a disabled destination
 
 
-def _refusal(code, **fields) -> CatalogError:
+def _refusal(code, detail=None, **fields) -> CatalogError:
     status, line = LINES[code]
-    return CatalogError(code, line.format(**fields), status)
+    return CatalogError(code, line.format(**fields), status, **(detail or {}))
 
 
 def _clock() -> float:
@@ -846,8 +846,7 @@ def _push(address, store, commit, branch, name):
     if error.code in ("no_access", "ssh_denied", "not_found"):
         raise _refusal("no_write_access", name=name)
     if error.code == "git_failed":
-        raise CatalogError("push_rejected", LINES["push_rejected"][1].format(host=address.host or address.display),
-                           LINES["push_rejected"][0], output=gitx.redact(done.err).strip()[-2000:])
+        raise _refusal("push_rejected", detail=error.detail, host=address.host or address.display)
     raise error
 
 
