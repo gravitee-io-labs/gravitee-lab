@@ -1045,6 +1045,32 @@ def _on_their_platforms(project, state):
     return {**project, **{key: {**project[key], **units} for key, units in found.items()}} if found else project
 
 
+def _itself(project, state, kind, uid, unit, do):
+    """The keys of the rows that are the item itself: a playground's apps and seed, a setup's add-ons (on its stop, those
+    that are on, but those turned on by themselves)."""
+    itself, members = {key(kind, uid)}, _known(project, unit["members"]) if kind == "setup" else set()
+    if kind == "playground":   # one of its apps, or its seed, named alone: start_rows
+        itself |= {key("service", name) for name in unit["services"]}
+    if do == "start":
+        itself |= {key("addon", aid) for aid in members}
+    elif members and members <= set(state["effective"]):
+        # On, its add-ons are the setup, but those turned on by themselves: they are said first
+        alone = (set(state["explicit"]) & members) - set(unit["includes"])
+        itself |= {key("addon", aid) for aid in members - alone}
+    return itself
+
+
+def _where_it_runs(project, kind, uid, do, place):
+    """Where what a start brings runs from now on, {its file: the kind of platform, None for this machine}: here, or on
+    the platform of the remote `place`; a stop leaves every item where it runs, and so does a place that does not say its
+    kind."""
+    runs = place.get("kind") if place else None
+    if do != "start" or (place and not runs):
+        return {}
+    return {project[node[0] + "s"][node[1]]["file"]: runs for node in _reach(project, kind, uid)
+            if project[node[0] + "s"][node[1]].get("file") and not (place and node == ("addon", place["gateway"]))}
+
+
 def plan(project, state, up, kind, uid, do, fresh=False, behind=frozenset(), place=None, switching=False):
     """What starting or stopping an add-on, a setup or a playground changes, said before it runs (ROWS): rows of {kind,
     id, name} that start, stop (they run), are turned off (they are on and do not run), are kept or restart; the
@@ -1111,22 +1137,8 @@ def plan(project, state, up, kind, uid, do, fresh=False, behind=frozenset(), pla
         if do == "start" else ([], sorted(row["id"] for row in restarts))
     stops = (_apps_row(project, leaving) if leaves else []) + _addon_rows(project, set(going) & up["addons"])
     turns_off = (_apps_row(project, leaving) if not leaves else []) + _addon_rows(project, set(going) - up["addons"])
-    itself, members = {key(kind, uid)}, _known(project, unit["members"]) if kind == "setup" else set()
-    if kind == "playground":   # one of its apps, or its seed, named alone: start_rows
-        itself |= {key("service", name) for name in unit["services"]}
-    if do == "start":
-        itself |= {key("addon", aid) for aid in members}
-    elif members and members <= before:
-        # On, its add-ons are the setup, but those turned on by themselves: they are said first
-        alone = (set(state["explicit"]) & members) - set(unit["includes"])
-        itself |= {key("addon", aid) for aid in members - alone}
-    # Where what a start brings runs from now on, {its file: the kind of platform, None for this machine}: here, or on
-    # the platform of the remote place; a stop leaves every item where it runs, and so does a place that does not say
-    # its kind
-    runs = place.get("kind") if remote else None
-    targets = {} if do != "start" or (remote and not runs) else {
-        project[node[0] + "s"][node[1]]["file"]: runs for node in _reach(project, kind, uid)
-        if project[node[0] + "s"][node[1]].get("file") and not (remote and node == ("addon", place["gateway"]))}
+    itself = _itself(project, state, kind, uid, unit, do)
+    targets = _where_it_runs(project, kind, uid, do, place if remote else None)
     departing = {("addon", aid) for aid in going} | ({("playground", leaving)} if leaving else set())
     blocked = _blocked(project, state, kind, unit, do, place["gateway"] if remote else None, up, departing)
     if not blocked and (kind, do) == ("setup", "stop") and not (stops or turns_off):
