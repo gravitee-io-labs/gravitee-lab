@@ -1617,7 +1617,7 @@ class Hostile(Shared):
         return unit["file"][len(".lab/catalogs/hostile/"):]
 
     # The two units of the oracle that Compose cannot read in the project: a unit that does not load is no unit but a problem of
-    # its catalog, said under its own file (6.3: "not a unit"), where the golden of the policy was judged from its text
+    # its catalog, said under its own file, where the golden of the policy was judged from its text
     UNREADABLE = ("t23-include-outside", "t27-unreadable")
 
     def test_the_policy_gives_the_reasons_of_the_oracle_for_every_unit(self):
