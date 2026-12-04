@@ -19,7 +19,7 @@ from ..docker.jobs import JOBS, JobFailed, awaited
 from ..gravitee import platforms
 from ..catalogs import resolve
 from . import machine, versions
-from .project import _control_plane, _dotenv, brought
+from .project import _control_plane, _core_services, _dotenv, brought
 
 LOCKED = f"{paths.ON_FILE} has your own changes"
 # What a plan says besides ROWS and PLACE_ROWS when its item comes from a catalog: the row From, and the words under it
@@ -689,7 +689,7 @@ def _port_clash(project, state, up, kind, unit, going=frozenset()):
     on = [project["playgrounds"].get(state["playground"]) or {}] + [project["addons"].get(aid) or {}
                                                                      for aid in state["effective"]]
     names = {name for one in on for name in one.get("services") or ()} | set((up or {}).get("services") or ()) \
-        | {name for name, service in project["services"].items() if service["owner"]["kind"] == "platform"}
+        | _core_services(project["services"])
     others = [name for name in sorted(names) if name in project["services"]
               and (project["services"][name]["owner"]["kind"], project["services"][name]["owner"]["id"]) not in mine]
     taken = _published(project, others)
@@ -881,7 +881,7 @@ def _starts(project, up, kind, unit, playground, effective, restarts, fresh, gat
     depend on that runs and is not ready yet is named too, not a row: Compose waits for it (_unready)."""
     services, on = project["services"], set(up_services(project, playground, effective))
     if kind == "playground":
-        platform = [] if up["platform"] else [name for name, s in services.items() if s["owner"]["kind"] == "platform"]
+        platform = set() if up["platform"] else _core_services(services)
         mine, addons = [*unit["apps"], *platform], closure(project, unit["addons"])
     else:
         mine, addons = [], closure(project, _targets(project, kind, unit, "start"))
@@ -974,8 +974,7 @@ def local_needs(project, unit):
     setup: those its apps, its seed and the services of what it brings depend on, and what they depend on in turn, but the
     gateway and the control plane of API Management, which the platform runs (Access Management with its database, for
     example). Sorted."""
-    core = {name for name, service in project["services"].items() if service["owner"]["kind"] == "platform"}
-    core -= {platforms.local_gateway(project)} | _control_plane(project)
+    core = _core_services(project["services"]) - ({platforms.local_gateway(project)} | _control_plane(project))
     return sorted(depends(project, core, [*unit.get("services", []), *_addon_services(project, brought(unit))]))
 
 
