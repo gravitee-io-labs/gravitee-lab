@@ -20,11 +20,12 @@ For each unit the trust policy judged OK (`ci.load`, the same reading the build 
    --pull missing --no-deps <services>` runs in a temporary project of this process in which the catalog is linked (the way `check`
    reads a folder: nothing is linked into the Lab and nothing of it is written), with the build environment of 5.5. The services
    start in waves, one for each level of `depends_on` among them, so that a service never starts before what it waits for. A unit
-   with no dependency among its services is one wave, and one command.
+   with no dependency among its services is one wave, and one command. A service that builds and has no image starts from the
+   image `ci build` built and tested (`build.local_tag`), tagged first with the name Compose looks for (`<project>-<service>`).
 4. `--wait` ends when the services are healthy (or running, when they have none); any exit is a failure. They are looked at again
    after a few seconds, so a service that dies right after it started is found too. On failure the last 60 lines of the log of each
    container that is not up are printed (between `::stop-commands::` and its token: they are a stranger's program's words).
-5. Always `down -v --remove-orphans`, whatever happened.
+5. Always `down -v --remove-orphans`, whatever happened, and the names given to the images of step 3 removed (`down` leaves them).
 
     SM01  {service} was not healthy after 240 s        an error
     SM02  {service} exited with {code}                 an error
@@ -50,6 +51,7 @@ from .. import report
 from ..report import Problem
 from . import (Loaded, Refused, Unavailable, conclude, docker_ready, entry, fence, load, parse_units, parsed, parser, problem,
                refusals, run_docker, seconds, tail)
+from .build import local_tag
 
 WAIT = 240          # seconds `up --wait` gives the services of a wave to become healthy
 SETTLE = 5          # seconds a started wave is given before it is looked at again
@@ -196,6 +198,14 @@ def select(unit: Loaded) -> Selection:
             wave_of[name] = first
     waves = [wave for wave in waves if wave]
     return Selection(waves, [(name, left[name]) for name in unit.own if name in left], frozenset(once))
+
+
+def nameless(unit: Loaded, services: Sequence[str]) -> List[str]:
+    """The services among these that build and have no image: Compose starts them from the image `<project>-<service>`, which
+    `ci build` did not make (it built them as `local_tag`)."""
+    config = (unit.config.get("services") if isinstance(unit.config, dict) else None) or {}
+    return [name for name in services
+            if isinstance(config.get(name), dict) and config[name].get("build") is not None and not config[name].get("image")]
 
 
 def project_name(unit: Loaded) -> str:
@@ -372,6 +382,11 @@ def start_unit(unit: Loaded, selection: Selection, docker: Docker, sleep: Callab
     logs: Dict[str, List[str]] = {}
     started: List[str] = []
     for wave in selection.waves:
+        for name in nameless(unit, wave):
+            if run_docker(["docker", "image", "tag", local_tag(unit.key, name), f"{docker.project}-{name}"], timeout=60,
+                          runner=docker.runner)[0] != 0:
+                raise Unavailable("the image of " + report.printable(unit.key) + " " + report.printable(name) + " is not here: build "
+                                  "it first (catalog.py ci build)")
         code, out, said = docker.compose(unit, *up_words(wave), timeout=UP_TIMEOUT)
         text = said + "\n" + out
         if code == 127 or compose.missing(text):
@@ -478,6 +493,8 @@ def main(argv, out, err, **seams) -> int:
                     result = start_unit(unit, selection, docker, sleep)
                 finally:
                     stuck = docker.down(unit)   # whatever happened, nothing is left running
+                    for name in nameless(unit, [name for wave in selection.waves for name in wave]):
+                        run_docker(["docker", "image", "rm", f"{project}-{name}"], timeout=60, runner=runner)
                     if stuck:
                         print(f"The smoke of {report.printable(unit.key)} could not remove its project {project}: {stuck}", file=err)
         except check.ComposeGone:
