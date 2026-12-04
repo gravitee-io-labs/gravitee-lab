@@ -63,6 +63,17 @@ class Block(Case):
         self.assertEqual(meta.drop(text, "copy_of"), "x-gravitee: {kind: addon, note: a:'b, name: X}\n")
         self.assertEqual(meta.value('x-gravitee: {"kind":\'addon\', name: X}\n', "kind"), "addon", "after a quoted key, it opens")
 
+    def test_a_quoted_value_ends_at_its_closing_quote_and_a_quote_in_a_comment_after_it_is_no_part_of_it(self):
+        cases = {"x-gravitee:\n  name: 'Shop' # don't touch\n  description: x\n": "Shop",
+                 'x-gravitee:\n  name: "Shop"\n  # the "best" one\n  description: x\n': "Shop",
+                 'x-gravitee:\n  name: "Shop" # the "best"\n': "Shop",
+                 "x-gravitee:\n  name: 'it''s' # a 'b'\n": "it's",
+                 'x-gravitee:\n  name: "a\\"b" # "c"\n': 'a"b',
+                 'x-gravitee:\n  name: ""\n  # see "x"\n': ""}
+        for text, name in cases.items():
+            with self.subTest(text=text):
+                self.assertEqual(meta.value(text, "name"), name)
+
     def test_a_megabyte_of_any_shape_is_read_and_changed_in_linear_time(self):
         import time
 

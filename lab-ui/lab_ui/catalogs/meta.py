@@ -230,13 +230,17 @@ def _quoted(value):
     return '"' + "".join(written) + '"'
 
 
+QUOTED = {'"': re.compile(r'"((?:[^"\\]|\\.)*)"', re.S), "'": re.compile(r"'((?:[^']|'')*)'")}   # up to the first unescaped quote
+
+
 def _unquoted(raw):
+    """The value as YAML reads it: a quoted one up to its closing quote (what follows, a comment, is no part of it), a plain one up
+    to a comment."""
     raw = raw.strip()
+    found = QUOTED[raw[:1]].match(raw) if raw[:1] in QUOTED else None
+    if found:
+        return _unescaped(found.group(1)) if raw[:1] == '"' else found.group(1).replace("''", "'")
     comment = re.search(r"[ \t]#", raw)
-    if raw[:1] == '"' and raw.rfind('"') > 0:
-        return _unescaped(raw[1:raw.rfind('"')])
-    if raw[:1] == "'" and raw.rfind("'") > 0:
-        return raw[1:raw.rfind("'")].replace("''", "'")
     return (raw[:comment.start()] if comment else raw).strip()
 
 
