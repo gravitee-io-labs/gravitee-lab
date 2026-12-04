@@ -59,8 +59,8 @@ import os
 from . import controls
 from . import gamma
 from . import versions
-from .apim import (ENDED, UNSUPPORTED, accept, digest_of, find_application, held_subscription, merge, owner_named,
-                   require_organization_admin, subscribe, transfer_ownership, user_id)
+from .apim import (ENDED, UNSUPPORTED, digest_of, find_application, held_or_subscribed, merge, owner_named, paused_as_mode_says,
+                   require_organization_admin, transfer_ownership, user_id)
 from .common import (KEYS, OK, Api, SeedError, adopted, contains, created, excerpt, files, forget, has_seed, load, log, making, owned,
                      record, recorded, setting, slugify, wait_until, waits_for_gateway)
 
@@ -519,7 +519,7 @@ class McpProxies:
                    self.api(api_id, spec["readTimeout"], templates, analytics), self.versions(api_id, spec)]
         self.deploy(api_id, any(written))
         if found_controls:
-            log(SECTION, f"Controls of {name} are {'on' if controls.protected() else 'off'}: {controls.named(found_controls)}")
+            log(SECTION, f"Controls of {name} are {controls.mode()}: {controls.named(found_controls)}")
         self.subscribe(api_id, name, subscriptions, "MCP proxy")   # before the wait: a plan may let in subscribed callers only
         self.wait_live(spec)
 
@@ -773,43 +773,9 @@ class McpProxies:
                 raise SeedError(f"{kind} {name}: no application is named '{sub['application']}': seed/apim/applications makes it")
             label = f"{sub['application']} → {name} ({plan['name']})"
             found = controls.of("subscription", label)
-            held = held_subscription(self.g.v2, "", api_id, application["id"], plan["id"])
-            if held:
-                if not recorded(SECTION, "subscription", held["id"]):   # one an earlier seed made and lost the answer of, if any
-                    adopted(SECTION, "subscription", label, held["id"], api=api_id)
-                if held.get("status") == "PENDING" and recorded(SECTION, "subscription", held["id"]):
-                    accept(self.g.v2, "", api_id, held["id"], sub.get("apiKey"))
-                    held["status"] = "ACCEPTED"
-                    log(SECTION, f"  ✓ Subscription accepted: {label}")
-                else:
-                    log(SECTION, f"  Subscription exists: {label}")
-                self.paused_as_mode_says(api_id, held, found, label)
-                continue
-            with making(SECTION, "subscription", plural, label, missing=True, api=api_id):
-                made = subscribe(self.g.v2, "", api_id, application["id"], plan["id"], sub.get("apiKey"))
-                record(SECTION, "subscription", plural, label, made["id"], api=api_id)
-            if made.get("status") == "PENDING":
-                accept(self.g.v2, "", api_id, made["id"], sub.get("apiKey"))
-            log(SECTION, f"  ✓ Subscribed: {label}")
-            self.paused_as_mode_says(api_id, {**made, "status": "ACCEPTED"}, found, label)
-
-    def paused_as_mode_says(self, api_id, sub, found, label):
-        """A subscription the controls name, paused while they are on and resumed while they are off, with the routes the
-        Console calls: a paused subscription lets no call of its application through and keeps its keys. Only one the
-        seed made is changed."""
-        route = controls.align_subscription(sub.get("status"), found)
-        state = "on" if controls.protected() else "off"
-        if found and not route:
-            log(SECTION, f"  Controls of {label} are {state}: {controls.named(found)}")
-        if not route:
-            return
-        if not recorded(SECTION, "subscription", sub["id"]):
-            log(SECTION, f"! Subscription {label} is not one the seed made: control {controls.named(found)} leaves it as it is")
-            return
-        self.g.v2.post(f"/apis/{api_id}/subscriptions/{sub['id']}/{route}", what=f"Subscription {label}")
-        controls.touched()
-        log(SECTION, f"  ✓ Controls of {label} put back, {state}: {controls.named(found)} "
-                     f"(subscription {'paused' if route == '_pause' else 'resumed'})")
+            subscription = held_or_subscribed(self.g.v2, "", SECTION, api_id, application["id"], plan["id"], sub.get("apiKey"),
+                                              label, plural)
+            paused_as_mode_says(SECTION, self.g.v2, "", api_id, subscription, found, label)
 
     @staticmethod
     def plan_of(plans, name, sub, kind="MCP studio"):

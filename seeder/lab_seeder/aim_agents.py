@@ -222,6 +222,14 @@ def note(agent, name, application_id, **extra):
     record(SECTION, "agent-application", LABELS["agent-application"], name, application_id, agent=agent["id"], **extra)
 
 
+def resumed_on_reseed(subscription, found, application):
+    """`_resume` for a subscription of the identity variant that no control names and someone paused (the kill switch of a
+    lesson), as Re-seed starts the lessons over; None for any other, which the controls decide (`apim.paused_as_mode_says`)."""
+    if not found and application.get("linked") and subscription.get("status") == "PAUSED":
+        return "_resume"
+    return None
+
+
 class Agents:
     def __init__(self):
         self.g = Gamma()
@@ -419,30 +427,6 @@ class Agents:
 
     # --- Step 3: the access ---------------------------------------------------------------
 
-    def paused_as_mode_says(self, api_id, sub, found, label, application):
-        """Pauses the subscription while its controls are on, and resumes it while they are off, with the routes the
-        Console calls, as apim does. On the identity variant, one no control names that someone paused (the kill switch
-        of a lesson) is resumed, as Re-seed starts the lessons over. Only one the seed made is changed."""
-        route = controls.align_subscription(sub.get("status"), found)
-        if not found and application.get("linked") and sub.get("status") == "PAUSED":
-            route = "_resume"
-        state = controls.mode()
-        if found and not route:
-            log(SECTION, f"  Controls of {label} are {state}: {controls.named(found)}")
-        if not route:
-            return
-        if not recorded(SECTION, "subscription", sub["id"]):
-            log(SECTION, f"! Subscription {label} is not one the seed made: "
-                         + (f"control {controls.named(found)} leaves it as it is" if found else "it is left as it is"))
-            return
-        self.g.v2.post(f"/apis/{api_id}/subscriptions/{sub['id']}/{route}", what=f"Subscription {label}")
-        controls.touched()
-        if found:
-            log(SECTION, f"  ✓ Controls of {label} put back, {state}: {controls.named(found)} "
-                         f"(subscription {'paused' if route == '_pause' else 'resumed'})")
-        else:
-            log(SECTION, f"  ✓ Subscription resumed: {label}")
-
     def restore(self, agent, name):
         """Puts an agent whose access was revoked back in service. Revoking marks the agent inactive and pauses the
         subscriptions of its application, and restoring undoes both. It is asked only for an agent the catalog says is
@@ -496,7 +480,8 @@ class Agents:
                 held[0]["status"] = "ACCEPTED"
             else:
                 log(SECTION, f"  Subscription exists: {label}")
-            self.paused_as_mode_says(studio["id"], held[0], found, label, application)
+            apim.paused_as_mode_says(SECTION, self.g.v2, "", studio["id"], held[0], found, label,
+                                     route=resumed_on_reseed(held[0], found, application))
             return
         with making(SECTION, "subscription", LABELS["subscription"], label, missing=True, api=studio["id"], application=app):
             made = self.aim.post(path, json={"applicationId": app, "planId": plan["id"]}).json()
@@ -504,7 +489,7 @@ class Agents:
         if made.get("status") == "PENDING":
             self.aim.post(f"{path}/{made['id']}/_accept", json={})
         log(SECTION, f"  ✓ Subscribed: {label}")
-        self.paused_as_mode_says(studio["id"], {**made, "status": "ACCEPTED"}, found, label, application)
+        apim.paused_as_mode_says(SECTION, self.g.v2, "", studio["id"], {**made, "status": "ACCEPTED"}, found, label)
 
     def subscribe_api(self, agent_name, application, access):
         """Subscribes the application to the plan of an API that seed/apim made, with the key of the file on a plan of
@@ -527,27 +512,10 @@ class Agents:
         label = f"{agent_name} → {access['api']} ({plan['name']})"
         found = controls.of("subscription", label)
         app = application["applicationId"]
-        held = apim.held_subscription(self.g.v2, "", api_id, app, plan["id"])
-        if held:
-            if not recorded(SECTION, "subscription", held["id"]):   # one an earlier seed made and lost the answer of, if any
-                adopted(SECTION, "subscription", label, held["id"], api=api_id, application=app, via=apim.SECTION)
-            if held.get("status") == "PENDING" and recorded(SECTION, "subscription", held["id"]):
-                apim.accept(self.g.v2, "", api_id, held["id"], key)
-                log(SECTION, f"  ✓ Subscription accepted: {label}")
-                held["status"] = "ACCEPTED"
-            else:
-                log(SECTION, f"  Subscription exists: {label}")
-            self.paused_as_mode_says(api_id, held, found, label, application)
-            return
-        with making(SECTION, "subscription", LABELS["subscription"], label, missing=True, api=api_id, application=app,
-                    via=apim.SECTION):
-            subscription = apim.subscribe(self.g.v2, "", api_id, app, plan["id"], key)
-            record(SECTION, "subscription", LABELS["subscription"], label, subscription["id"], api=api_id, application=app,
-                   via=apim.SECTION)
-        if subscription.get("status") == "PENDING":
-            apim.accept(self.g.v2, "", api_id, subscription["id"], key)
-        log(SECTION, f"  ✓ Subscribed: {label}")
-        self.paused_as_mode_says(api_id, {**subscription, "status": "ACCEPTED"}, found, label, application)
+        subscription = apim.held_or_subscribed(self.g.v2, "", SECTION, api_id, app, plan["id"], key, label, LABELS["subscription"],
+                                               application=app, via=apim.SECTION)
+        apim.paused_as_mode_says(SECTION, self.g.v2, "", api_id, subscription, found, label,
+                                 route=resumed_on_reseed(subscription, found, application))
 
     # --- Removal --------------------------------------------------------------------------
 

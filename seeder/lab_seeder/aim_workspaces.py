@@ -24,7 +24,7 @@ from urllib.parse import quote
 from . import controls
 from . import gamma
 from . import refills
-from .apim import users_named
+from .apim import find_user
 from .common import (Api, HttpError, SeedError, adopted, contains, excerpt, files, forget, has_seed, load, log, making, owned, record,
                      recorded, setting, wait_until, waits_for_gateway)
 
@@ -227,7 +227,7 @@ class AiWorkspaces:
         """The id of a platform user, created in the Gravitee directory (no password: nobody signs in as them, but they
         own an application and a key like anyone) unless it belongs to another source, which is only found."""
         source, source_id = spec.get("source", "gravitee"), spec["sourceId"]
-        found = next((u for u in users_named(self.g.org_v1, source_id) if u.get("source") == source), None)
+        found = find_user(self.g.org_v1, source, source_id)
         if found:
             adopted(SECTION, "workspace-user", source_id, found["id"])   # one an earlier seed made and lost the answer of, if any
             return found["id"]
