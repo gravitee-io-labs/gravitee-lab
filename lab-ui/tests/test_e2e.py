@@ -6,6 +6,7 @@ import fcntl
 import json
 import os
 import re
+import ssl
 import tempfile
 import unittest
 from pathlib import Path
@@ -387,6 +388,9 @@ class Consoles(Case):
                 self.assertEqual(e2e.Run(FakeLab(), "playground", "shop")._get(url), 302)
                 self.assertEqual(connection.call_args.args, ("localhost", None), "no port: the scheme's own")
                 connection.return_value.request.assert_called_once_with("GET", "/x")
+                if kind == "HTTPSConnection":   # a self-signed demo certificate is accepted
+                    context = connection.call_args.kwargs["context"]
+                    self.assertEqual((context.check_hostname, context.verify_mode), (False, ssl.CERT_NONE))
 
 
 class OnFile(Case):
