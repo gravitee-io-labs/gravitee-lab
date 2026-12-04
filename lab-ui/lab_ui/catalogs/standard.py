@@ -740,12 +740,10 @@ def latest_release(lab, git=None) -> str:
     return commit if _COMMIT.fullmatch(commit) else ""
 
 
-def _derived(tree, state: Declared, options: dict) -> dict:
-    """The parameters `--adopt` renders the missing seeded files with, read from the repository: `catalog.yml` for the id, the
-    name, the description, the license and the registry; the `*` line of CODEOWNERS (or `--maintainers`) for the owners; the
-    Lab from `standard.json` (or the options)."""
-    data = tree.read("catalog.yml", TEXT_LIMIT)
-    meta = catalog_meta(data.decode("utf-8", "replace")) if data is not None else {}
+def _derived(tree, meta: dict, options: dict) -> dict:
+    """The parameters `--adopt` renders the missing seeded files with: `meta`, what `catalog.yml` says, for the id, the name,
+    the description, the license and the registry; the `*` line of CODEOWNERS (or `--maintainers`) for the owners; the Lab
+    from the options."""
     owners = options.get("maintainers")
     if not owners:
         raw = tree.read(".github/CODEOWNERS", TEXT_LIMIT)
@@ -753,12 +751,9 @@ def _derived(tree, state: Declared, options: dict) -> dict:
             for line in parse_owners(raw.decode("utf-8", "replace")):
                 if line.pattern == "*" and line.owners:
                     owners = ",".join(line.owners)
-    lab = (state.data or {}).get("lab") if state.data else None
-    lab = lab if isinstance(lab, dict) else {}
     return {"id": meta.get("id"), "name": meta.get("name"), "description": meta.get("description"), "license": meta.get("license"),
-            "images": meta.get("images"), "maintainers": owners,
-            "lab_repository": options.get("lab_repository") or lab.get("repository"),
-            "lab_ref": options.get("lab_ref") or lab.get("ref")}
+            "images": meta.get("images"), "maintainers": owners, "lab_repository": options["lab_repository"],
+            "lab_ref": options["lab_ref"]}
 
 
 def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
@@ -805,7 +800,7 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
     lab_checkout = options.get("lab")
     if ref_new and lab_checkout is not None and release_state(lab_checkout, ref_new) != "yes":
         return refuse(say(RULES["SD11"].message, sha7=ref_new[:7]))
-    old = (state.data or {}).get("lab", {}) if state.data else {}
+    old = (state.data or {}).get("lab", {})
     ref = ref_new or old.get("ref") or ""
     if lab_checkout is not None and _COMMIT.fullmatch(ref):
         problem = pin_problem(lab_checkout, ref, LEVEL)
@@ -856,7 +851,7 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
             files.append(_entry("catalog.yml", UPDATE, "seeded", "the lines older Gravitee Labs read",
                                 legacy.encode("utf-8")))
     if adopt:
-        problem = _adopt(tree, state, options, repo, ref, files, extra)
+        problem = _adopt(tree, meta, options, repo, ref, files, extra)
         if problem:
             return refuse(problem)
     plan["files"] = files
@@ -868,9 +863,9 @@ def upgrade_plan(tree, options: Optional[dict] = None) -> dict:
     return plan
 
 
-def _adopt(tree, state: Declared, options: dict, repo: str, ref: str, files: List[dict], extra: tuple) -> str:
+def _adopt(tree, meta: dict, options: dict, repo: str, ref: str, files: List[dict], extra: tuple) -> str:
     """Adds the seeded files a repository made by hand lacks (never overwrites one): '' when it worked, else why not."""
-    given = _derived(tree, state, {**options, "lab_repository": repo, "lab_ref": ref})
+    given = _derived(tree, meta, {**options, "lab_repository": repo, "lab_ref": ref})
     given["with"] = list(extra)
     missing = [each["path"] for each in entries() if each["class"] == "seeded" and each["path"] not in (
         "catalog.yml", STANDARD) and tree.entry(each["path"]) is None]
@@ -880,16 +875,10 @@ def _adopt(tree, state: Declared, options: dict, repo: str, ref: str, files: Lis
         return ("--maintainers is required to add .github/CODEOWNERS: name the people or the team that own this catalog, for "
                 "example --maintainers @acme/maintainers.")
     try:
-        rendered = values({**given, "maintainers": given.get("maintainers") or ["@OWNER"]})
+        rendered = render_new({**given, "maintainers": given.get("maintainers") or ["@OWNER"]})
     except TemplateError as error:
         return f"catalog.yml cannot be used to add the missing files: {error}"
-    for each in entries():
-        if each["path"] in missing and each["class"] == "seeded":
-            if each.get("license"):
-                text = license_text(rendered)
-            else:
-                text = fill(_source("seeded", each["path"]), rendered, each["path"])
-            files.append(_entry(each["path"], ADD, "seeded", "missing", text.encode("utf-8")))
+    files.extend(_entry(path, ADD, "seeded", "missing", rendered[path]) for path in missing)
     return ""
 
 
