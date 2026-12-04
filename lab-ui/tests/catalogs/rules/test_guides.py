@@ -226,6 +226,7 @@ class Svg(unittest.TestCase):
             "<use> with an external href ": "<svg xmlns:xlink='http://www.w3.org/1999/xlink'><use xlink:href='other.svg#id'/></svg>",
             "an event attribute": "<svg><rect onclick='go()' width='1' height='1'/></svg>",
             "javascript: URL": "<svg><a href='javascript:alert(1)'><rect/></a></svg>",
+            "javascript: URL ": "<svg><a href='&#74;avascript:alert(1)'><rect/></a></svg>",
         }
         for what, content in cases.items():
             with self.subTest(what=what):

@@ -155,10 +155,10 @@ def _clip(text: str) -> str:
     return text if len(text) <= SHOWN else text[:SHOWN - 1] + "…"
 
 
-def normalized(target: str) -> str:
-    """A target as a browser reads its scheme: character references decoded, and the blanks and control characters that a
-    browser drops removed, in lower case."""
-    return re.sub(r"[\x00-\x20\x7f]", "", html.unescape(target[:2000])).lower()
+def normalized(target: str, limit: int = 2000) -> str:
+    """A target (its first `limit` characters) as a browser reads its scheme: character references decoded, and the blanks and
+    control characters that a browser drops removed, in lower case."""
+    return re.sub(r"[\x00-\x20\x7f]", "", html.unescape(target[:limit])).lower()
 
 
 def scheme_of(target: str) -> str:
@@ -292,18 +292,13 @@ def svg_active(text: str) -> Optional[str]:
             for ref in _USE_HREF.finditer(tag.group()):
                 if not ref.group(1).startswith("#"):
                     return "<use> with an external href"
-    if "javascript:" in normalized_all(low):
+    if "javascript:" in normalized(text, OTHER_LIMIT):
         return "javascript: URL"
     if " on" in low or '"on' in low or "'on" in low or "/on" in low:
         for tag in _SVG_TAG.finditer(text):
             if _SVG_EVENT.search(tag.group()):
                 return "an event attribute"
     return None
-
-
-def normalized_all(low: str) -> str:
-    """A text with the blanks and control characters removed, so that `java script:` is found like `javascript:`."""
-    return re.sub(r"[\x00-\x20\x7f]", "", html.unescape(low[:OTHER_LIMIT]))
 
 
 def _judge(kind: str, target: str, base: str, files: Set[str], folders: Set[str]) -> List[Tuple[str, dict]]:
