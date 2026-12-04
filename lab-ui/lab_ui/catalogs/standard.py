@@ -1162,7 +1162,10 @@ def main_upgrade(argv: List[str], lab: Optional[Path] = None) -> int:
         tree = FolderTree(root)
         if args.adopt and not ref and tree.entry(STANDARD) is None:
             # a repository made by hand has no pin yet: it gets the latest release of the Lab this command runs from
-            ref = latest_release(lab) or _lab_head(lab)
+            ref = latest_release(lab)
+            if not ref:
+                raise Usage("--adopt: the Lab checkout that runs this has no release to pin. Fix: git fetch --tags, then run "
+                            "again.")
         plan = upgrade_plan(tree, {"lab_ref": ref, "adopt": args.adopt, "with": args.with_,
                                    "maintainers": args.maintainers,
                                    "lab_repository": args.lab_repo or (_lab_origin(lab) if args.adopt else ""),

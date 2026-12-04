@@ -1271,6 +1271,14 @@ class Upgrading(Case):
         self.assertEqual((repo.root / "README.md").read_bytes(), b"# mine\n")
         self.assertEqual(standard.drift(FolderTree(repo.root)), [])
 
+    def test_adopt_with_a_lab_checkout_that_has_no_release_says_to_fetch_its_tags(self):
+        lab = support.lab_checkout(self, on_origin=False)
+        repo = self.repo(files={"catalog.yml": render()["catalog.yml"]})
+        code, out, err = self.upgrade(repo, "--adopt", "--maintainers", "@acme/maintainers", "--write", lab=lab.root)
+        self.assertEqual(code, 2)
+        self.assertIn("git fetch --tags", err)
+        self.assertFalse((repo.root / ".github/standard.json").exists())
+
     def test_a_bad_lab_ref_is_refused(self):
         repo = self.repo()
         for ref in ("main", "v1", LAB_COMMIT[:39], "latest!"):
