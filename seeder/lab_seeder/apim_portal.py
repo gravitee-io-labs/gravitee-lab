@@ -78,7 +78,7 @@ OVERVIEW_TITLE = "Overview"   # what the platform calls the default page of an A
 DOCS = "api-docs"   # the folder of AsyncAPI or OpenAPI documents, one file for each API: <feed>.yaml, the end of the API's crossId
 DETAILS = "api-details.md"   # the optional text of the Details tab of the page of every API a listing shows
 ASYNCAPI_TITLE = "AsyncAPI"   # the name of the page of an API's document, under its item and in the pages of the API
-ASYNCAPI_ORDER = 1   # after the Overview page, which the platform makes first
+DOC_ORDER = 1   # of the AsyncAPI or OpenAPI page: after the Overview page, which the platform makes first
 OPENAPI_TITLE = "OpenAPI"   # the same for an API whose document is an OpenAPI one
 # What each kind of document becomes: the title of its page, the type of that page in the navigation, the type of the API's own page
 DOC_KINDS = {"asyncapi": (ASYNCAPI_TITLE, "ASYNCAPI", "ASYNCAPI"), "openapi": (OPENAPI_TITLE, "OPENAPI", "SWAGGER")}
@@ -539,7 +539,7 @@ class Portals:
         self.upsert(folder, "portal", folder.portal)
         for page in folder.pages:
             self.upsert(folder, "portal-page", page)
-        self.forget(folder)
+        self.prune(folder)
         if folder.listings:
             tree, apis = None, self.apis(folder.env)
             for listing in folder.listings:
@@ -563,7 +563,7 @@ class Portals:
             self.ask(what, self.console, "DELETE", f"{self.v2(env)}/portal-navigation-items/{taken['id']}", passed=(404,))
             log(SECTION, f"✓ Removed the empty folder {taken.get('title')} the platform made at {where}: {env}")
 
-    def forget(self, folder):
+    def prune(self, folder):
         """What the seed made in this environment from a file that is no more: deleted by its hrid and dropped from the record, so that
         a removed file leaves nothing behind and the Delete dialog counts only what exists."""
         listed = {listing["hrid"] for listing in folder.listings}
@@ -765,12 +765,12 @@ class Portals:
         if not page:
             page = self.ask(what, self.console, "POST", base, json={
                 "type": "PAGE", "title": title, "area": "TOP_NAVBAR", "parentId": item_id, "visibility": want["visibility"],
-                "contentType": kind, "order": ASYNCAPI_ORDER}).json()
+                "contentType": kind, "order": DOC_ORDER}).json()
             tree.items[page["id"]] = page
         changed |= self.page_text(env, f"{title} page of {api['name']} in {env} ({folder.sources[api['crossId']]})", page, kind,
                                   doc, "the platform refuses it", viewer=OPENAPI_VIEWER if kind == "OPENAPI" else None)
-        if not (page.get("published") and page.get("visibility") == want["visibility"] and page.get("order") == ASYNCAPI_ORDER):
-            self.put(env, what, page, {"published": True, "visibility": want["visibility"], "order": ASYNCAPI_ORDER})
+        if not (page.get("published") and page.get("visibility") == want["visibility"] and page.get("order") == DOC_ORDER):
+            self.put(env, what, page, {"published": True, "visibility": want["visibility"], "order": DOC_ORDER})
             changed = True
         return page["id"], changed
 
@@ -803,8 +803,8 @@ class Portals:
             asked = ([("MARKDOWN", OVERVIEW_TITLE, folder.details, True, f"Details tab of {api['name']} in {env} (portal/{DETAILS})")]
                      if folder.details is not None else [])
             if api["crossId"] in folder.docs:
-                title, _, legacy = DOC_KINDS[folder.kinds[api["crossId"]]]
-                asked.append((legacy, title, folder.docs[api["crossId"]], False,
+                title, _, page_type = DOC_KINDS[folder.kinds[api["crossId"]]]
+                asked.append((page_type, title, folder.docs[api["crossId"]], False,
                               f"Documentation tab of {api['name']} in {env} ({folder.sources[api['crossId']]})"))
             if not asked:
                 continue
