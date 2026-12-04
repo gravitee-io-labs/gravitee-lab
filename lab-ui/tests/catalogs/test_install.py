@@ -1875,6 +1875,11 @@ class Shadowing(Base):
                          "what the working copy had is not taken from it")
         self.assertFalse((self.base / "addons/ledger/.env").exists())
         self.assertEqual(kept.read_text(encoding="utf-8"), "SECRET=1\n", "and the kept copy waits for the person")
+        (self.base / "addons/ledger/.env").write_text("SECOND=1\n", encoding="utf-8")
+        self.assertEqual(install.shadow("partner", str(self.folder))["kept"], [], "the kept place is taken: not said kept")
+        self.assertEqual(kept.read_text(encoding="utf-8"), "SECRET=1\n")
+        (aside,) = [p for p in (Path(paths.ROOT) / ".lab/catalogs").iterdir() if p.name.startswith(".removed-partner-")]
+        self.assertEqual((aside / "addons/ledger/.env").read_text(encoding="utf-8"), "SECOND=1\n")
 
     def test_what_appears_in_the_working_copy_meanwhile_stays_there(self):
         install.shadow("partner", str(self.folder))

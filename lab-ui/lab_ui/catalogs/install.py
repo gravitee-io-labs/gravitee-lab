@@ -1498,7 +1498,8 @@ def _declared_id(folder) -> Optional[str]:
 def shadow(ns: str, folder: str) -> dict:
     """A working copy `folder` (whose catalog.yml declares `ns`) stands in place of the git install of `ns`. The
     machine entries of the install move to the same paths in the folder with `moves.relocate` (never over a file there:
-    the install's copy goes to `.lab/migration/kept/` and is reported); the install's content files and folder are
+    the install's copy goes to `.lab/migration/kept/` and is reported, or waits with what could not be moved when that
+    place is taken too); the install's content files and folder are
     removed (what could not be moved or removed waits in a `.removed-<ns>-*` folder); the folder is linked at
     `.lab/catalogs/<ns>`; the entry becomes a folder entry that remembers the git one in `shadows`; the lock entry is
     marked `shadowed` (the store and the pin stay). What is done is recorded in `.shadow-<ns>.json` first, so that a
@@ -1547,9 +1548,9 @@ def _carry(ns, root, target, one):
     """Does one planned entry of a link and writes its result into it; done again after a stop, judged by the disk."""
     here = os.path.join(root, one["path"])
     result = "conflict" if one["result"] == "keeping" else moves.relocate(here, os.path.join(target, one["path"]))
-    if result == "conflict":   # the working copy's file wins; the install's is kept, not lost
-        moves.relocate(here, _kept_path(ns, one["path"]))
-        result = "kept"
+    if result == "conflict":   # the working copy's file wins; the install's is kept, or waits aside with the install
+        kept = moves.relocate(here, _kept_path(ns, one["path"]))
+        result = "kept" if kept in ("moved", "copied", "gone") else "aside"   # gone: it was kept before a stop
     one["result"] = "moved" if result == "gone" else result   # gone: it moved before a stop
     _step("shadow:moved")
 
