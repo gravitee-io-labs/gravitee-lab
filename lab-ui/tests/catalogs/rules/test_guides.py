@@ -205,6 +205,10 @@ class Html(unittest.TestCase):
                 one(self, "GD04", 3, message.format(src), f"x\n\n![alt]({src})\n")
         one(self, "GD04", 3, message.format("http://example.test/a.png"), 'x\n\n<img src="http://example.test/a.png">\n')
         self.assertEqual([], found("![a](https://example.test/a.png) ![b](img/logo.png) ![c](../docs/img/logo.png)\n"))
+        for text in ("![a [b]](http://example.test/x.png)\n", "![a \\[b](http://example.test/x.png)\n"):
+            with self.subTest(text=text):
+                self.assertEqual(["GD04"], [each.code for each in found(text)])
+        self.assertEqual([], found("[![badge](https://example.test/b.svg)](http://example.test/)\n"), "a link around an image is a link")
 
     def test_gd04_a_long_source_is_cut_in_the_message(self):
         out = found("x\n\n![a](http://example.test/" + "a" * 300 + ".png)\n")

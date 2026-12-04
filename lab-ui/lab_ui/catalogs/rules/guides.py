@@ -244,9 +244,22 @@ def scan(masked: str) -> Iterator[Tuple[str, int, str]]:
 
 
 def is_image(masked: str, offset: int) -> bool:
-    """Whether the inline link whose `](` is at `offset` is an image: the `[` before it has a `!` before that."""
-    bracket = masked.rfind("[", max(0, offset - 2000), offset)
-    return bracket > 0 and masked[bracket - 1] == "!"
+    """Whether the inline link whose `](` is at `offset` is an image: the `[` that opens its text, past balanced brackets and
+    escaped ones, has a `!` before it. At most 64 brackets within 2000 characters are looked at."""
+    floor, at, depth = max(0, offset - 2000), offset, 0
+    for _ in range(64):
+        at = max(masked.rfind("[", floor, at), masked.rfind("]", floor, at))
+        if at == -1:
+            return False
+        if at > 0 and masked[at - 1] == "\\":
+            continue
+        if masked[at] == "]":
+            depth += 1
+        elif depth:
+            depth -= 1
+        else:
+            return at > 0 and masked[at - 1] == "!"
+    return False
 
 
 def resolves(base: str, target: str, files: Set[str], folders: Set[str]) -> Optional[bool]:
