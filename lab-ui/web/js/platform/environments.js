@@ -203,13 +203,14 @@ function actionOf(used, main, gateway, deploy, addon, gap) {
 //   used      the Lab has something here: a gateway of the environment, any (even one it cannot use, so that it can be removed), a
 //             gateway it lost in Cloud, a Cloud Token, or a deploy
 //   gateway   {key, dot, word, tip, version, address, name, id, here, kept, count}: key is none, running, connecting, late,
-//             starting, stopping, stopped, off, elsewhere, issue, license, orphan, unknown, or, with no add-on to run it, noaddon, downloading or
-//             nocontent (`extra` the button that mends it); `address` the one to call while it runs here; `count` how many hybrid
-//             gateways the environment has; `license` is set when the word of an issue is a license that is missing, which the action then adds
+//             starting, stopping, stopped, off, elsewhere, issue, license, settings, orphan, unknown, or, with no add-on to run it, noaddon,
+//             downloading or nocontent (`extra` the button that mends it); `address` the one to call while it runs here; `count` how many
+//             hybrid gateways the environment has; key license or settings when the add-on's own note says it lacks one, which the action
+//             then adds or opens
 //   deploy    {key, dot, word, note, tip, soon}: key is ready, gateway, unset, expired or refused; `note` the line under the word
 //   deployed  [{id, name, created}] what playgrounds deployed there, and `summary` the line that says it
-//   action    {do, label, disabled, reason} the one action to offer, do being set-up, add-license, create-gateway, start-gateway,
-//             add-token, replace-token, stop-gateway or add-catalog (the Catalogs page); null when there is none
+//   action    {do, label, disabled, reason} the one action to offer, do being set-up, add-license, settings, create-gateway,
+//             start-gateway, add-token, replace-token, stop-gateway or add-catalog (the Catalogs page); null when there is none
 export function environmentStatus(platform, check, env, { late = false } = {}) {
   const addon = addonOf(platform), gap = addon ? null : gatewayGap(platform.kind), found = gatewaysIn(check, env);
   const main = found.find((gateway) => gateway.here || gateway.kept || gateway.connection === "CONNECTED") || null;
