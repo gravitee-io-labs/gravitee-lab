@@ -1169,6 +1169,11 @@ class Skills(Catalog):
         self.assertEqual(package.read("complaints/assets/logo.png"), b"\x89PNG\r\n\x1a\n\xff")
         self.assertEqual(self.run_seed(), [])
 
+    def test_a_hidden_folder_beside_the_skills_is_no_skill(self):
+        self.seed_files({"aim/skills/.git/HEAD": "ref: refs/heads/main\n"})
+        self.assertEqual(self.run_seed(), [("POST", "/catalog/skills")])
+        self.assertEqual([x["name"] for x in self.records("skill")], ["complaints"])
+
     def test_it_is_sent_as_a_file_and_not_as_json(self):
         self.run_seed()
         [call] = self.sent("POST", "/catalog/skills")

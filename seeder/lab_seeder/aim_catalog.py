@@ -932,9 +932,8 @@ def skill_package(name, contents):
 
 def seed_skills(aim):
     """A package cannot change in place: a skill whose files changed is deleted and uploaded again."""
-    folder = common.SEED_DIR / "aim" / "skills"
-    for path in sorted(p for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []:
-        contents, name = skill_files(path)
+    for folder in common.folders("aim", "skills"):
+        contents, name = skill_files(common.SEED_DIR / "aim" / "skills" / folder)
         rows = [s for s in aim.rows(PATHS["skill"], CATALOG) if s["entityId"] == f"skill.{name}"]
         found, ours = own("skill", rows, f"The skill '{name}'", name)
         digest = digest_of({file: hashlib.sha256(data).hexdigest() for file, data in contents.items()})
