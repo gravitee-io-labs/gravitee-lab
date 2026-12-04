@@ -14,10 +14,10 @@ let product = null;   // the id of the product on screen
 const catalog = {}, words = {}, installed = {}, pending = {}, versions = {};
 // The changes of the product on screen, by plugin name: {type: "install", path, version} | {type: "remove", file}
 let changes = new Map();
-// The apply sent, until it ended: {id, product, changes, sent, ok}, the changes of its product and those it was sent.
-// They stay chosen until it ended well and what is installed was read again; one that did not end well leaves them
-// chosen, to apply again.
-let applying = null;
+// By product, the apply sent, until it ended: {id, started, changes, sent, ok}, the changes of the product and those it was
+// sent. They stay chosen until it ended well and what is installed was read again; one that did not end well leaves them
+// chosen, to apply again. One record a product: an apply on another product while one ends leaves it to its own.
+const applying = {};
 const NO_FILTER = { q: "", state: "all", edition: "all" };
 const filters = { ...NO_FILTER };
 let categories = null;   // the category filter
@@ -79,9 +79,10 @@ function noProduct() {
 // What an apply that ended well was sent goes once what is installed was read again (`id` its product); what was
 // changed meanwhile stays
 function settleApply(id) {
-  if (!applying?.ok || applying.product !== id) return;
-  for (const [name, c] of applying.sent) if (applying.changes.get(name) === c) applying.changes.delete(name);
-  applying = null;
+  const a = applying[id];
+  if (!a?.ok) return;
+  for (const [name, c] of a.sent) if (a.changes.get(name) === c) a.changes.delete(name);
+  delete applying[id];
 }
 
 // Reads the catalog of the product on screen and what it loads, then draws them. Answers whether both were read:
@@ -271,7 +272,7 @@ function drawTable() {
 
 // A change of `list` sent to the apply on its way, or to one that ended well until what is installed is read again:
 // it is being applied, no draft
-const sent = (list, name, c) => applying?.changes === list && applying.sent.get(name) === c;
+const sent = (list, name, c) => Object.values(applying).some((a) => a.changes === list && a.sent.get(name) === c);
 // The changes of `list` that are drafts, by plugin name
 const drafted = (list) => [...list].filter(([name, c]) => !sent(list, name, c));
 
@@ -385,19 +386,22 @@ async function apply() {
   // The selection stays as it is until the job ended well (settleApply): a refusal, a failure or a cancel leaves it
   // to apply again. What is changed meanwhile is a draft of its own.
   runJob(() => api("/api/plugins/apply", { product: id, install, remove }).then((job) => {
-    applying = { id: job.id, product: id, changes: list, sent: out };
+    applying[id] = { id: job.id, started: job.started, changes: list, sent: out };
     draw();
     return job;
   }), { key: `plugins:${id}`, verb: "apply" });
 }
 
-// The apply sent ended: well, what it was sent goes once what is installed is read again (load); not, it stays
-// chosen. Another job seen in its place means that it ended unseen: its changes stay chosen too.
+// An apply sent ended: well, what it was sent goes once what is installed is read again (load); not, it stays
+// chosen. Another job seen in its place means that it ended unseen: its changes stay chosen too. A job older than the
+// apply is a state read before the apply's own: it says nothing of it.
 store.subscribe((state) => {
   const job = state?.job;
-  if (!applying || applying.ok !== undefined || !job || (job.id === applying.id && !job.done)) return;
-  applying.ok = job.id === applying.id && job.ok;
-  if (!applying.ok) applying = null;
+  for (const [id, a] of Object.entries(applying)) {
+    if (a.ok !== undefined || !job || (job.id === a.id ? !job.done : job.started < a.started)) continue;
+    a.ok = job.id === a.id && job.ok;
+    if (!a.ok) delete applying[id];
+  }
 });
 
 // The product the page opens on, chosen before going to it. Each product keeps the changes made on it, and is read

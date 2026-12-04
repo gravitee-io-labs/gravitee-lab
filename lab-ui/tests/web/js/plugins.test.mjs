@@ -3,7 +3,8 @@
 // its Enterprise folder or when it needs a feature of the license (every tier of the license model is an Enterprise one): the authz
 // plugins of Gamma that the images bundle, which the catalog does not list, are, and so is an XSLT policy of the Community folder that
 // needs a feature. A plugin of the Enterprise folder that needs none is still one. Any other is Community, one the catalog does not list
-// too. Each says so with its tag after its name and under the Enterprise or the Community filter, never under both or neither.
+// too. Each says so with its tag after its name and under the Enterprise or the Community filter, never under both or neither. What an
+// apply was sent is no draft until what is installed is read again, whatever another product applies or an older state says meanwhile.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
@@ -108,4 +109,81 @@ test("the Enterprise filter keeps every plugin with the tag and the Community fi
     "gravitee-service-authz-pdp"]);
   assert.deepEqual(names(await filter("community", "auth")), ["gravitee-policy-oauth2", "gravitee-resource-oauth2-provider-am"]);
   await filter("all");
+});
+
+// --- An apply, while another product is on screen ---------------------------------------------------------------------------
+
+// Two products of their own, each with one plugin of the catalog that is not installed until a test says it is; each apply answers a
+// job that starts after the one before
+const OTHER = { name: "gravitee-policy-mock", category: "policies", edition: "community", path: `${CE}/policies/gravitee-policy-mock/` };
+const none = { bundled: {}, bundled_error: null, pull: null, ext: {}, services: [], features: {}, feature_by_id: {}, licensed: {} };
+const added = { ...none, ext: { [OTHER.name]: { version: "2.0.0", file: "gravitee-policy-mock-2.0.0.zip", active: true } } };
+const applied = { am: none, gamma: none };
+let jobs = 0;
+const answered = globalThis.fetch;
+const serve = async (path, options) => {
+  const product = /product=(\w+)/.exec(path)?.[1];
+  if (path === "/api/state") return reply(store.state);
+  if (path === "/api/plugins/apply") return reply({ id: `j${++jobs}`, title: "Apply plugins", started: jobs, done: false });
+  if (applied[product] && path.startsWith("/api/plugins/catalog")) return reply({ plugins: [OTHER] });
+  if (applied[product] && path.startsWith("/api/plugins/installed")) return reply(applied[product]);
+  if (path.startsWith("/api/plugins/versions")) return reply({ versions: [{ version: "2.0.0", size: 2048, updated: "2026-01-01T00:00:00Z" }] });
+  return answered(path, options);
+};
+globalThis.EventSource = class { close() {} addEventListener() {} };
+const settle = async () => { for (let i = 0; i < 5; i++) await flush(); };
+async function choose(id) {
+  section.querySelector(`#plugin-product [data-product="${id}"]`).click();
+  await settle();
+}
+// The state says the job `id` (started `started`) ended well
+async function ended(id, started) {
+  store.state = { ...store.state, job: { id, title: "Apply plugins", started, done: true, ok: true } };
+  store.notify();
+  pluginsPage.render(store.state);
+  await settle();
+}
+// Ticks the plugin of the product on screen and applies it, confirmed
+async function applyOne() {
+  const box = section.querySelector(`#plugins tr[data-name="${OTHER.name}"] input`);
+  box.checked = true;
+  box.dispatchEvent(new Event("change"));
+  await settle();
+  section.querySelector("#plugin-apply").click();
+  await flush();
+  page.ids.choice.returnValue = "ok";
+  page.ids.choice.onclose();
+  await settle();
+}
+const unsaved = (id) => !!section.querySelector(`#plugin-product [data-product="${id}"] .unsaved`);
+
+test("a plugin applied on one product stays applied when another product is applied before it is read again", async () => {
+  globalThis.fetch = serve;
+  store.state = { ...store.state, products: [...store.state.products, { id: "am", name: "Access Management" }, { id: "gamma", name: "Gamma" }] };
+  pluginsPage.render(store.state);
+  await choose("am");
+  await applyOne();
+  assert.ok(section.querySelector("#plugin-unsaved").hidden, "being applied: no draft");
+  // Gamma is shown while the job of Access Management ends well, then a plugin is applied there too
+  await choose("gamma");
+  applied.am = added;
+  await ended("j1", 1);
+  await applyOne();
+  assert.ok(!unsaved("am"), "Access Management holds no draft: what it applied is not one again");
+  await choose("am");
+  assert.equal(section.querySelectorAll("#plugins tr.pending").length, 0, "the plugin it applied is installed, no change left");
+  assert.ok(section.querySelector("#plugin-unsaved").hidden);
+});
+
+test("a state read before the apply's own, with an older job, leaves what is being applied as it is", async () => {
+  await ended("j2", 2);
+  applied.am = none;
+  await choose("gamma");
+  await choose("am");
+  await applyOne();
+  // A poll that left before the apply answers after it, with the job before
+  await ended("j2", 2);
+  assert.ok(section.querySelector("#plugin-unsaved").hidden, "what is being applied is no draft");
+  assert.equal(section.querySelector("#plugin-discard").getAttribute("aria-disabled"), "true", "nothing to discard");
+  globalThis.fetch = answered;
 });
