@@ -328,6 +328,8 @@ def parse_yaml(text, path="the text", fill=None):
 
 
 STR = "tag:yaml.org,2002:str"
+# What a plain value may be read as besides a string: the tags the safe loader builds from a plain scalar
+SCALARS = {f"tag:yaml.org,2002:{kind}" for kind in ("null", "bool", "int", "float", "timestamp")}
 
 
 def scalars(root):
@@ -359,7 +361,7 @@ def _filler(missing, provided):
                 value = replace_variables(node.value, missing, is_json_text(node.value), provided)
                 if node.style is None and node.implicit and node.tag == STR and value != node.value:
                     tag = loader.resolve(yaml.ScalarNode, value, (True, False))
-                    node.tag = STR if tag == MERGE else tag
+                    node.tag = tag if tag in SCALARS else STR
                 node.value = value
     return fill
 

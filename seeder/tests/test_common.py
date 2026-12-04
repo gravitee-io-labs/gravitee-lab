@@ -315,7 +315,8 @@ class YamlValues(Seed):
         return common.load(common.SEED_DIR / "a.yaml")
 
     def test_a_password_with_a_quote_a_backslash_or_an_escape_arrives_as_it_was_set(self):
-        for password in ('S3cr3t"Pw', "back\\slash", "pa\\nss", "tab\\tbed", "it's", "a: b # c", "- [x]", "{x}", "%x", "&a *b"):
+        for password in ('S3cr3t"Pw', "back\\slash", "pa\\nss", "tab\\tbed", "it's", "a: b # c", "- [x]", "{x}", "%x", "&a *b",
+                         "!", "=", "*", "&", "<<"):
             with self.subTest(password=password):
                 self.assertEqual(self.load('password: "${PW}"\nother: \'${PW}\'\nplain: ${PW}\n', PW=password),
                                  {"password": password, "other": password, "plain": password})
