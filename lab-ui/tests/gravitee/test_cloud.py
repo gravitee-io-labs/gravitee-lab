@@ -411,16 +411,20 @@ class Wrong(Client):
         self.assertLess(len(str(caught.exception)), 260)
 
     def test_a_gateway_answered_without_a_token_is_removed_again(self):
-        def answer(method, path, headers, body):
-            if method == "POST":
-                return 200, '{"gateway": {"id": "g1", "name": "lab"}}', None
-            return 200, "", None
-        address, server = self.scripted(answer)
-        self.raises("unreachable", "gave no token", lambda: cloud.Cloud(address, SECRET).create_gateway(
-            "acc", "env", "lab", []))
-        self.assertEqual([(method, path) for method, path, _, _ in server.asked],
-                         [("POST", "/management/accounts/acc/gateways"),
-                          ("DELETE", "/management/accounts/acc/gateways/g1")])
+        # A token with a space or a line end would not hold in a .env, one line per variable
+        for token in (None, "", "a b", "a\nFOO=bar"):
+            def answer(method, path, headers, body, token=token):
+                if method == "POST":
+                    said = {"gateway": {"id": "g1", "name": "lab"}, **({} if token is None else {"token": token})}
+                    return 200, json.dumps(said), None
+                return 200, "", None
+            address, server = self.scripted(answer)
+            with self.subTest(token=token):
+                self.raises("unreachable", "gave no token", lambda: cloud.Cloud(address, SECRET).create_gateway(
+                    "acc", "env", "lab", []))
+                self.assertEqual([(method, path) for method, path, _, _ in server.asked],
+                                 [("POST", "/management/accounts/acc/gateways"),
+                                  ("DELETE", "/management/accounts/acc/gateways/g1")])
 
     def test_an_answer_that_is_no_gateway(self):
         for text in ('{"token": "t"}', '{"gateway": "g1", "token": "t"}', '{"gateway": {}, "token": "t"}', "[]"):

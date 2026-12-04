@@ -235,13 +235,13 @@ class Cloud(_Client):
 
     def create_gateway(self, account, environment, name, domains):
         """A hybrid gateway of API Management: (the gateway, its Cloud Token). The Cloud shows the token once, here:
-        a gateway answered without one is removed again, it could not be run."""
+        a gateway answered without one, or with one that cannot be sent, is removed again: it could not be run."""
         found = self._call("POST", f"/accounts/{_id(account)}/gateways", {
             "environmentId": environment, "name": name, "scope": SCOPE, "type": "HYBRID", "domains": domains})
         gateway, token = (found.get("gateway"), found.get("token")) if isinstance(found, dict) else (None, None)
         if not isinstance(gateway, dict) or not isinstance(gateway.get("id"), str):
             raise CloudError(f"{self.host} does not answer like Gravitee Cloud")
-        if not isinstance(token, str) or not token:
+        if not isinstance(token, str) or not TOKEN.fullmatch(token):   # it goes to a .env, one line per variable
             self.delete_gateway(account, gateway["id"])
             raise CloudError(f"{self.host} gave no token for the new gateway")
         return gateway, token
