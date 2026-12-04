@@ -94,10 +94,10 @@ def _read_from(files):
 def fingerprint(inputs=None):
     """Changes when a file the project is read from changes, appears or goes: the core, the root .env, what says which
     catalogs there are, and for each unit what it was read from, as `inputs` (by default the last gather) found it: its
-    include closure (what it includes, and what that includes) with the .env next to each file (_read_from), its guide, and
-    the folders and files of a playground's seed (`seed_files`: what its deploy, its license and its notes read; a folder
-    changes when an entry comes or goes). The next gather follows them again once one of them changed. It runs at every
-    state poll, so it is a stat of each and nothing else."""
+    include closure (what it includes, and what that includes) with the .env next to each file (_read_from), its guide,
+    and the folders and files of a playground's seed (`seed_files`: what its deploy, its license and its notes read; a
+    folder changes when an entry comes or goes). The next gather follows them again once one of them changed. It runs at
+    every state poll, so it is a stat of each and nothing else."""
     inputs = (_cache.get("inputs") if inputs is None else inputs) or {}
     reach = inputs.get("reach") or {}
     files = [CORE_FILE, ENV_FILE, understood.LOCK_FILE, *_catalog_files(), *(inputs.get("seed_files") or ())]
@@ -1921,9 +1921,9 @@ def _units_of(inputs, core_names, problems):
 def build(inputs):
     """The Project, from what gather() read. No Docker. The disk it still reads: the order each unit's file writes its
     services in (_written), this Lab's contract.lock (understood.lock), catalogs.json for an imported playground
-    (registry.imported), a published playground's seed folder (understood.of_unit), the default namespace (paths) and the
-    `realpath` that gather hands in, through which the policy follows a link in a bind. A unit of a catalog is judged;
-    one that is blocked brings no service."""
+    (registry.imported), a published playground's seed folder (understood.of_unit), the default namespace (paths) and
+    the `realpath` that gather hands in, through which the policy follows a link in a bind. A unit of a catalog is
+    judged; one that is blocked brings no service."""
     default = inputs["default"] if "default" in inputs else paths.default_ns()
     inputs = _with_stubs(inputs, default)
     raw, problems = inputs["raw"], list(inputs["problems"])
@@ -2031,8 +2031,8 @@ def _screen_units(units):
 
 def _staged_world(units, screened, unreadable, live, final=None):
     """(own_bad, bad, clean) of the staged `units` against the catalog files of the live project: the units the screen
-    refused, every file the closure of a unit may not follow, and the files it may. With `final`, the live files under it
-    are left out (an Update judges the new version in their place)."""
+    refused, every file the closure of a unit may not follow, and the files it may. With `final`, the live files under
+    it are left out (an Update judges the new version in their place)."""
     own_bad = {file for _, _, file in units if screened[file] or file in unreadable}
     world = {file for file in live["raw"] if _catalog_path(file) and not (final and file.startswith(final))}
     world_bad = {file for file in {*(live.get("screened") or ()), *(live.get("unreadable") or ())}

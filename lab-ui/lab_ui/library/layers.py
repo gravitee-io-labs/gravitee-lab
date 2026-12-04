@@ -1039,8 +1039,8 @@ def _on_their_platforms(project, state):
 
 
 def _itself(project, state, kind, uid, unit, do):
-    """The keys of the rows that are the item itself: a playground's apps and seed, a setup's add-ons (on its stop, those
-    that are on, but those turned on by themselves)."""
+    """The keys of the rows that are the item itself: a playground's apps and seed, a setup's add-ons (on its stop,
+    those that are on, but those turned on by themselves)."""
     itself, members = {key(kind, uid)}, _known(project, unit["members"]) if kind == "setup" else set()
     if kind == "playground":   # one of its apps, or its seed, named alone: start_rows
         itself |= {key("service", name) for name in unit["services"]}
@@ -1055,8 +1055,8 @@ def _itself(project, state, kind, uid, unit, do):
 
 def _where_it_runs(project, kind, uid, do, place):
     """Where what a start brings runs from now on, {its file: the kind of platform, None for this machine}: here, or on
-    the platform of the remote `place`; a stop leaves every item where it runs, and so does a place that does not say its
-    kind."""
+    the platform of the remote `place`; a stop leaves every item where it runs, and so does a place that does not say
+    its kind."""
     runs = place.get("kind") if place else None
     if do != "start" or (place and not runs):
         return {}
@@ -1301,7 +1301,8 @@ def write(playground, explicit, targets=None, names=None, blocked=None, since=No
         there = set(compose.includes(paths.ON_FILE))
         for file in files:
             if file in blocked and file not in there:
-                raise RuntimeError(f"{_named({}, file)} is blocked: {blocked[file]}")   # no project here: its id says it
+                # No project here: the unit is named by its id
+                raise RuntimeError(f"{_named({}, file)} is blocked: {blocked[file]}")
     target = paths.ROOT / paths.ON_FILE
     target.parent.mkdir(exist_ok=True)
     kept = compose.targets(paths.ON_FILE)
