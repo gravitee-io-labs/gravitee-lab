@@ -956,6 +956,21 @@ class Items(Catalog):
                 self.assertEqual(theirs["definition"], {"name": "Theirs"})
                 self.assertEqual([m for m, _ in self.platform.changes() if m in ("PUT", "DELETE")], [])
 
+    def test_two_items_of_one_kind_with_one_name_stop_the_seed_before_either_is_written(self):
+        """The record keeps an item under its name: the second would take the first one's record."""
+        for kind, file, entity, text, stop in (
+                ("model", "aim/models/qwen-cloud.yaml", "qwen", MODEL, aim_catalog.check),
+                ("knowledge", "aim/knowledge/fees-2.yaml", "fees", DOCUMENT, aim_catalog.check),
+                ("agent", "aim/agents/ace-2.yaml", "ace", AGENT_FILE, self.run_seed)):
+            with self.subTest(kind=kind):
+                self.seed_files({file: text.replace(f"entityId: {entity}\n", f"entityId: {entity}-2\n")})
+                with self.assertRaises(common.SeedError) as raised:
+                    stop()
+                self.assertEqual(sorted(re.findall("'([^']+)'", str(raised.exception))[:2]), [entity, f"{entity}-2"])
+                self.assertIn(f"The {aim_catalog.LABELS[kind]} ", str(raised.exception))
+                self.assertEqual(self.sent("POST", f"{aim_catalog.PATHS[kind]}$"), [])
+                (common.SEED_DIR / file).unlink()
+
     def test_an_entity_id_is_a_slug(self):
         self.seed_files({"aim/models/qwen.yaml": MODEL.replace("entityId: qwen", "entityId: Qwen 1.7B")})
         with self.assertRaisesRegex(common.SeedError, "Qwen 1.7B: an entity id is made of lower case letters"):

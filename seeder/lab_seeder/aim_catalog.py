@@ -104,7 +104,8 @@ service that lists its models (Gemini, Anthropic) is tested against the service 
 a placeholder key cannot stand in for one.
 
 Gamma has no upsert and keeps no name unique, so each object is looked up first, by the name, slug or entity id the file
-gives it. What the seed finds and did not create is never adopted, changed or deleted: the seed stops and names it.
+gives it. What the seed finds and did not create is never adopted, changed or deleted: the seed stops and names it. Two
+models, documents or agents of the seed with one name stop it too: its record keeps an item under its name.
 
 The platform keeps the fields it knows, adds its own and never gives a secret back, so what it stores cannot be compared
 with what the seed sends. The record of an object keeps a fingerprint of what the seed sent last (`digest`): the same
@@ -184,6 +185,16 @@ MCP_FIELDS = {"tools": ("name", "description", "inputSchema", "outputSchema", "a
 
 def noun(kind):
     return LABELS[kind][:-1]
+
+
+def distinct(kind, named):
+    """Stops the seed on two items of one kind with one name, (entity id, name) pairs: the record keeps an item under its
+    name, so the second would take the first one's record, and the first would be left in Gamma, neither kept nor removed."""
+    seen = {}
+    for entity, name in named:
+        if name in seen:
+            raise SeedError(f"The {LABELS[kind]} '{seen[name]}' and '{entity}' are both named '{name}': give each its own name")
+        seen[name] = entity
 
 
 def say(kind, did, name):
@@ -429,6 +440,7 @@ def seed_agents(aim, users):
     # The cards are read together
     cards = parallel(lambda spec: fetch_card(spec["url"]) if "url" in spec else None, asked)
     from_card = versions.variant("agent-registration") == "card"
+    bodies = []
     for spec, metadata, card in zip(asked, metadata_of, cards):
         if card is None:   # an entry made by hand, as Add agent > Custom makes it
             body = registered(spec["definition"], "CUSTOM", metadata)
@@ -440,6 +452,9 @@ def seed_agents(aim, users):
             body = {"definition": catalog_card(card), **({"metadata": metadata} if metadata else {})}
         if "sponsor" in spec:
             body["sponsorId"] = user_id(users, *user_of(spec["sponsor"]))
+        bodies.append(body)
+    distinct("agent", [(spec["entityId"], body["definition"]["name"]) for spec, body in zip(asked, bodies)])
+    for spec, body in zip(asked, bodies):
         seed_item(aim, "agent", spec, body["definition"]["name"], body, manual_source(aim, spec["source"]))
 
 
@@ -1186,7 +1201,10 @@ def check():
                         f"{versions.where('agent-registration', 'card')} keeps them, this platform registers an agent "
                         "from its card")
     sources, skipped = model_sources()
-    models = {spec["entityId"]: spec["source"] for spec in specs("models", "entityId", "source", "definition", quiet=True)}
+    models = list(specs("models", "entityId", "source", "definition", quiet=True))
+    distinct("model", [(spec["entityId"], spec["definition"]["name"]) for spec in models if spec["source"] not in skipped])
+    distinct("knowledge", [(spec["entityId"], spec["name"]) for spec in specs("knowledge", "entityId", "name", quiet=True)])
+    models = {spec["entityId"]: spec["source"] for spec in models}
     for spec in specs("llm-proxies", "api", "providers", quiet=True):
         for entry in provider_entries(spec, sources, skipped):
             for model in entry["models"]:
