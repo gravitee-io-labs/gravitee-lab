@@ -557,7 +557,8 @@ def describe(project, inputs):
         if one.get("kind") == "machine":
             rows.append(_machine_row(one, summaries.get(ns) or {}))
         else:
-            rows.append(_catalog_row(ns, one, summaries.get(ns) or {}, project, entries.get(ns), contract, on.get(ns, frozenset())))
+            rows.append(_catalog_row(ns, one, summaries.get(ns) or {}, project, entries.get(ns), contract,
+                                     on.get(ns, frozenset())))
     rows += [_suggested_row(one) for one in registry.suggestions()]
     with _lock:
         fetching = list(_checking.values())
