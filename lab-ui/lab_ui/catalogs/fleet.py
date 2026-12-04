@@ -28,7 +28,7 @@ from typing import Callable, List, NamedTuple, Optional
 from . import gitx, settings, standard as standards
 from .report import escape_data
 from .rules import say
-from .standard import RULES, latest_release, pin_problem, release_state
+from .standard import NO_RELEASE, RULES, latest_release, pin_problem, release_state
 from .tree import FolderTree
 from .settings import Refused, Unusable, Usage, as_dict, clean, is_int, plan_limit, refusal
 
@@ -370,19 +370,19 @@ def upgrade_fleet(owner: str, runner: Callable, lab_ref: str, *, standard=None, 
                   git: Optional[Callable] = None, remote: Optional[Callable] = None, workdir: Optional[str] = None,
                   today: Optional[Callable] = None, lab: Optional[str] = None) -> List[Upgraded]:
     """One Upgraded for each catalog of `owner`. `lab_ref` is the full commit of the Lab that every catalog is moved to, or
-    `latest`, the latest release the Lab checkout that runs this knows (as `standard.main_upgrade` reads it); it has to be a release of the Lab checkout that runs this (SD11), or nothing is listed, cloned or
-    written and the answer is Unusable. The keywords are the seams of a test: `standard` (a module with `upgrade_plan(tree,
-    options)` and `upgrade_apply(root, plan)`, else the Lab's), `tree` (root -> Tree, else FolderTree), `git` (args, cwd,
-    timeout -> gitx.Result, else gitx.run), `remote` (OWNER/REPO -> the address git clones, else its https address),
-    `workdir` (where the clones are made, else the system's temporary folder), `today` (the date in the name of the branch)
-    and `lab` (the Lab checkout, else the one that holds this file)."""
+    `latest` for the latest release the Lab checkout that runs this knows (`standard.latest_release`); it has to be a
+    release of that checkout (SD11), or nothing is listed, cloned or written and the answer is Unusable. The keywords are
+    the seams of a test: `standard` (a module with `upgrade_plan(tree, options)` and `upgrade_apply(root, plan)`, else the
+    Lab's), `tree` (root -> Tree, else FolderTree), `git` (args, cwd, timeout -> gitx.Result, else gitx.run), `remote`
+    (OWNER/REPO -> the address git clones, else its https address), `workdir` (where the clones are made, else the
+    system's temporary folder), `today` (the date in the name of the branch) and `lab` (the Lab checkout, else the one that
+    holds this file)."""
     work = _Work(runner, lab_ref, standard or standards, tree or FolderTree, git or _default_git,
                  remote or _plain_address, workdir, today or _today, Path(lab) if lab else LAB)
     if lab_ref == "latest":
         work.lab_ref = latest_release(work.lab, git=work.lab_git)
         if not work.lab_ref:
-            raise Usage("--lab-ref latest: the Lab checkout that runs this has no release to name. Fix: git fetch --tags, then "
-                        "run again.")
+            raise Usage(NO_RELEASE)
     if not isinstance(work.lab_ref, str) or not COMMIT.fullmatch(work.lab_ref):
         raise Usage("--lab-ref takes the full commit of the Lab, 40 hexadecimal characters, or latest.")
     _on_lab_main(work)
@@ -419,9 +419,9 @@ def upgrade_exit_code(results) -> int:
 
 
 def main(argv: Optional[List[str]] = None, runner: Optional[Callable] = None, stdout=None, stderr=None, **seams) -> int:
-    """`catalog.py upgrade --fleet OWNER --lab-ref COMMIT or latest [--format text or json or github]`. Exit 0, 1 when a repository could
-    not be upgraded, 2 when it cannot be done: no `gh`, no sign-in, no `standard` module yet, a commit that is not a release
-    of the Lab (SD11), a command line that makes no sense. `seams` are those of `upgrade_fleet`."""
+    """`catalog.py upgrade --fleet OWNER --lab-ref COMMIT or latest [--format text or json or github]`. Exit 0, 1 when a
+    repository could not be upgraded, 2 when it cannot be done: no `gh`, no sign-in, no `standard` module yet, a commit that
+    is not a release of the Lab (SD11), a command line that makes no sense. `seams` are those of `upgrade_fleet`."""
     out, err = stdout or sys.stdout, stderr or sys.stderr
     try:
         parser = settings.Parser(prog="catalog.py upgrade")

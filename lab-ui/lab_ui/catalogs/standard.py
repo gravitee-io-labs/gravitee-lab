@@ -687,6 +687,7 @@ def release_state(lab, ref: str, git=None) -> str:
 
 MANIFEST_IN_LAB = "lab-ui/templates/catalog/manifest.json"   # where a Lab says the level of the standard it ships
 NOT_RELEASED = "Standard {n} is not in a released Gravitee Lab yet. Fix: release the Lab first, then run this again."
+NO_RELEASE = "--lab-ref latest: the Lab checkout that runs this has no release to name. Fix: git fetch --tags, then run again."
 
 
 def release_level(lab, ref: str, git=None) -> Optional[int]:
@@ -1158,8 +1159,7 @@ def main_upgrade(argv: List[str], lab: Optional[Path] = None) -> int:
         if ref == "latest":
             ref = latest_release(lab)
             if not ref:
-                raise Usage("--lab-ref latest: the Lab checkout that runs this has no release to name. Fix: git fetch --tags, then "
-                            "run again.")
+                raise Usage(NO_RELEASE)
         tree = FolderTree(root)
         if args.adopt and not ref and tree.entry(STANDARD) is None:
             # a repository made by hand has no pin yet: it gets the latest release of the Lab this command runs from
