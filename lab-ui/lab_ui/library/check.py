@@ -674,12 +674,12 @@ def _within(path, root):
 
 
 def _geometry(names, config, folder, declared, anchors):
-    """Where the paths of a unit's own services (`names`, `_own_services`) lead: a bind source or a build context that is neither in the unit's
-    folder nor an anchor (the seeder, a plugin folder, and for a bind the folder of a unit it includes) is outside, which the
-    policy refuses with its own line; this one says the fix. It is the copied `../../seeder`, three folders short, that would
-    otherwise be a Compose error or an empty folder that Docker makes as root. What a service says why it takes
-    (`host_access`) is the policy's. Only a path that a depth mistake could have made is told: one in the project, or one
-    named like an anchor."""
+    """Where the paths of a unit's own services (`names`, _own_services) lead: a bind source or a build context that is
+    neither in the unit's folder nor an anchor (the seeder, a plugin folder, and for a bind the folder of a unit it
+    includes) is outside, which the policy refuses with its own line; this one says the fix. It is the copied
+    `../../seeder`, three folders short, that would otherwise be a Compose error or an empty folder that Docker makes as
+    root. What a service says why it takes (`host_access`) is the policy's. Only a path that a depth mistake could have
+    made is told: one in the project, or one named like an anchor."""
     unit_root = os.path.realpath(folder)
     for name in names:
         service = ((config or {}).get("services") or {}).get(name) or {}

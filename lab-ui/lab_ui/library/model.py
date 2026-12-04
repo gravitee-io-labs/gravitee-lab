@@ -912,8 +912,7 @@ def _behind_rows(c):
     for row in layers.owner_rows(project, set(c["why"])):
         names = owned[row["kind"]](row)
         reason, causes = _late(c, names, row["name"])
-        rows.append(dict(row, reason=reason, causes=causes,
-                         count=sum(name in c["why"] for name in names)))
+        rows.append(dict(row, reason=reason, causes=causes, count=sum(name in c["why"] for name in names)))
     return rows
 
 
