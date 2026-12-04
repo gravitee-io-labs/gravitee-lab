@@ -662,7 +662,7 @@ def _agents():
 def _contract_keys(core):
     """What the core says of the contract it keeps with the catalogs: the seeder image, the one image a seed service
     may have (N01), a repository without a tag."""
-    meta = core.get("x-gravitee") if isinstance(core.get("x-gravitee"), dict) else {}
+    meta = _meta(core)
     seeder = meta.get("seeder") if isinstance(meta.get("seeder"), dict) else {}
     if not (isinstance(seeder.get("image"), str) and SEEDER_IMAGE.fullmatch(seeder["image"])):
         yield ("x-gravitee.seeder.image is missing or is no repository: write the seeder's image without a tag, such as "
