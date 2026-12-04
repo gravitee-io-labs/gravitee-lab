@@ -144,8 +144,7 @@ The key button of an add-on or a playground opens its settings as a form. The fo
 - Every demo password, secret, token and key is one of these variables, with its public demo value as the default: [Logins](#logins) lists them. Changing one is a line in a `.env`.
 - Image versions and registries stay on the Images page.
 
-Names follow one rule. Prefix an item's own settings with its id (`ACME_SHOP_*`, `FEDERATION_BRAVO_*`). Image version and registry variables follow the component (`OTEL_COLLECTOR_VERSION`,
-`SMTP4DEV_VERSION`), and a setting that names a host service keeps its common name (`OLLAMA_URL`, `GEMINI_API_KEY`).
+Names follow [the naming rule](../AGENTS.md#rules).
 
 ### Built here, or pulled
 

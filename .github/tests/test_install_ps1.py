@@ -2,7 +2,8 @@
 PowerShell 5.1, the one every Windows has, needs of it: ASCII (it reads no other encoding without a byte order mark), LF line
 ends as every file of the project has, and no syntax of PowerShell 7 alone. What keeps its look right: a program whose error
 output it drops runs inside Silently, as 5.1 shows that output as its own red error otherwise, and no parameter hides a mark
-the helpers read. And what it tells a person: the pages it links to have the heading it names."""
+the helpers read. And what it tells a person: the pages it links to have the heading it names, and the settings of install.sh
+that installation.md lists all pass through."""
 
 import json
 import os
@@ -78,6 +79,13 @@ class InstallPs1(unittest.TestCase):
         self.assertTrue(links)
         for page, anchor in sorted(links):
             self.assertIn(anchor, headings(ROOT / "docs" / page), f"docs/{page} has no heading for #{anchor}")
+
+    def test_it_passes_install_sh_every_setting_of_its_table_in_installation_md(self):
+        page = (ROOT / "docs" / "installation.md").read_text(encoding="utf-8")
+        table = page.split("| Variable | What it does |", 1)[1].split("\n\n", 1)[0]
+        listed = set(re.findall(r"`([A-Z_]+)[=`]", "".join(row.split("|")[1] for row in table.splitlines()[2:])))
+        passed = set(re.findall(r"'([A-Z_]+)'", re.search(r"foreach \(\$name in ([^)]*)\)", self.text).group(1)))
+        self.assertEqual(passed - {"CI"}, listed)
 
 
 if __name__ == "__main__":

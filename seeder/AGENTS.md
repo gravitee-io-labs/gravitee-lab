@@ -135,9 +135,10 @@ service sets.
   module names a request with `what=` and its client with its section; it adds no retry of its own.
 - **Waiting** is `wait_until`: it looks again after 0.5, 1, 2 and then every 3 seconds up to `READY_TIMEOUT`, and a probe that
   raises `Gone` ends it at once. Inside a wait a request is sent once: the wait asks again. The first wait for a platform passes
-  `final=REFUSED`, so a wrong password, a revoked token or a wrong environment id ends it at once. Gamma's modules: a
-  `not_configured` is final, and a 404 once it lasts `UNSERVED` seconds (`gamma.py`). Any other wait goes through `pause`,
-  which stops when another step has failed.
+  `final=REFUSED`, so a wrong password, a revoked token or a wrong environment id ends it once `GRACE` seconds (30) have
+  passed: a platform that has just started may refuse for a moment what it takes right after (Access Management, its admin's
+  sign-in). Gamma's modules: a `not_configured` is final, and a 404 once it lasts `UNSERVED` seconds (`gamma.py`). Any other
+  wait goes through `pause`, which stops when another step has failed.
 - **Parallel** is `common.parallel` and `common.together` for what a module knows to be independent, and `SEED_WORKERS` for how
   many requests are in flight; the modules themselves run one after the other. A step shared by several threads keeps its state
   in `common.record`, never in a read-modify-write of its own; see the README (Order and parallelism).
