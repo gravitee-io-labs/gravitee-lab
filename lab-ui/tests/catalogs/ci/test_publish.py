@@ -350,19 +350,21 @@ class Branch(Fixture):
         self.github.ran(self.first)
         sha = self.commit(files_)
         self.github.passed(sha)
-
-        def other(folder, names_):
-            loaded = self.units(names_)
-            out = []
-            for unit in loaded:
-                services = {name: ({**service, "image": "ghcr.io/someone/else/bakery-web:latest"} if name == "bakery-web" else service)
-                            for name, service in unit.config["services"].items()}
-                out.append(unit._replace(config={"services": services}))
-            return ci.Loading(out, [])
-        self.assertEqual(self.plan(loading=other), 1)
-        self.assertIn("IM02", self.out.getvalue())
-        self.assertIn("the image ghcr.io/someone/else/bakery-web:latest is outside ghcr.io/acme/lab-hub", self.out.getvalue())
-        self.assertEqual(self.outputs(), {})
+        for image in ("ghcr.io/someone/else/bakery-web:latest", f"{PREFIX}/_bad:latest"):   # (a name under it that is no name)
+            with self.subTest(image=image):
+                def other(folder, names_):
+                    loaded = self.units(names_)
+                    out = []
+                    for unit in loaded:
+                        services = {name: ({**service, "image": image} if name == "bakery-web" else service)
+                                    for name, service in unit.config["services"].items()}
+                        out.append(unit._replace(config={"services": services}))
+                    return ci.Loading(out, [])
+                self.out = io.StringIO()
+                self.assertEqual(self.plan(loading=other), 1)
+                self.assertIn(f"the image {image} is outside ghcr.io/acme/lab-hub. Fix: name it ghcr.io/acme/lab-hub/bank-web.",
+                              self.out.getvalue())
+                self.assertEqual(self.outputs(), {})
 
     def test_a_catalog_that_names_no_registry_publishes_nothing_and_asks_nothing(self):
         self.commit({"catalog.yml": catalog_yml(images="")})

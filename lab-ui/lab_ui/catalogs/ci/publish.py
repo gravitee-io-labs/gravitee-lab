@@ -284,16 +284,11 @@ def collect(root: str, prefix: str, lab=None) -> Collected:
     for spec in specs:
         repository = image_rules.repository(spec.image)
         name = f"{prefix}/{last_part(spec.image)}".lower()
-        if not repository or repository != name:
+        if not repository or repository != name or not NAME.fullmatch(name[len(prefix) + 1:]):
             unit = spec.unit.partition(":")[2]
             problems.append(Problem("IM02", ERROR, spec.path, 0, say(
                 image_rules.MORE["IM02"][0], service=spec.service, image=report.printable(spec.image), prefix=prefix, unit=unit,
                 app=build.app_of(spec.context) or last_part(spec.image))))
-            continue
-        if not NAME.fullmatch(name[len(prefix) + 1:]):
-            problems.append(Problem("IM02", ERROR, spec.path, 0, say(
-                image_rules.MORE["IM02"][0], service=spec.service, image=report.printable(spec.image), prefix=prefix,
-                unit=spec.unit.partition(":")[2], app="app")))
             continue
         found.setdefault(name, Image(name, spec.unit, spec.service, spec.path, spec.context, spec.dockerfile,
                                      tuple(f"{key}={spec.args[key]}" for key in sorted(spec.args)), spec.target,
