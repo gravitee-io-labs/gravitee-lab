@@ -67,6 +67,13 @@ def _units(found):
     return {"addon": found["addons"], "setup": found["setups"], "playground": found["playgrounds"]}
 
 
+def _graph(found):
+    """(units, nodes [(kind, id)], direct {node: what it includes itself}) of what the Lab found."""
+    units = _units(found)
+    nodes = [(k, one) for k, found_units in units.items() for one in found_units]
+    return units, nodes, {node: set(resolve._direct(units, node)) for node in nodes}
+
+
 def _name(units, node):
     unit = (units.get(node[0]) or {}).get(node[1]) or {}
     return unit.get("name") or node[1].rsplit("/", 1)[-1]
@@ -84,10 +91,8 @@ def _rel(kind, slug):
 def _choice(found, kind, uid, together):
     """(moving [(kind, id)], stays [(node, user)]): the item first, then what it brings from its import when `together`, less what
     an item that does not move includes, to a fixed point."""
-    units, ns = _units(found), paths.origin(uid)
-    nodes = [(k, one) for k, found_units in units.items() for one in found_units]
-    direct = {node: set(resolve._direct(units, node)) for node in nodes}
-    root = (kind, uid)
+    units, nodes, direct = _graph(found)
+    ns, root = paths.origin(uid), (kind, uid)
     candidates = [node for node in resolve.closure(units, kind, uid)[1:] if paths.origin(node[1]) == ns and node in direct] if together else []
     moving, stays = [root, *candidates], []
     changed = True
@@ -104,10 +109,8 @@ def _choice(found, kind, uid, together):
 
 
 def _users_of_root(found, kind, uid):
-    units = _units(found)
-    root = (kind, uid)
-    return [other for k, found_units in units.items() for other in ((k, one) for one in found_units)
-            if other != root and root in set(resolve._direct(units, other))]
+    _, nodes, direct = _graph(found)
+    return [other for other in nodes if other != (kind, uid) and (kind, uid) in direct[other]]
 
 
 # What a catalog that an item needs still lacks, in the words of a reason: the item cannot run until then (resolve.catalog_needs)
@@ -533,9 +536,7 @@ def _not_copied(folder, names):
 def _copies(found, kind, uid, users):
     """(copies [(kind, id)], switches [(kind, id)]): the item, and with `users` every item of a catalog that includes it, directly
     or not, up to the playgrounds; and the items of Personal that include one of those, which then include the copy."""
-    units = _units(found)
-    nodes = [(k, one) for k, found_units in units.items() for one in found_units]
-    direct = {node: set(resolve._direct(units, node)) for node in nodes}
+    _, nodes, direct = _graph(found)
     copies, switches, frontier = [(kind, uid)], [], [(kind, uid)] if users else []
     while frontier:
         node = frontier.pop(0)
