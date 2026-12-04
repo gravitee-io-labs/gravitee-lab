@@ -1,8 +1,8 @@
 """The page and the Lab UI as files, without running them: what a module imports exists and what it exports is
 imported, the routes the page calls exist, the sprite has the icons the page draws and nothing more, every class of
-the stylesheets is used and every class the page writes is styled, every script of a CDN is pinned and checked by its
-hash, nothing of the page needs a script or a style the policy of its address would refuse, and every module is valid
-JavaScript."""
+the stylesheets is used and every class the page writes is styled, Enter in a dialog of the page presses its action,
+every script of a CDN is pinned and checked by its hash, nothing of the page needs a script or a style the policy of its
+address would refuse, and every module is valid JavaScript."""
 
 import http.client
 import itertools
@@ -175,6 +175,17 @@ class Tooltips(Case):
             self.assertEqual(re.findall(r"\stitle=", source), [], f"{name(file)} writes a title attribute")
             self.assertEqual(re.findall(r"(?<!document)\.title\s*=(?!=)", source), [], f"{name(file)} sets a title")
             self.assertEqual(re.findall(r"setAttribute\(\s*[\"']title", source), [], f"{name(file)} sets a title")
+
+
+class Dialogs(Case):
+
+    def test_enter_in_a_dialog_of_the_page_presses_its_action(self):
+        # Enter submits a form through its first submit button, hidden or not: any other button that is one would answer for it
+        dialogs = re.findall(r'<dialog id="([\w-]+)"[^>]*>\s*<form method="dialog">(.*?)</form>', INDEX, re.S)
+        self.assertTrue(dialogs, "the page's dialogs are found")
+        for dialog, form in dialogs:
+            submits = [button for button in re.findall(r"<button\b[^>]*>", form) if 'type="button"' not in button]
+            self.assertEqual([re.search(r'id="([\w-]+)"', button)[1] for button in submits], [f"{dialog}-ok"], dialog)
 
 
 # A version said in words ("API Management 4.12", "Gravitee 4.13.0"): what a platform runs changes with time, so a page reads it from

@@ -13,7 +13,7 @@ mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const page = installDom({ fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }) });
 globalThis.innerHeight = 800;
 
-const { api, store, catalogRows } = await import("../../../web/js/core.js");
+const { api, store, catalogRows, router } = await import("../../../web/js/core.js");
 const ui = await import("../../../web/js/components/ui.js");
 const { busy } = await import("../../../web/js/activity/jobs.js");
 const { CategoryFilter } = await import("../../../web/js/components/combo.js");
@@ -342,6 +342,28 @@ test("a dialog opened again goes to the top; one that is open already keeps its 
   closed(b);
   for (const dlg of [a, b]) dlg.remove();
   page.doc.querySelectorAll(".toast").forEach((t) => t.remove());
+});
+
+test("\"/\" goes to the search of the dialog on top, not of the one that comes last in the document", () => {
+  const closed = (dlg) => { dlg.close(); page.doc.dispatchEvent(new Ev("close", { target: dlg })); };
+  const slash = () => page.doc.dispatchEvent(new Ev("keydown", { key: "/", target: page.body }));
+  router.current = { page: { id: "none" }, params: [] };
+  const [searched, plain] = ['<input type="search">', "<p>No search</p>"].map((markup) => {
+    const dlg = page.doc.createElement("dialog");
+    dlg.innerHTML = markup;
+    page.doc.body.append(dlg);
+    return dlg;
+  });
+  plain.showModal();
+  searched.showModal();
+  assert.equal(slash(), false, "the key is taken");
+  assert.ok(page.doc.activeElement === searched.querySelector("input"), "in the dialog opened last, which comes first in the document");
+  closed(searched);
+  page.doc.activeElement = null;
+  assert.equal(slash(), true, "the dialog on top has no search: the key is left alone");
+  closed(plain);
+  for (const dlg of [searched, plain]) dlg.remove();
+  router.current = null;
 });
 
 // --- An effects dialog that starts with nothing chosen ----------------------------------------------------------------------------------

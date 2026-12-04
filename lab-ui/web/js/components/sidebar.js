@@ -7,8 +7,7 @@ import { openFile } from "../dialogs/editor.js";
 import { License } from "../dialogs/license.js";
 import { offersStart } from "../pages/logs.js";
 
-// The theme and the collapsed menu as they were left are set by the page before it draws (index.html): here, their
-// buttons
+// The theme and the collapsed menu as they were left are set by boot.js before the page draws: here, their buttons
 export function initSidebar() {
   const root = document.documentElement, button = $("#theme");
   // The button shows the theme that applies: the system's (half a circle), dark (a moon) or light (a sun). A click
@@ -30,7 +29,7 @@ export function initSidebar() {
   });
   paintTheme();
 
-  // A narrow window always has the collapsed menu, without its toggle (the width of base.css and index.html); wider
+  // A narrow window always has the collapsed menu, without its toggle (the width of base.css and boot.js); wider
   // again, the menu is as it was left
   const toggle = $("#sidebar-toggle"), narrow = matchMedia("(max-width: 1100px)");
   const collapse = (collapsed) => {

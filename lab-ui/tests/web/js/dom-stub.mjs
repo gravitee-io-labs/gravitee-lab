@@ -22,15 +22,15 @@ class Text {
 
 const dashed = (name) => name.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
 
-/* ---- selectors: tag#id.class[attr][attr=value][attr^=value]:not(...):first-child:last-child:disabled:checked:hover:focus-within:focus-visible, with " " and ">" ------------------- */
+/* ---- selectors: tag#id.class[attr][attr=value][attr^=value]:not(...):is(...):first-child:last-child:disabled:checked:hover:focus-within:focus-visible, with " " and ">" ------------------- */
 function compound(source) {
   const parts = [];
-  const pattern = /(\*|[a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^$*]?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]|:not\(([^)]*)\)|:(first-child|last-child|disabled|checked|hover|focus-within|focus-visible)/y;
+  const pattern = /(\*|[a-zA-Z][\w-]*)|#([\w-]+)|\.([\w-]+)|\[([\w-]+)(?:([\^$*]?=)(?:"([^"]*)"|'([^']*)'|([^\]]*)))?\]|:not\(([^)]*)\)|:is\(([^)]*)\)|:(first-child|last-child|disabled|checked|hover|focus-within|focus-visible)/y;
   pattern.lastIndex = 0;
   while (pattern.lastIndex < source.length) {
     const found = pattern.exec(source);
     if (!found) throw new Error(`selector not supported: ${source}`);
-    const [, tag, id, cls, attr, op, dq, sq, bare, not, pseudo] = found;
+    const [, tag, id, cls, attr, op, dq, sq, bare, not, is, pseudo] = found;
     if (tag) parts.push((el) => tag === '*' || el.tag === tag.toLowerCase());
     else if (id) parts.push((el) => el.id === id);
     else if (cls) parts.push((el) => el.classList.contains(cls));
@@ -42,7 +42,8 @@ function compound(source) {
         const have = el.getAttribute(attr);
         return op === '=' ? have === want : op === '^=' ? have.startsWith(want) : op === '$=' ? have.endsWith(want) : have.includes(want);
       });
-    } else if (not !== undefined) { const inner = compound(not); parts.push((el) => !inner(el)); }
+    } else if (not !== undefined) { const inner = selector(not); parts.push((el) => !inner(el)); }
+    else if (is !== undefined) parts.push(selector(is));
     else if (pseudo === 'first-child') parts.push((el) => el.parent && el.parent.children.find((c) => c instanceof El) === el);
     else if (pseudo === 'last-child') parts.push((el) => el.parent && [...el.parent.children].reverse().find((c) => c instanceof El) === el);
     else if (pseudo === 'disabled') parts.push((el) => el.disabled);
@@ -54,7 +55,7 @@ function compound(source) {
 }
 
 function complex(source) {
-  const tokens = source.trim().replace(/\s*>\s*/g, ' > ').split(/\s+/);
+  const tokens = source.trim().replace(/\s*>\s*/g, ' > ').split(/\s+(?![^(]*\))/);   // not inside :is(a, b)
   const steps = [];
   let combinator = ' ';
   for (const token of tokens) {

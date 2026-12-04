@@ -267,3 +267,19 @@ test("what a catalog is called is text in the picker", async () => {
   assert.equal(said(el), hostile);
   assert.equal(el.querySelectorAll("img").length, 0);
 });
+
+test("a picker whose field is out of the window closes as it opens, and what kept a list in place there lets go", async () => {
+  const el = button("Category: ");
+  el.getBoundingClientRect = () => ({ top: -80, bottom: -48, left: 0, right: 190, width: 190, height: 32 });   // scrolled away
+  CategoryFilter(el, () => THINGS, () => {});
+  await opened(el);
+  assert.deepEqual([page.doc.querySelector("#combo-pop").hidden, el.getAttribute("aria-expanded")], [true, "false"]);
+  let away = 0;
+  const pop = page.doc.createElement("div");
+  Popup.attach(pop, el, { away: () => { away += 1; } });
+  assert.equal(away, 1);
+  page.fire("window", "resize");
+  mock.timers.tick(16);
+  await flush();
+  assert.equal(away, 1, "a list that left no longer follows its control");
+});

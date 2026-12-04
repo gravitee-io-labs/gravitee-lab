@@ -27,9 +27,11 @@ const MERMAID = "https://cdnjs.cloudflare.com/ajax/libs/mermaid/11.15.0/mermaid.
 const MERMAID_HASH = "sha384-yQ4mmBBT+vhTAwjFH0toJXNYJ6O4usWnt6EPIdWwrRvx2V/n5lXuDZQwQFeSFydF";
 
 // What a guide cannot carry besides what DOMPurify removes already: a form (it could send what is typed in it anywhere), a style,
-// element or attribute (it could cover the page, or hide part of what a field copies), and any data-* attribute: the page's own
-// handlers answer them, so a guide's could press its controls
-const SANITIZE = { FORBID_TAGS: ["form", "style"], FORBID_ATTR: ["style", "formaction"], ALLOW_DATA_ATTR: false };
+// element or attribute (it could cover the page, or hide part of what a field copies), any data-* attribute: the page's own
+// handlers answer them, so a guide's could press its controls; and an id or a name of its own, which the page would find in the
+// place of one of its controls (DOMPurify prefixes them with `user-content-`)
+const SANITIZE = { FORBID_TAGS: ["form", "style"], FORBID_ATTR: ["style", "formaction"], ALLOW_DATA_ATTR: false,
+  SANITIZE_NAMED_PROPS: true };
 
 let libs = null;      // the two libraries, loaded once
 let diagrams = null;  // Mermaid, loaded once a text has a diagram
@@ -59,9 +61,9 @@ async function loadMermaid() {
     fontFamily: getComputedStyle(document.body).fontFamily });
 }
 
-// An action link, the only one the sanitizer let keep its `action:`, as a button with the text of the link, disabled: whoever shows
-// the guide enables it, as the playground's page does for what it can send. Its icon and its look are withLines'. One whose id is
-// none lost its address, and one with no text has nothing to click: both stay a text.
+// An action link, the only one the sanitizer let keep its `action:`, as a button with the text of the link, drawn aria-disabled
+// with its reason: whoever shows the guide enables it, as the playground's page does for what it can send. Its icon and its look
+// are withLines'. One whose id is none lost its address, and one with no text has nothing to click: both stay a text.
 function withActions(page) {
   for (const link of page.content.querySelectorAll("a[href]")) {
     const href = link.getAttribute("href").trim();   // the sanitizer read the address trimmed, and kept it as it was written
@@ -71,8 +73,9 @@ function withActions(page) {
       link.replaceWith(...link.childNodes);
       continue;
     }
-    const button = Object.assign(document.createElement("button"), { type: "button", className: isLook(id) ? "guide-action look" : "guide-action",
-      disabled: true, title: "Not available here" });
+    const button = Object.assign(document.createElement("button"), { type: "button", className: isLook(id) ? "guide-action look" : "guide-action" });
+    button.setAttribute("aria-disabled", "true");
+    button.dataset.why = "Not available here";
     button.dataset.action = id;
     button.append(...link.childNodes);
     link.replaceWith(button);
@@ -198,14 +201,16 @@ function withLines(page) {
 }
 
 // A block to run, ```bash run: its fence says the language and then `run`, and marked keeps the language only. The block is
-// drawn in a wrapper with a button that types it at the shell of the playground, disabled until whoever shows the guide enables
-// it (as for an action link). One that is none stays a block.
+// drawn in a wrapper with a button that types it at the shell of the playground, aria-disabled with its reason until whoever
+// shows the guide enables it (as for an action link). One that is none stays a block.
 function withRuns(page) {
   for (const code of page.content.querySelectorAll("pre > code.lab-run")) {
     const pre = code.parentElement, wrap = document.createElement("div");
     wrap.className = "guide-code";
-    const button = Object.assign(document.createElement("button"), { type: "button", className: "btn guide-run", disabled: true,
-      title: "Not available here", innerHTML: `${icon("play")}<span>Run</span>` });
+    const button = Object.assign(document.createElement("button"), { type: "button", className: "btn guide-run",
+      innerHTML: `${icon("play")}<span>Run</span>` });
+    button.setAttribute("aria-disabled", "true");
+    button.dataset.why = "Not available here";
     pre.replaceWith(wrap);
     wrap.append(pre, button);
   }

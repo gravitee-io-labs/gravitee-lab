@@ -79,8 +79,9 @@ export function toast(message, error = false) {
 
 // --- Dialogs ----------------------------------------------------------------------
 
-// Cancel is a plain button: the action is the button of its form, the one Enter presses
+// Cancel and the second way are plain buttons: the action is the one submit button of its form, the one Enter presses
 for (const id of ["confirm", "choice"]) $(`#${id}-cancel`).addEventListener("click", () => $(`#${id}`).close());
+$("#choice-alt").addEventListener("click", () => $("#choice").close("alt"));
 
 // Resolves with true when confirmed. With `word`, the button waits for that word to be typed. The title is the
 // label that was clicked, the action its verb.
@@ -296,7 +297,8 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (!anchor) return;
-  if (e.key === "Escape") {
+  if (e.key === "Escape" || (e.key === "Tab" && document.activeElement?.closest("#menu"))) {
+    // Escape closes it; Tab leaves it: the focus goes back to its button, then on as Tab takes it
     const button = anchor;
     closeMenu();
     button.focus();
@@ -306,11 +308,6 @@ document.addEventListener("keydown", (e) => {
     const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : at + (e.key === "ArrowDown" ? 1 : -1);
     e.preventDefault();
     items[Math.max(0, Math.min(items.length - 1, next))]?.focus();
-  } else if (e.key === "Tab" && document.activeElement?.closest("#menu")) {
-    // Tab leaves it: the focus goes back to its button, then on as Tab takes it
-    const button = anchor;
-    closeMenu();
-    button.focus();
   }
 });
 // A scroll or a resize moves it with its button (popup.js), which closes it once the button leaves the window
@@ -746,6 +743,7 @@ document.addEventListener("focusin", (e) => { const el = tipped(e); if (el) show
 document.addEventListener("mouseout", (e) => { const el = e.target.closest?.("[data-tip]"); if (el && !el.contains(e.relatedTarget)) hideFloat(); });
 document.addEventListener("focusout", (e) => { if (e.target.closest?.("[data-tip]")) hideFloat(); });
 const closeTips = (except) => { for (const tip of $$(".tip.open")) if (tip !== except) tip.classList.remove("open"); };
+const closeBubbles = () => { closeTips(); hideFloat(); };   // every bubble: the tips opened and the shared one
 for (const type of ["mouseover", "focusin"]) {
   document.addEventListener(type, (e) => { const tip = e.target.closest?.(".tip"); if (tip) placeTip(tip); });
 }
@@ -780,8 +778,7 @@ document.addEventListener("keydown", (e) => {
       e.preventDefault();
       e.stopPropagation();
     }
-    closeTips();
-    hideFloat();
+    closeBubbles();
     for (const tip of $$(".tip")) if (tip.matches(":hover") || tip.matches(":focus-within")) tip.classList.add("dismissed");
   } else if (e.target.closest?.(".tip") && (e.key === "Enter" || e.key === " ")) e.stopPropagation();   // the click it makes is the tip's
 }, true);
@@ -794,18 +791,11 @@ document.addEventListener("cancel", (e) => {
 // that changes size (a phone turned): the bubble would be left where the button was.
 window.addEventListener("scroll", (e) => {
   if (e.target.closest?.(".tip-card")) return;
-  closeTips();
-  hideFloat();
+  closeBubbles();
 }, true);
-window.addEventListener("resize", () => {
-  closeTips();
-  hideFloat();
-});
+window.addEventListener("resize", closeBubbles);
 // A page that is left closes what it had open, as a menu does
-router.onLeave(() => {
-  closeTips();
-  hideFloat();
-});
+router.onLeave(closeBubbles);
 
 // What the server says of a row (an item, a group, a container), in its tone, its tooltip the reason when it has one
 // ("Failed": the job's last line). One that names an item links to it ("via Kazoo Desk"); one that settings answer
@@ -1010,15 +1000,13 @@ export function paintMenuDot(state = store.state) {
 // rather than disabled, its reason the shared bubble's (data-tip, on hover, focus and tap, and its description for a screen reader), and
 // a click on it does nothing (below). It is drawn `aria-disabled="true" data-why="<reason>"`, its own tooltip (`data-tip`, the name of an
 // icon) beside it, which comes back once it can be used; the first time it is set (setOff, paintBusy, paintActions) or hovered or
-// focused it is taken over (adopt). Nothing of the Lab UI has the browser's `title`; one drawn so is taken over the same way.
+// focused it is taken over (adopt). Nothing of the Lab UI has the browser's `title`.
 function adopt(b) {
   if (b._adopted) return;
   b._adopted = true;
-  const why = b.dataset.why ?? b.title;
   b._off = b.disabled || b.getAttribute("aria-disabled") === "true";
-  b._tip = b.dataset.tip || (b._off ? "" : b.title);
-  b._why = b._off ? why : "";
-  b.removeAttribute("title");
+  b._tip = b.dataset.tip || "";
+  b._why = b._off ? b.dataset.why || "" : "";
   b.removeAttribute("data-why");
   b.disabled = false;
   showOff(b);
@@ -1500,12 +1488,12 @@ export function refocus(selector) {
   if (!at || at === document.body || at.closest("[hidden]")) $(selector)?.focus();
 }
 
-// "/" goes to the search of the open dialog, or of the visible page, unless it is typed in a field: a box to tick
+// "/" goes to the search of the dialog on top, or of the visible page, unless it is typed in a field: a box to tick
 // takes no text
 document.addEventListener("keydown", (e) => {
   if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || !router.current) return;
   if (e.target.closest("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio])")) return;
-  const input = $("input[type=search]", $$("dialog[open]").pop() || $(`#page-${router.current.page.id}`));
+  const input = $("input[type=search]", topDialog() || $(`#page-${router.current.page.id}`));
   if (!input) return;
   e.preventDefault();
   input.focus();
@@ -1536,19 +1524,23 @@ export const copyAddress = (value) => copyText(value).then((ok) => toast(ok ? "C
 document.addEventListener("click", async (e) => {
   const button = e.target.closest("[data-copy]");
   if (!button || !(await copyText(button.dataset.copy, button.parentElement))) return;
-  const was = button.innerHTML, icon_only = button.classList.contains("icon-btn");   // a button with words says Copied in them
-  button.innerHTML = icon_only ? icon("check") : `${icon("check")}Copied`;
+  button._face ??= button.innerHTML;   // its own face, kept from the first click: a second one in the moment reads the check
+  button.innerHTML = button.classList.contains("icon-btn") ? icon("check") : `${icon("check")}Copied`;   // a button with words says Copied in them
   button.classList.add("done");
-  setTimeout(() => { button.innerHTML = icon_only ? icon("copy") : was; button.classList.remove("done"); }, 1500);
+  clearTimeout(button._copied);
+  button._copied = setTimeout(() => {
+    button.innerHTML = button._face;
+    delete button._face;
+    button.classList.remove("done");
+  }, 1500);
 });
 
 // --- Stars ------------------------------------------------------------------------
 
 // The star of an add-on, a setup or a playground, next to its name: what is starred is kept at hand on this machine,
-// and a list can show only that. It turns at the click; the server's word follows with the next state. On a row of a
-// list (`row`) it is no stop of Tab: S on the row turns it (the list's keys), and Tab goes on to the row's buttons.
-// It is one control with one name ("Star Acme Bakery") whose pressed state says whether it is starred; the keyboard reaches it, and S on a
-// row's toggle turns it too.
+// and a list can show only that. It turns at the click; the server's word follows with the next state. It is one
+// control with one name ("Star Acme Bakery") whose pressed state says whether it is starred. On a row of a list (`row`)
+// its tooltip names the S key, which turns it from the row's toggle (the list's keys).
 export const starButton = (x, row = false) => `<button class="icon-btn star" data-star aria-pressed="${!!x.starred}"
     data-tip="${row ? `${x.starred ? "Unstar" : "Star"} (S)` : x.starred ? "Unstar" : "Star"}" aria-label="${esc(`Star ${x.name}`)}">${icon("star")}</button>`;
 

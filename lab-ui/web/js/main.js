@@ -31,10 +31,10 @@ const afterDraw = () => {
   paintActions();
 };
 
-// Skip to content takes the keyboard to the page on screen, which stays: its address is no page of the router
-// Gravitee Lab itself: its version and what is newer, from the button of the menu's tools and the chip of a newer version
+// Gravitee Lab itself: its version and what is newer, from the version beside the brand and the chip of a newer version
 for (const id of ["lab", "lab-dot"]) document.getElementById(id).addEventListener("click", () => openLab());
 
+// Skip to content takes the keyboard to the page on screen, which stays: its address is no page of the router
 document.querySelector(".skip").addEventListener("click", (e) => {
   e.preventDefault();
   document.getElementById("content").focus();

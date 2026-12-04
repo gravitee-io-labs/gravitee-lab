@@ -66,18 +66,30 @@ function clipped(pop) {
 /* Places `pop` (a list of position: fixed) at its control, `trigger`, and keeps it there while it is open: on a resize of the window,
    a scroll of the page or of what holds the control, and a change of what it holds (a list that loads, a search that narrows it).
    It is put in the dialog its control is in, if any (a modal dialog makes the rest of the page inert), else in the body. `away()`
-   runs when the control is no longer in the window (drawn again, or scrolled out of it). `scroller` is what scrolls in it when it
-   is cut (the picker's list; the menu itself): its natural height is read from it, so that a placing never moves what was
-   scrolled to. Answers {update(), stop()}. */
+   runs, once it has let go, when the control is no longer in the window (drawn again, or scrolled out of it), as early as the
+   first placing. `scroller` is what scrolls in it when it is cut (the picker's list; the menu itself): its natural height is read
+   from it, so that a placing never moves what was scrolled to. Answers {update(), stop()}. */
 function attach(pop, trigger, { align = "start", minWidth = 0, scroller = pop, away }) {
   const host = trigger.closest("dialog[open]") || document.body;
   if (pop.parentElement !== host) host.append(pop);
   let side = null, queued = false, open = true;
+  const stop = () => {
+    open = false;
+    watch.disconnect();
+    removeEventListener("resize", later);
+    removeEventListener("scroll", later, true);
+    for (const type of ["resize", "scroll"]) window.visualViewport?.removeEventListener(type, later);
+  };
+  // The control is gone or out of the window: it lets go first, so that its owner closes it even while it is being opened
+  const leave = () => {
+    stop();
+    away();
+  };
   const update = () => {
     if (!open) return;
-    if (!trigger.isConnected) return away();
+    if (!trigger.isConnected) return leave();
     const at = trigger.getBoundingClientRect(), win = seenWindow();
-    if (at.bottom < 0 || at.top > win.height) return away();
+    if (at.bottom < 0 || at.top > win.height) return leave();
     // Its natural size, in the look it will have (a sheet has its own padding): as wide as its longest line, as high as all it
     // holds (what is cut of what scrolls added to its height)
     pop.classList.toggle("sheet", win.width <= SHEET);
@@ -125,16 +137,7 @@ function attach(pop, trigger, { align = "start", minWidth = 0, scroller = pop, a
   addEventListener("scroll", later, true);
   for (const type of ["resize", "scroll"]) window.visualViewport?.addEventListener(type, later);
   update();
-  return {
-    update,
-    stop() {
-      open = false;
-      watch.disconnect();
-      removeEventListener("resize", later);
-      removeEventListener("scroll", later, true);
-      for (const type of ["resize", "scroll"]) window.visualViewport?.removeEventListener(type, later);
-    },
-  };
+  return { update, stop };
 }
 
 export const Popup = { place, attach, MARGIN, GAP, MIN, MAX_WIDTH, SHEET };
