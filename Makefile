@@ -169,6 +169,9 @@ setup: ## Make .venv for the seeder's tests and make lint (needs Python 3.10 or 
 check: python-ok ## Check the core (a catalog: python3 lab-ui/catalog.py check PATH)
 	@$(PYTHON) lab-ui/server.py --check
 
+explain: python-ok ## Say more about a rule code that a check prints (CODE=ST05)
+	@$(PYTHON) lab-ui/catalog.py explain $(CODE)
+
 lint: python-ok ## Check the Python code with ruff (needs make setup)
 	@$(PYTHON) -m ruff --version >/dev/null 2>&1 || { \
 		echo "ruff not found: run make setup (Python 3.10 or later)"; exit 1; }
@@ -180,10 +183,6 @@ test: python-ok ## Run the unit tests of the Lab UI (in parallel), the tooling a
 	@if $(PYTHON) -c 'import requests, yaml, redis' 2>/dev/null; then \
 		$(PYTHON) -m unittest discover -s seeder/tests -t seeder; \
 	else echo "Seeder tests skipped: run make setup (Python 3.10 or later)"; fi
-
-# The Node image a catalog's apps run their JavaScript tests in (catalog.py ci reads this line, lab_ui/catalogs/ci/apptests.py): Node 24 (LTS)
-# pinned by the digest of its multi-platform index, so every machine tests with the same image.
-NODE_IMAGE ?= node:24-alpine@sha256:06d7adf3e0ef61a13f1d28682726366f97a15aa1888c934d3ecec86c33918b53
 
 # The run starts the item from nothing and removes what it made: it refuses a machine that holds a lab, which is what a person
 # left, so it belongs to CI. ID is kind:id, TESTED the number of a set of x-gravitee.tested, from 0.
@@ -202,4 +201,4 @@ compat: docker-running python-ok ## Measure what the seeder relies on, on manage
 
 .DEFAULT_GOAL := help
 .PHONY: help docker-cli compose-ok docker-running docker-up python-ok openssl-ok init ui all catalogs update start stop restart down \
-	reset ps logs config pull mongo certs urls setup check lint test e2e smoke compat
+	reset ps logs config pull mongo certs urls setup check explain lint test e2e smoke compat

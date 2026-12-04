@@ -10,7 +10,7 @@ An app is the folder of its build context, and its name is that folder's: `baker
         --cpus 2 --read-only --tmpfs /tmp:rw,exec,nosuid,nodev,size=256m -e PYTHONDONTWRITEBYTECODE=1 [-v GUIDE:/guide.md:ro
         -e GUIDE=/guide.md] --entrypoint python IMAGE -m unittest discover -s tests -t .
 
-and the JavaScript tests of `tests/js` in the Node image the Makefile pins, with the app mounted read-only. Python apps run
+and the JavaScript tests of `tests/js` in the Node image `apptests.py` pins, with the app mounted read-only. Python apps run
 `unittest`, JavaScript tests run in the Node image; an app in another language is not run in v1.
 
     TS01  {app}: {n} tests failed. Fix: run make ci APP={app} to see them.                 an error
@@ -77,10 +77,7 @@ def run_all(units: Sequence[Loaded], specs, runner: Optional[Callable] = None, s
         if found.any and not image_here(spec.image, runner):
             raise Unavailable(f"the image {report.printable(spec.image)} is not here: build it first (catalog.py ci build)")
     if any(found.js for _, found in tests):
-        try:
-            node = apptests.node_image()
-        except apptests.Missing as error:
-            raise Unavailable(report.printable(str(error))) from None
+        node = apptests.node_image()
         reason = apptests.ensure_node(node, run, sleep or time.sleep)
         if reason:
             raise node_unavailable(reason)

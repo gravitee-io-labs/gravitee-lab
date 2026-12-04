@@ -26,6 +26,7 @@ Run `make help` to list them. A target that needs a tool the machine lacks stops
 | `make urls` | Prints what is on and the URL of every console | Python 3.9 or later, Compose 5.0 or later |
 | `make setup` | Makes `.venv` with the seeder's requirements and `ruff`. `PYTHON3=python3.12 make setup` picks the Python | Python 3.10 or later with `venv`, internet |
 | `make check` | Checks the core (images, restart policies, labels, comments, literal secrets, loopback ports) and the agent wiring. An installed catalog is checked with `python3 lab-ui/catalog.py check ID` | Python 3.9 or later, Compose 5.0 or later |
+| `make explain` | Says more about a rule code that a check prints: what it means and how to fix it. `make explain CODE=ST05` | Python 3.9 or later |
 | `make lint` | Checks the Python code with `ruff` | `make setup` first |
 | `make test` | Runs the unit tests of the Lab UI, of the tooling (`.github/tests`) and of the seeder | Python 3.9 or later |
 | `make e2e` | Starts an add-on, a setup or a playground from nothing, checks it works, and removes what it made: `make e2e ID=playground:acme-shop`, and `TESTED=0` for the first set of versions it was tested with. CI runs it; it refuses a machine that holds a lab | Docker running, a machine with no lab, the license in `.env` for what needs it |
