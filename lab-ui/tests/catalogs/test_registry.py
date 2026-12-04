@@ -1318,6 +1318,7 @@ class Scanner(Disk):
     catalogs:
       partner: {name: Partner fixture, url: "https://example.invalid/partner.git", min: 1.0.0}
       other: {name: 'A, B', url: https://example.invalid/o.git}
+      third: {name: Ada's demos, url: https://example.invalid/t.git}
 """)
         self.assertEqual(found["id"], "hub-one")
         self.assertEqual(found["name"], "It's a hub")
@@ -1325,7 +1326,9 @@ class Scanner(Disk):
         self.assertEqual((found["version"], found["lab"]), ("3.2.1", 4))
         self.assertEqual(found["requires_catalogs"], {
             "partner": {"name": "Partner fixture", "url": "https://example.invalid/partner.git", "min": "1.0.0"},
-            "other": {"name": "A, B", "url": "https://example.invalid/o.git", "min": None}})
+            "other": {"name": "A, B", "url": "https://example.invalid/o.git", "min": None},
+            "third": {"name": "Ada's demos", "url": "https://example.invalid/t.git", "min": None}})
+        self.assertEqual(self.scan("x-gravitee-catalog:\n  name: 'It''s # x'\n")["name"], "It's # x")
 
     def test_the_real_fixtures(self):
         for ns in ("fixture", "partner", "lab-new", "lab-old", "hostile"):
@@ -1391,6 +1394,9 @@ class Scanner(Disk):
     def test_the_block_on_one_line_quoted_keys_and_flows_inside_flows(self):
         found = self.scan("x-gravitee-catalog: {schema: 1, id: acme-hub, name: Acme Hub, version: 1.4.0, lab: 2}\n")
         self.assertEqual(found, {"id": "acme-hub", "name": "Acme Hub", "version": "1.4.0", "lab": 2, "requires_catalogs": {}})
+        found = self.scan("x-gravitee-catalog: {id: acme-hub, name: Ada's hub, version: 1.0.0}\n")
+        self.assertEqual(found, {"id": "acme-hub", "name": "Ada's hub", "version": "1.0.0", "requires_catalogs": {}})
+        self.assertEqual(registry._flow('{a: "x\\"y", b: c}'), {"a": 'x"y', "b": "c"})
         found = self.scan("services: {}\n\"x-gravitee-catalog\":\n  schema: 1\n  'id': acme-hub\n  \"lab\": 2\n  \"name\": Q\n")
         self.assertEqual((found["id"], found["lab"], found["name"]), ("acme-hub", 2, "Q"))
         found = self.scan("x-gravitee-catalog:\n  id: acme-hub\n  requires: {catalogs: {gravitee: {name: G, "

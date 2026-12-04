@@ -859,20 +859,29 @@ def units_of(ns: str) -> dict:
 
 # ---------------------------------------------------------------- catalog.yml, read for what it says of itself
 
-def _uncomment(line):
-    """The line without its comment: a # that starts it or follows a space, outside quotes."""
+def _unquoted(text):
+    """(place, character) of each character of `text` outside quoted scalars. A quote opens only where a scalar starts (at
+    the start, or after a blank, [, {, a comma or a colon); '' stays inside a single-quoted scalar and \\" inside a
+    double-quoted one."""
     quote, escaped = None, False
-    for at, char in enumerate(line):
+    for at, char in enumerate(text):
         if escaped:
             escaped = False
         elif quote:
-            if char == "\\" and quote == '"':
+            if (char == "\\" and quote == '"') or (char == quote == "'" and text[at + 1:at + 2] == "'"):
                 escaped = True
             elif char == quote:
                 quote = None
-        elif char in "\"'" and (at == 0 or line[at - 1] in " \t[{,:"):
+        elif char in "\"'" and (at == 0 or text[at - 1] in " \t[{,:"):
             quote = char
-        elif char == "#" and (at == 0 or line[at - 1] in " \t"):
+        else:
+            yield at, char
+
+
+def _uncomment(line):
+    """The line without its comment: a # that starts it or follows a blank, outside quotes."""
+    for at, char in _unquoted(line):
+        if char == "#" and (at == 0 or line[at - 1] in " \t"):
             return line[:at]
     return line
 
@@ -891,13 +900,9 @@ def _scalar(text):
 
 def _outside(text, char):
     """The places of `char` in `text` that are outside quotes and brackets."""
-    quote, depth, found = None, 0, []
-    for at, one in enumerate(text):
-        if quote:
-            quote = None if one == quote else quote
-        elif one in "\"'":
-            quote = one
-        elif one in "[{":
+    depth, found = 0, []
+    for at, one in _unquoted(text):
+        if one in "[{":
             depth += 1
         elif one in "]}":
             depth -= 1
@@ -908,13 +913,9 @@ def _outside(text, char):
 
 def _closed(text):
     """Whether the flow `text`, which starts with a bracket, ends where that bracket closes (outside quotes)."""
-    quote, depth = None, 0
-    for at, one in enumerate(text):
-        if quote:
-            quote = None if one == quote else quote
-        elif one in "\"'":
-            quote = one
-        elif one in "[{":
+    depth = 0
+    for at, one in _unquoted(text):
+        if one in "[{":
             depth += 1
         elif one in "]}":
             depth -= 1
