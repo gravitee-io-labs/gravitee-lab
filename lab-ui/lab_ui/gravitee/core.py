@@ -1,5 +1,5 @@
 """Where API Management runs, as this machine keeps it in .lab/core.json, out of git: This machine, the default (the
-platform of docker-compose.yml, as it always was), or one environment of a registered Gravitee Cloud account, given as a
+platform of docker-compose.yml), or one environment of a registered Gravitee Cloud account, given as a
 place ('<platform id>/<environment id>', places.py), whose hybrid gateway runs here. Only API Management can run in the
 Cloud: its group of the platform is the one whose product is the scope of the gateways the Lab creates there
 (`group`), and the rest of the platform stays on this machine. The choice is the place the page proposes first for what

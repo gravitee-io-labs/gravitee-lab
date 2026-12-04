@@ -308,8 +308,8 @@ def place_of(value):
 
 
 def at(value):
-    """The place of a request as what deploys there takes it, `place=`: nothing for This machine, so that its call is as
-    it always was."""
+    """The place of a request as what deploys there takes it, `place=`: nothing for This machine, where what it calls
+    keeps its default (`place=None`)."""
     place = place_of(value)
     return {"place": place} if place else {}
 
