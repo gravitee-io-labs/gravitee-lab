@@ -118,13 +118,8 @@ class Preparing(Case):
         support.Repo.git_in(other, "push", "--quiet", "origin", "v3.0.0")
         with self.assertRaisesRegex(release.ReleaseError, "not greater than the latest tag v3.0.0"):
             self.release("2.0.0")
-
-    def test_a_tag_here_that_differs_from_origins_is_named_with_the_fix(self):
-        other = self.repo.top / "other"
-        support.Repo.git_in(self.repo.top, "clone", "--quiet", str(self.repo.origin), str(other))
-        support.Repo.git_in(other, "tag", "-a", "v3.0.0", "-m", "Release 3.0.0")
-        support.Repo.git_in(other, "push", "--quiet", "origin", "v3.0.0")
-        self.repo.git("tag", "-a", "v3.0.0", "-m", "a local one")
+        self.repo.git("tag", "-d", "v3.0.0")
+        self.repo.git("tag", "-a", "v3.0.0", "-m", "a local one")   # git refuses to replace it, and says so only when not quiet
         with self.assertRaisesRegex(release.ReleaseError, r"The tag v3\.0\.0 here differs.*git tag -d v3\.0\.0,"):
             self.release("4.0.0")
 
