@@ -412,9 +412,12 @@ class Hostile(Case):
         meta.write_text(meta.read_text(encoding="utf-8").replace("id: hostile", "id: unlisted"), encoding="utf-8")
         self.assertEqual([each.needs_credentials for each in ci.lab_loader(elsewhere, [("addon", "foreign")]).units], [True])
 
-    def test_a_required_setting_left_unset_says_the_unit_needs_it(self):
+    def test_a_required_setting_says_the_unit_needs_it(self):
         loading = ci.lab_loader(self.folder, [("addon", "keyed"), ("addon", "leak")])
         self.assertEqual([(each.name, each.needs_credentials) for each in loading.units], [("keyed", True), ("leak", False)])
+        # (a value in the item's .env does not reach the smoke, which starts it in a project of its own with the scrubbed environment)
+        Path(self.folder, "addons", "keyed", ".env").write_text("HOSTILE_KEY=given\n", encoding="utf-8")
+        self.assertEqual([each.needs_credentials for each in ci.lab_loader(self.folder, [("addon", "keyed")]).units], [True])
 
     def test_the_resolved_json_is_read_with_the_scrubbed_environment(self):
         with mock.patch.dict(os.environ, {"HOSTILE_TAG": "from-the-shell", "HOSTILE_TOKEN": "ghp_" + "B" * 36}):
