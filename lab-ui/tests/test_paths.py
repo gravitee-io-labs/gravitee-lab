@@ -309,6 +309,15 @@ class InCatalogs(OnDisk):
                 self.assertEqual(paths.unit_folder(kind, uid), folder)
                 self.assertEqual(paths.unit_of(file), (kind, uid))
 
+    def test_the_file_of_a_unit_in_its_catalog_is_its_file_in_the_project_less_the_catalog_folder(self):
+        for kind, name, file in (("addon", "kazoo", "addons/kazoo/compose.yml"),
+                                 ("setup", "kookaburra-flow", "setups/kookaburra-flow.yml"),
+                                 ("playground", "acme-bakery", "playgrounds/acme-bakery/compose.yml"),
+                                 ("addon", "local", "addons/local/compose.yml")):
+            with self.subTest(kind=kind, name=name):
+                self.assertEqual(paths.in_catalog(kind, name), file)
+                self.assertEqual(paths.unit_file(kind, f"local/{name}"), f".lab/catalogs/local/{file}")
+
     def test_the_default_namespace_is_read_when_asked(self):
         self.default("demos")
         self.assertEqual(paths.unit_file("addon", "kazoo"), ".lab/catalogs/demos/addons/kazoo/compose.yml")

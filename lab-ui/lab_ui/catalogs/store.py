@@ -17,6 +17,7 @@ import time
 from pathlib import Path
 from typing import Callable, Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 
+from ..paths import in_catalog
 from . import gitx
 from .gitx import CatalogError, fail
 from .registry import shown
@@ -375,6 +376,12 @@ def _unit_of(parts):
     return None
 
 
+def unit_key(path: str) -> Optional[str]:
+    """`kind:name` of the unit a path of a catalog belongs to, None for catalog.yml and what belongs to no unit."""
+    unit = _unit_of(path.split("/"))
+    return f"{unit[0]}:{unit[1]}" if unit else None
+
+
 def _why(entry, parts):
     """The code of the first rule that refuses a file whatever unit it is in, or None. The order is
     the rule's: its mode, the depth and the length of its path, each name in it from the top, the name of the file and
@@ -443,10 +450,11 @@ def _judge(entries):
             codes[position] = "ST13"
         else:
             distinct.append((position, unit))
-    heads = {_head(unit) for position, unit in distinct if unit is not None and entries[position].path == _head(unit)}
+    heads = {in_catalog(*unit) for position, unit in distinct
+             if unit is not None and entries[position].path == in_catalog(*unit)}
     kept = []
     for position, unit in distinct:
-        if unit is not None and _head(unit) not in heads:
+        if unit is not None and in_catalog(*unit) not in heads:
             codes[position] = "ST15"   # a unit without its compose.yml
         else:
             kept.append((position, unit))
@@ -538,34 +546,16 @@ def _case_twins(entries):
     return {slot for slot, keys in enumerate(steps) if not twins.isdisjoint(keys)}
 
 
-def _head(unit):
-    """The file that makes a unit a unit: the setup's own file, the compose.yml of an add-on or playground."""
-    kind, name = unit
-    return f"setups/{name}.yml" if kind == "setup" else f"{FOLDERS[kind]}/{name}/compose.yml"
-
-
-def by_unit(kept: Iterable[Entry]) -> Dict[str, List[Entry]]:
-    """The installable files of a listing grouped by unit, `"addon:name"` to its entries, in the order given. A file
-    that belongs to no unit (`catalog.yml`) is left out."""
-    units = {}
-    for entry in kept:
-        unit = _unit_of(entry.path.split("/"))
-        if unit is not None:
-            units.setdefault(f"{unit[0]}:{unit[1]}", []).append(entry)
-    return units
-
-
 def changed_parts(changed: Iterable[str]) -> Dict[str, List[str]]:
     """What changed in each unit among the paths `changed`, `"addon:name"` to the first parts of those paths inside the unit's
     folder, sorted: a file by its name, a folder by its name and a slash (`README.md`, `seed/`); a setup, which is one file, by its
     name. A path that belongs to no unit (`catalog.yml`) is left out."""
     found = {}
     for path in changed:
-        parts = path.split("/")
-        unit = _unit_of(parts)
-        if unit is not None:
-            part = parts[1] if unit[0] == "setup" else parts[2] + ("/" if len(parts) > 3 else "")
-            found.setdefault(f"{unit[0]}:{unit[1]}", set()).add(part)
+        parts, key = path.split("/"), unit_key(path)
+        if key is not None:
+            part = parts[1] if key.startswith("setup:") else parts[2] + ("/" if len(parts) > 3 else "")
+            found.setdefault(key, set()).add(part)
     return {key: sorted(parts) for key, parts in found.items()}
 
 
@@ -576,8 +566,13 @@ def unit_digests(kept: Iterable[Entry]) -> Dict[str, str]:
     are the same files in the same places with the same modes. `"@catalog"` is the object id of `catalog.yml`, when
     kept."""
     kept = list(kept)
+    units = {}
+    for entry in kept:
+        key = unit_key(entry.path)
+        if key is not None:
+            units.setdefault(key, []).append(entry)
     digests = {}
-    for unit, files in by_unit(kept).items():
+    for unit, files in units.items():
         lines = sorted(f"{e.mode} {e.oid} {e.path}\n" for e in files)
         digests[unit] = "sha256:" + hashlib.sha256("".join(lines).encode("utf-8")).hexdigest()
     for entry in kept:

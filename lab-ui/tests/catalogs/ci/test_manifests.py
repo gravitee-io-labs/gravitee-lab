@@ -38,7 +38,7 @@ CONFIG = {"services": {
 
 
 def loaded(kind="addon", name="mock", config=None, tested=(), resolve=None, variables=None):
-    return ci.Loaded(kind, name, ci.unit_path(kind, name), "", config if config is not None else CONFIG, ("mock",),
+    return ci.Loaded(kind, name, paths.in_catalog(kind, name), "", config if config is not None else CONFIG, ("mock",),
                      tuple(tested), None if variables is None else frozenset(variables), resolve)
 
 

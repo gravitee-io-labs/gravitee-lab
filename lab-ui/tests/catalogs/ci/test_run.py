@@ -12,6 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from lab_ui import paths
 from lab_ui.catalogs import ci
 from lab_ui.catalogs.ci import plan, run
 from tests.data.rules import support
@@ -54,7 +55,7 @@ def loader(config_for=None, own_for=None):
 
     def load(folder, names):
         asked.append((folder, list(names)))
-        return ci.Loading([ci.Loaded(kind, name, ci.unit_path(kind, name), "",
+        return ci.Loading([ci.Loaded(kind, name, paths.in_catalog(kind, name), "",
                                      (config_for or (lambda k, n: {"services": {}}))(kind, name),
                                      (own_for or (lambda k, n: ()))(kind, name), (), None) for kind, name in names], [])
     load.asked = asked
@@ -256,7 +257,7 @@ class Ends(Fixture):
 
     def test_a_unit_the_trust_policy_refuses_ends_the_run_before_anything_is_built(self):
         def refusing(folder, names):
-            return ci.Loading([], [ci.Refused(kind, name, ci.unit_path(kind, name), ("Runs with full privileges",), "T03")
+            return ci.Loading([], [ci.Refused(kind, name, paths.in_catalog(kind, name), ("Runs with full privileges",), "T03")
                                    for kind, name in names])
         self.assertEqual(self.run_ci(loading=refusing), 1)
         self.assertEqual(self.recorder.calls, [])
@@ -309,7 +310,7 @@ class Real(Fixture):
                                "gateway": {"image": "graviteeio/apim-gateway:4.12.0"}}}
 
         def load(folder, names):
-            return ci.Loading([ci.Loaded(kind, name, ci.unit_path(kind, name), str(self.repo / "playgrounds" / "bank"),
+            return ci.Loading([ci.Loaded(kind, name, paths.in_catalog(kind, name), str(self.repo / "playgrounds" / "bank"),
                                          config if (kind, name) == ("playground", "bank") else {"services": {}},
                                          ("bakery-web",) if (kind, name) == ("playground", "bank") else (), (), None)
                                for kind, name in names], [])

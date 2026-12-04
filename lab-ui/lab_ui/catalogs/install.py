@@ -1394,13 +1394,7 @@ def verify(ns: str, names: Iterable[str]) -> List[str]:
         raise Unsafe("no manifest the pin accepts", ns)
     wanted = {None, *names}
     return sorted(_differing(os.fspath(registry.install_dir(ns)),
-                             {path: record for path, record in found["files"].items() if unit_key(path) in wanted}))
-
-
-def unit_key(path):
-    """`kind:name` of the unit a path of a catalog belongs to, None for catalog.yml and what belongs to no unit."""
-    unit = bare._unit_of(path.split("/"))
-    return f"{unit[0]}:{unit[1]}" if unit else None
+                             {path: record for path, record in found["files"].items() if bare.unit_key(path) in wanted}))
 
 
 # ---------------------------------------------------------------- removing

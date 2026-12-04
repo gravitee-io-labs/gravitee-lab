@@ -15,6 +15,7 @@ import re
 import unittest
 from unittest import mock
 
+from lab_ui import paths
 from lab_ui.catalogs import ci, settings
 from lab_ui.catalogs.ci import publish
 from tests.data.rules import support
@@ -161,7 +162,7 @@ class Fixture(support.WithGit):
                 services = {"mock-api": {"image": f"{PREFIX}/mock-api:latest", "build": {"context": self.folder(APPS["mock"])}}}
             else:
                 services = {}
-            loaded.append(ci.Loaded(kind, name, ci.unit_path(kind, name), str(self.repo / ci.unit_path(kind, name)).rsplit("/", 1)[0],
+            loaded.append(ci.Loaded(kind, name, paths.in_catalog(kind, name), str(self.repo / paths.in_catalog(kind, name)).rsplit("/", 1)[0],
                                     {"services": services}, tuple(services), (), None))
         return loaded
 

@@ -39,7 +39,7 @@ LEGACY_NOTE = "# For older Gravitee Labs: written by catalog.py"   # the comment
 # The versions of a catalog whose files `searched` reads to find one this Lab understands, and the seconds it spends on them: a real
 # history has its newest readable version among the first few, and a catalog this Lab cannot read is said once the budget is spent
 READS, READ_SECONDS = 20, 10.0
-UNITS = ("addons", "setups", "playgrounds")   # what holds the units: a version of them is a version of the catalog
+UNITS = tuple(bare.AREAS)   # what holds the units: a version of them is a version of the catalog
 BLOCK = "x-gravitee-catalog"
 FILE = registry.CATALOG_FILE
 # What a catalog.yml may weigh before it is not read: the store filter keeps the file under this, and a folder is looked

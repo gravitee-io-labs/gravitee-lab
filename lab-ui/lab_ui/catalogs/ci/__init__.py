@@ -56,7 +56,7 @@ from ...docker import compose
 from ... import e2e as engine, paths
 from .. import audit, defaults, explain, registry, report, standard, store, tree as trees, trust
 from ..report import ERROR, Problem
-from ..rules import say
+from ..rules import say, unit_of as catalog_unit
 
 # The stage word, then the module of this package and the function that answers it
 STAGES = {
@@ -83,6 +83,7 @@ STAGES = {
 }
 
 UNIT = re.compile(rf"(addon|playground|setup):({paths.NAME})")
+NAME = re.compile(paths.NAME)   # (the name --units reads back: UNIT)
 MAX_UNITS = 1000   # the most --units may name; a catalog is limited to 500 (ST10)
 
 # What an image reference may be made of (a registry host, a path, a tag, a digest): anything else is not given to a registry or to
@@ -484,9 +485,24 @@ class Loading(NamedTuple):
     refused: List[Refused]
 
 
-def unit_path(kind: str, name: str) -> str:
-    """The file of a unit in a catalog, relative to its top."""
-    return f"setups/{name}.yml" if kind == "setup" else f"{kind}s/{name}/compose.yml"
+class Unit(NamedTuple):
+    kind: str
+    name: str
+
+    @property
+    def key(self) -> str:
+        return f"{self.kind}:{self.name}"
+
+    @property
+    def file(self) -> str:
+        return paths.in_catalog(self.kind, self.name)
+
+
+def unit_of(path: str) -> Optional[Unit]:
+    """The unit a path of the catalog belongs to (`catalog_unit`, the store's rule), and only under a name that is one, so that no
+    name with a line break or a colon in it is ever one."""
+    found = catalog_unit(path)
+    return Unit(*found) if found and NAME.fullmatch(found[1]) else None
 
 
 # A callable (folder, names) -> Loading that takes the place of lab_loader: the tests, and a caller that loads a folder in its own way
@@ -503,7 +519,6 @@ def structure(root: str) -> Dict[Tuple[str, str], Tuple[str, str]]:
     """{(kind, name): (code, path)} for the units of the catalog that hold a file the structure rules refuse as unreadable (ST01 to
     ST04): the first such file of each. Read from the names of the files alone (git's listing, or a walk that never follows a link),
     nothing is opened."""
-    from .plan import unit_of
     found: Dict[Tuple[str, str], Tuple[str, str]] = {}
     try:
         entries = trees.FolderTree(root).entries()
@@ -531,7 +546,7 @@ def load(folder, names: Sequence[Tuple[str, str]]) -> Loading:
     for kind, name in asked:
         if (kind, name) in unreadable:
             code, where = unreadable[(kind, name)]
-            refused.append(Refused(kind, name, unit_path(kind, name), (f"{where} {STRUCTURE[code]}",), code))
+            refused.append(Refused(kind, name, paths.in_catalog(kind, name), (f"{where} {STRUCTURE[code]}",), code))
     survivors = [each for each in asked if each not in unreadable]
     if not survivors:
         return Loading([], refused)
@@ -652,7 +667,7 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
         with check.temporary_link(folder, ns, needs) as linked, check.scrubbed(), hidden_units(ns, hidden):
             built, inputs = check.loaded()
             for kind, name in names:
-                file = unit_path(kind, name)
+                file = paths.in_catalog(kind, name)
                 item = paths.unit_of(paths.CATALOG_FILES[kind].format(ns=ns, name=name))
                 unit = built[f"{kind}s"].get(item[1]) if item else None
                 if unit is None or unit.get("catalog") != ns:

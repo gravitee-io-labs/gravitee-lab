@@ -362,7 +362,7 @@ def _named(tree, entries) -> List[Problem]:
         if unit is None or entry.mode not in REGULAR or entry.size > TEXT_LIMIT:
             continue
         kind, folder = unit
-        if entry.path != (f"setups/{folder}.yml" if kind == "setup" else f"{kind}s/{folder}/compose.yml"):
+        if entry.path != paths.in_catalog(kind, folder):
             continue
         if not _UNIT_NAME.fullmatch(folder):
             continue

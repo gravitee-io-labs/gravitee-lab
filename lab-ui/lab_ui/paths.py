@@ -169,6 +169,12 @@ def unit_file(kind, uid):
     return CATALOG_FILES[kind].format(ns=ns, name=name)
 
 
+def in_catalog(kind, name):
+    """The file of a unit relative to the top of its catalog: setups/<name>.yml, addons/<name>/compose.yml,
+    playgrounds/<name>/compose.yml."""
+    return CATALOG_FILES[kind].split("/{ns}/", 1)[1].format(name=name)
+
+
 def unit_of(path):
     """(kind, id) of a project-relative path, or None when it is not an add-on, setup or playground file: only
     .lab/catalogs/<namespace>/addons/<name>/compose.yml, setups/<name>.yml and playgrounds/<name>/compose.yml, nothing

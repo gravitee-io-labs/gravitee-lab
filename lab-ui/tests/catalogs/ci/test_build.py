@@ -86,7 +86,7 @@ class Disk(Case):
                                                                           **build_keys}}
 
     def unit(self, services, kind="playground", name="bank", own=None):
-        file = ci.unit_path(kind, name)
+        file = paths.in_catalog(kind, name)
         return ci.Loaded(kind, name, file, os.path.dirname(os.path.join(self.root, file)),
                          {"services": {"gateway": {"image": "graviteeio/apim-gateway:4.12.0"}, **services}},
                          tuple(own if own is not None else services), (), None)

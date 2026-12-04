@@ -34,12 +34,11 @@ import posixpath
 import re
 from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
-from ... import paths
 from .. import gitx, report, tree as trees, trust
 from ..report import Problem
-from . import PLATFORMS, Unavailable, Usage, entry, json_line, parsed, parser, problem, write_outputs
+from ..rules.dockerfiles import is_dockerfile
+from . import PLATFORMS, Unavailable, Unit, Usage, entry, json_line, parsed, parser, problem, unit_of, write_outputs
 
-NAME = re.compile(paths.NAME)   # (the name --units reads back: ci.UNIT)
 EVENT = re.compile(r"[a-z_]{1,40}")
 ZEROS = re.compile(r"0{40}")
 LIMIT = 20   # apps a pull request may change (BD06)
@@ -51,19 +50,6 @@ EVERYTHING = ("push", "schedule", "workflow_dispatch")
 MAX_FILE = 1024 * 1024
 STANDARD = ".github/standard.json"
 STANDARD_LIMIT = 4096
-
-
-class Unit(NamedTuple):
-    kind: str
-    name: str
-
-    @property
-    def key(self) -> str:
-        return f"{self.kind}:{self.name}"
-
-    @property
-    def file(self) -> str:
-        return f"setups/{self.name}.yml" if self.kind == "setup" else f"{self.kind}s/{self.name}/compose.yml"
 
 
 class Plan(NamedTuple):
@@ -81,25 +67,9 @@ class Plan(NamedTuple):
                 "compile": "true" if self.compile else "false", "matrix": json_line(self.matrix)}
 
 
-def unit_of(path: str) -> Optional[Unit]:
-    """The unit a path of the catalog belongs to: a file under addons/<name>/ or playgrounds/<name>/, or setups/<name>.yml. By
-    the segments of the path, so that no name with a line break or a colon in it is ever one."""
-    parts = path.split("/")
-    if len(parts) >= 3 and parts[0] in ("addons", "playgrounds") and NAME.fullmatch(parts[1]):
-        return Unit(parts[0][:-1], parts[1])
-    if len(parts) == 2 and parts[0] == "setups" and parts[1].endswith(".yml") and NAME.fullmatch(parts[1][:-4]):
-        return Unit("setup", parts[1][:-4])
-    return None
-
-
 def controls(path: str) -> bool:
     """A file the whole catalog is judged by: a change to it is a change to every unit (and, in e2e, E2E05)."""
     return path in CONTROL_FILES or path.startswith(CONTROL_FOLDERS)
-
-
-def is_dockerfile(path: str) -> bool:
-    name = path.rsplit("/", 1)[-1]
-    return name == "Dockerfile" or name.startswith("Dockerfile.") or name.endswith(".Dockerfile")
 
 
 def is_readme(path: str) -> bool:

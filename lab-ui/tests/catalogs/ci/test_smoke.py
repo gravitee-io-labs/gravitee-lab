@@ -38,7 +38,7 @@ def service(**more):
 def unit(kind="playground", name="bank", services=None, own=None, folder="", **more):
     """A loaded unit: its resolved services and the names of those it defines itself (all of them by default)."""
     services = services if services is not None else {"web": service()}
-    file = ci.unit_path(kind, name)
+    file = paths.in_catalog(kind, name)
     return ci.Loaded(kind, name, file, folder, {"services": services}, tuple(services if own is None else own), (), None,
                      **more)
 

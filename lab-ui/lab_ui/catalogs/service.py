@@ -1013,10 +1013,9 @@ def _impact(store_path, pin, target):
                 if key != "@catalog"}
 
     def name(commit, key):
-        kind = key.partition(":")[0]
-        path = bare.folder_of(key) if kind == "setup" else f"{bare.folder_of(key)}/compose.yml"
-        text = (bare.read(store_path, commit, path) or b"").decode("utf-8", "replace")
-        return {"kind": kind, "name": resolve.shown(meta.value(text, "name") or key.partition(":")[2], NAME_CUT)}
+        kind, _, unit = key.partition(":")
+        text = (bare.read(store_path, commit, paths.in_catalog(kind, unit)) or b"").decode("utf-8", "replace")
+        return {"kind": kind, "name": resolve.shown(meta.value(text, "name") or unit, NAME_CUT)}
 
     before, after = units(pin), units(target)
     try:
@@ -1619,7 +1618,7 @@ def preflight(found, closure):
             raise Refused(error.code, error.message, error.status, **error.detail) from None
         if changed:
             _mark_damaged(ns)
-            unit = install.unit_key(changed[0])
+            unit = bare.unit_key(changed[0])
             name = next((resolve.shown(one["name"], NAME_CUT) for kind, uid, one in units
                          if _key(kind, uid) == unit), _called(ns))
             raise Refused("damaged", f"{name} changed on disk after it was installed. Repair {_called(ns)}, then start it "

@@ -74,9 +74,11 @@ class Names(unittest.TestCase):
                 self.assertIsNone(plan.unit_of(path))
 
     def test_a_dockerfile_and_a_readme(self):
-        for path in ("Dockerfile", "a/Dockerfile", "a/Dockerfile.dev", "a/web.Dockerfile"):
+        # The rules' own test (DF), so that CI compiles every Dockerfile the rules check
+        for path in ("Dockerfile", "a/Dockerfile", "a/Dockerfile.dev", "a/web.Dockerfile", "a/dockerfile", "a/api.dockerfile",
+                     "a/Dockerfile-test"):
             self.assertTrue(plan.is_dockerfile(path), path)
-        for path in ("a/dockerfile.md", "a/Dockerfile/x", "a/notDockerfile"):
+        for path in ("a/dockerfile.md", "a/Dockerfile.md", "a/Dockerfile/x", "a/notDockerfile"):
             self.assertFalse(plan.is_dockerfile(path), path)
         for path in ("README.md", "a/b/readme.md", "a/README"):
             self.assertTrue(plan.is_readme(path), path)

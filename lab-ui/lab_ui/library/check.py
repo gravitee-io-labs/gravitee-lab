@@ -1102,11 +1102,6 @@ def _history(ns):
     return read
 
 
-def _in_catalog(kind, name):
-    """The file of an item in its catalog, relative to the catalog."""
-    return f"setups/{name}.yml" if kind == "setup" else f"{kind}s/{name}/compose.yml"
-
-
 def _renamed_lines(meta, units, reads=None, history=None, outside=()):
     """What catalog.yml renames, against what the catalog holds: an old item is no item of it, and the item a chain of renames
     ends at is one. An old setting is read by no item any more (`reads`: {unit file: [settings]}), since the Lab renames it in
@@ -1139,10 +1134,10 @@ def _renamed_lines(meta, units, reads=None, history=None, outside=()):
         if history is None or new not in have:
             continue
         kind, _, away = old.partition(":")
-        if history(_in_catalog(kind, new.partition(":")[2])) is not None:
+        if history(paths.in_catalog(kind, new.partition(":")[2])) is not None:
             yield (f"{WARNING_MARK}renamed.items: {new} is a name an earlier release gave another item: who updates from that "
                    f"release has both, so {old} is removed there, not renamed")
-        found = history(_in_catalog(kind, away), _in_catalog(kind, new.partition(":")[2]))
+        found = history(paths.in_catalog(kind, away), paths.in_catalog(kind, new.partition(":")[2]))
         if found is None:
             continue
         before, there, now = found

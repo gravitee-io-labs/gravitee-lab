@@ -47,7 +47,7 @@ def unit(kind, name, tested=(), own=(), leaks=(), resolve="auto", folder=""):
         marker = variables.get("GRAVITEE_LICENSE", "")
         return {"services": {name_: ({**definition, "environment": {"LICENSE": marker}} if name_ in leaks else definition)
                              for name_, definition in services.items()}}
-    return ci.Loaded(kind, name, ci.unit_path(kind, name), folder, {"services": services}, tuple(own), tuple(tested), None,
+    return ci.Loaded(kind, name, paths.in_catalog(kind, name), folder, {"services": services}, tuple(own), tuple(tested), None,
                      read if resolve == "auto" else resolve)
 
 

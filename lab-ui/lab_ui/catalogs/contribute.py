@@ -358,10 +358,9 @@ def _named(text) -> List[str]:
 def _place(kind, slug, ns, source=LOCAL):
     """(the folder the compose file is in now, the folder it will be in, its path in the catalog). `source`: the catalog
     it is in now, this machine's own by default."""
-    here, there = f"{paths.CATALOGS_DIR}/{source}", f"{paths.CATALOGS_DIR}/{ns}"
-    if kind == "setup":
-        return f"{here}/setups", f"{there}/setups", f"setups/{slug}.yml"
-    return f"{here}/{kind}s/{slug}", f"{there}/{kind}s/{slug}", f"{kind}s/{slug}/compose.yml"
+    head = paths.in_catalog(kind, slug)
+    folder = posixpath.dirname(head)
+    return f"{paths.CATALOGS_DIR}/{source}/{folder}", f"{paths.CATALOGS_DIR}/{ns}/{folder}", head
 
 
 MISSED = "{rel} is named by compose.yml and is not shared. Fix: make it a setting, or create it when the item starts."
@@ -496,7 +495,7 @@ def _named_private(copy, ns, kind, slug, rows):
     phrase that says it is a catalog (`the <id> catalog`, `catalog <id>`) and in a path (`../../../<id>/addons/`), except in
     the unit's own compose file, whose includes were judged already: a catalog the target does not declare is `share_includes`
     and private content under a Public one is Blocked."""
-    head = _place(kind, slug, ns)[2]
+    head = paths.in_catalog(kind, slug)
     patterns = [(re.compile(r"(?i)(?<![\w.-])" + re.escape(one) + r"(?![\w-])"), owner, True)
                 for one, owner in _identifiers(ns, rows).items()]
     for one, owner in _ids(ns, rows).items():
@@ -712,7 +711,7 @@ def _vouched(project, uid, copy) -> Copy:
         return copy._replace(problems=[*copy.problems, "Its file has no x-gravitee block to say the versions it ran on. Fix: add "
                                                       "x-gravitee.tested with the versions it started on."])
     files = dict(copy.files)
-    head = _place("playground", uid.rsplit("/", 1)[-1], LOCAL)[2]   # not an app's compose.yml
+    head = paths.in_catalog("playground", uid.rsplit("/", 1)[-1])   # not an app's compose.yml
     files[head] = (files[head][0], text.encode("utf-8"))
     return copy._replace(files=files, text=text)
 
@@ -736,7 +735,7 @@ def _preflight(project, kind, uid, file, slug, ns, row, rows, copy, along=(), al
     problems += _checked(project, kind, uid, file, slug, ns, row, rows, copy, allowed)
     every = [(kind, uid, slug, copy), *along]
     # What the screen refuses is not given to Compose, nor what includes in a form the check cannot follow
-    if any(trust.prescreen(c.text, f"{paths.CATALOGS_DIR}/{ns}/{_place(k, s, ns)[2]}") for k, _, s, c in every) \
+    if any(trust.prescreen(c.text, f"{paths.CATALOGS_DIR}/{ns}/{paths.in_catalog(k, s)}") for k, _, s, c in every) \
             or any(_includes(project, paths.unit_file(k, one)) is None for k, one, _, _ in every):
         return list(dict.fromkeys(problems))
     with _staged_all([(k, s, c) for k, _, s, c in every], ns) as (stages, aliases):
@@ -785,7 +784,7 @@ def _checked(project, kind, uid, file, slug, ns, row, rows, copy, allowed=frozen
              if paths.unit_of(target) and paths.unit_of(target)[1] in allowed}
     problems += [line for line in _own_rules(file)
                  if not any(line.startswith(f"includes {where}") for where in going)]
-    head = _place(kind, slug, ns)[2]
+    head = paths.in_catalog(kind, slug)
     problems += [f"Blocked: {reason}" for reason in trust.prescreen(copy.text, f"{paths.CATALOGS_DIR}/{ns}/{head}")]
     return problems
 
@@ -932,7 +931,7 @@ def _publish(ns, catalog, name, kind, slug, address, branch, who, copy, also=(),
     store = registry.store_dir(ns)
     base = bare.fetch(address, branch, store, stall=30, cap=FETCH_CAP)
     for k, s in [(kind, slug), *also]:
-        if bare.read(store, base, _place(k, s, ns)[2]) is not None:
+        if bare.read(store, base, paths.in_catalog(k, s)) is not None:
             raise _refusal("share_exists", name=name if (k, s) == (kind, slug) else s, catalog=catalog)
     files = dict(copy.files)
     needed = files_lab(files, needed)   # what the files shared hold, the label included, and not only the person's
@@ -1176,7 +1175,7 @@ def _unmarked(copy, kind, slug, found=(), name=None):
     if edited == copy.kept:
         return copy
     text = moves.repoint(edited, *copy.place) if copy.place else edited
-    head = next(path for path in copy.files if path == f"setups/{slug}.yml" or path == f"{kind}s/{slug}/compose.yml")
+    head = paths.in_catalog(kind, slug)
     files = dict(copy.files)
     files[head] = (files[head][0], text.encode("utf-8"))
     return copy._replace(files=files, text=text)
@@ -1346,7 +1345,7 @@ def _renamed(copy, kind, slug, mapping):
     names = "|".join(map(re.escape, sorted(mapping, key=len, reverse=True)))
     word = re.compile(rf"(?<![A-Za-z0-9_])({names})(?![A-Za-z0-9_])")
     reference = re.compile(rf"(?<!\$)(\$\{{?)({names})(?![A-Za-z0-9_])")   # $$ is a dollar sign, not a reference
-    head = f"setups/{slug}.yml" if kind == "setup" else f"{kind}s/{slug}/compose.yml"
+    head = paths.in_catalog(kind, slug)
     compose_text = _text_of(copy.files.get(head)) or ""
     given = set(word.findall(reference.sub("", compose_text)))
     files = {}
@@ -1497,7 +1496,7 @@ def share(project: dict, kind: str, uid: str, to: str, check_only: bool = False)
             copy = _vouched(project, uid, copy)
         problems = _preflight(project, kind, uid, file, slug, to, row, rows, copy, along, allowed)
     answer = {"audience": row["audience"], "problems": problems,
-              "changes": [_shown(_place(kind, slug, to)[2], kind, slug)] if copy.text != copy.kept else [],
+              "changes": [_shown(paths.in_catalog(kind, slug), kind, slug)] if copy.text != copy.kept else [],
               "identity": who["email"] if who and row["audience"] == "public" else None,
               "carries": [named(k, one) for k, one, _, _ in members], "reuses": [named(k, one) for k, one, _ in reused],
               "renames": [{"from": old, "to": new} for old, new in sorted(renames.items())]}

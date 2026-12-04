@@ -1499,14 +1499,6 @@ class Wording(Case):
         self.assertEqual(error.message, "Another catalog already uses the name partner. Remove it first, or ask the owner of this "
                          "one to rename it.")
 
-    def test_the_unit_a_path_belongs_to_is_kind_and_name_and_a_path_of_no_unit_is_none(self):
-        for path, key in (("addons/echo/compose.yml", "addon:echo"), ("addons/echo/deeper/file.txt", "addon:echo"),
-                          ("playgrounds/shop/seed/apim/apis/shop.json", "playground:shop"), ("setups/pair.yml", "setup:pair"),
-                          ("catalog.yml", None), ("README.md", None), ("addons/README.md", None), ("setups/pair.md", None),
-                          ("docs/addons/echo/compose.yml", None), ("setups/", None), ("", None)):
-            with self.subTest(path=path):
-                self.assertEqual(install.unit_key(path), key)
-
 
 class Verifying(Base):
 
