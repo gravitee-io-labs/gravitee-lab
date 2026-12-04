@@ -322,8 +322,7 @@ def _kind_state(ns, found, held, entry, contract):
         return _state(key, reason="This version is too old for this Lab.",
                       next=f"Update it, or ask the owners of {found.get('name') or ns} to update it.")
     if key == "damaged":
-        line = _under_way_hold(ns, held) if held.get("pending") else None
-        reason = f"{line}." if line else "An update stopped half way." if held.get("pending") else "Some installed files changed."
+        reason = "An update stopped half way." if held.get("pending") else "Some installed files changed."
         return _state(key, reason=reason, next="Repair it from the menu.")
     return _state(key)
 
