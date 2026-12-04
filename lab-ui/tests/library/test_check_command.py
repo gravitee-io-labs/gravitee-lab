@@ -118,10 +118,12 @@ class Reading(Folder):
 
     def test_a_catalog_it_includes_from_that_is_not_here_is_an_environment_error(self):
         folder = self.catalog("fixture")
-        code, out, err = self.check(folder)
-        self.assertEqual((code, out), (2, ""))
-        self.assertEqual(err, "catalog.py: fixture includes from partner, which is neither installed nor linked here: check them "
-                              "together, after catalog.py link PATH or catalog.py add ADDRESS --yes\n")
+        for command in ("check", "index"):
+            with self.subTest(command):
+                code, out, err = self.run_tool(command, str(folder))
+                self.assertEqual((code, out), (2, ""))
+                self.assertEqual(err, "catalog.py: fixture includes from partner, which is neither installed nor linked here: check "
+                                      "them together, after catalog.py link PATH or catalog.py add ADDRESS --yes\n")
 
     def test_the_current_folder_is_the_default(self):
         folder = self.catalog()
@@ -452,13 +454,14 @@ class NoCompose(Folder):
     def test_a_compose_that_goes_away_while_the_units_are_read_is_a_skip_and_not_a_finding(self):
         fixtures.install(self, PARTNER)
         project.forget()
-        with mock.patch.object(check, "compose_missing", return_value=None), \
-                mock.patch.object(compose, "_config", side_effect=compose.ComposeError(compose.NO_COMPOSE)):
-            code, out, err = self.run_tool("check", PARTNER)
-        self.assertEqual(code, 1, out)
-        self.assertIn(NOT_CHECKED, out)
-        self.assertNotIn("unknown command", out)
-        self.assertNotIn("could not be read", out)
+        for target in (PARTNER, str(self.catalog())):   # an added catalog, and a folder read where it is
+            with self.subTest(target), mock.patch.object(check, "compose_missing", return_value=None), \
+                    mock.patch.object(compose, "_config", side_effect=compose.ComposeError(compose.NO_COMPOSE)):
+                code, out, err = self.run_tool("check", target)
+                self.assertEqual(code, 1, out)
+                self.assertIn(NOT_CHECKED, out)
+                self.assertNotIn("unknown command", out)
+                self.assertNotIn("could not be read", out)
 
     def test_compose_is_looked_for_in_the_real_environment_and_run_in_the_scrubbed_one(self):
         seen = []
@@ -541,6 +544,8 @@ class Options(Folder):
         folder = self.catalog()
         self.assertEqual(self.check(folder, "--pr", "7", "--base", "HEAD"),
                          (2, "", "catalog.py: --base cannot be combined with --pr: the base of a pull request is main\n"))
+        self.assertEqual(self.check(folder, "--pr", "7", "--history"),
+                         (2, "", "catalog.py: --history cannot be combined with --pr: a pull request is read from its merge base with main\n"))
 
     def test_a_file_name_with_workflow_commands_in_it_is_one_annotation(self):
         folder = self.catalog(files={"a%0A::error::x.txt": "x\n", ".env": "A=1\n"})

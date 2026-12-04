@@ -29,7 +29,7 @@ from typing import Iterable, List, NamedTuple, Optional, Tuple
 
 from .. import paths
 from . import gitx, standard, tree as trees
-from .report import ERROR, WARNING, Problem, printable
+from .report import ERROR, WARNING, Problem, plural, printable
 from .rules import FAMILIES, HYGIENE, Context, codeowners, commits, context, dockerfiles, guides, images, outline, secrets, structure, workflows
 from .rules.images import repository
 
@@ -37,6 +37,7 @@ from .rules.images import repository
 CHECKS = {"ST": structure.check, "SE": secrets.check, "CR": commits.check, "WF": workflows.check, "DF": dockerfiles.check,
           "GD": guides.check, "CO": codeowners.check, "IM": images.check, "SD": lambda tree, ctx: standard.drift(tree)}
 PREFIX = "Already there before this change: "
+GITHUB_ONLY = ("SD", "WF", "CO")   # the families a folder catalog (no .github/) cannot be judged on
 
 
 class Options(NamedTuple):
@@ -152,7 +153,7 @@ def _run_families(tree, ctx: Context, wanted: Iterable[str]) -> List[Problem]:
     for code in FAMILIES:
         if code not in wanted:
             continue
-        if code in ("SD", "WF", "CO") and not ctx.git:
+        if code in GITHUB_ONLY and not ctx.git:
             continue   # a folder catalog has no .github/: only the families that need no GitHub apply
         found += CHECKS[code](tree, ctx)
     return found
@@ -192,10 +193,10 @@ def status(result: Result, options: Optional[Options] = None) -> int:
     return (2 if options.ci else 1) if result.skipped else 0
 
 
-def _header(base: str, commits: int, options: Options, history, ctx: Optional[Context] = None, lost: str = "") -> str:
+def _header(base: str, commits: int, options: Options, history, ctx: Context, lost: str) -> str:
     """The first line says what was read; a second says that the families that need GitHub were not asked for (a catalog with no
     `.github/standard.json`)."""
-    count = f"{commits} commit{'' if commits == 1 else 's'}"
+    count = plural(commits, "commit")
     if history is None:
         first = (f"Reading the files only: {printable(lost)[:60]} is not a commit of this repository" if lost
                  else "Reading the files only: there is no origin/main to read the commits from")
@@ -204,8 +205,8 @@ def _header(base: str, commits: int, options: Options, history, ctx: Optional[Co
     else:
         since = base[:7] if options.base or options.commits is not None else "origin/main"
         first = f"Reading the files and the {count} since {since}"
-    if ctx is not None and not ctx.git:
-        left = [code for code in FAMILIES if code not in ("SD", "WF", "CO")]
+    if not ctx.git:
+        left = [code for code in FAMILIES if code not in GITHUB_ONLY]
         first += f"\nNo .github/standard.json: judged on the families that need no GitHub ({', '.join(left)})"
     return first
 

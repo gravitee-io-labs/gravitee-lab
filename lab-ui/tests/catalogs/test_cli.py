@@ -337,6 +337,13 @@ class Shadowing(Tool):
         self.assertIs(registry.lock_of(PARTNER).get("shadowed"), True)
         self.assertEqual(registry.inputs()[PARTNER]["state"], "linked")
 
+    def test_the_working_copy_takes_the_allowance_asked_for_as_it_stands_in(self):
+        code, out, err = self.run_tool("link", str(self.author()), "--allow-machine")
+        self.assertEqual((code, out, err), (0, "Linked partner. Edit it in place; stop with catalog.py unlink partner\n", ""))
+        [entry] = self.config()["catalogs"]
+        self.assertEqual((entry.get("host"), entry["shadows"]["url"]), (True, self.installed.remote.url))
+        self.assertEqual(registry.inputs()[PARTNER]["host"], "allowed")
+
     def test_the_machine_files_of_the_install_move_into_the_working_copy(self):
         base = self.link_of(PARTNER)
         (base / "addons/ledger/.env").write_text("SECRET=1\n", encoding="utf-8")

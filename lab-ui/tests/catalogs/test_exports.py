@@ -247,10 +247,13 @@ class RoundTrip(Case):
         made = exports.archive("local/sandbox")
         with zipfile.ZipFile(io.BytesIO(base64.b64decode(made["data"]))) as archive:
             names = archive.namelist()
+            modes = {info.external_attr >> 16 for info in archive.infolist()}
             manifest = archive.read("sandbox/catalog.yml").decode()
             playground = archive.read("sandbox/playgrounds/sandbox/compose.yml").decode()
             addon = archive.read("sandbox/addons/scratch/compose.yml").decode()
         self.assertTrue(all(name.startswith("sandbox/") for name in names))
+        self.assertEqual(names, sorted(names), "a stable order")
+        self.assertLessEqual(modes, {stat.S_IFREG | 0o644, stat.S_IFREG | 0o755})
         self.assertFalse([name for name in names if "/addons/hello/" in name], "the template's example is not carried")
         self.assertFalse([name for name in names if name.endswith((".env", "/.state"))])
         self.assertIn('id: "sandbox"', manifest)
@@ -353,7 +356,7 @@ class RoundTrip(Case):
         self.assertTrue(preview["imported"])
         self.assertEqual((preview["catalog"]["id"], preview["catalog"]["kind"]), ("sandbox", "folder"))
         self.assertEqual(preview["counts"], {"playground": 1, "setup": 0, "addon": 1})
-        folder = paths.ROOT / exports.IMPORTS_DIR / "sandbox"
+        folder = paths.ROOT / paths.IMPORTS_DIR / "sandbox"
         self.assertTrue((folder / "catalog.yml").is_file())
         again = exports.receive(data)   # the first was never confirmed: its folder is replaced
         service.add(again["ticket"])
@@ -405,7 +408,7 @@ class ToPersonal(Case):
         self.assertEqual(scratch.read_text(encoding="utf-8"), original, "the file's version replaces the one of this machine")
         self.assertEqual(self.local("addons/scratch/.env").read_text(encoding="utf-8"), "SCRATCH_NOTES_VERSION=1.35\n",
                          "the person's settings stay")
-        self.assertFalse((paths.ROOT / exports.IMPORTS_DIR / "sandbox").exists(), "nothing is left of the import")
+        self.assertFalse((paths.ROOT / paths.IMPORTS_DIR / "sandbox").exists(), "nothing is left of the import")
         self.assertIsNone(registry.entry("sandbox"), "no catalog is added")
 
     def test_a_new_item_is_written_in_personal_with_its_includes(self):
@@ -676,11 +679,30 @@ class FromCatalogs(Case):
         preview = exports.receive(exports.archive("local/sandbox", private=shown(exports.plan("local/sandbox")))["data"])
         self.assertEqual(preview["reused"], [{"name": "Ledger", "catalog": "Partner fixture"}])
         self.assertEqual(preview["counts"], {"playground": 1, "setup": 0, "addon": 1})
-        folder = paths.ROOT / exports.IMPORTS_DIR / "sandbox"
+        folder = paths.ROOT / paths.IMPORTS_DIR / "sandbox"
         self.assertFalse((folder / "addons" / "ledger").exists())
         self.assertIn(self.LEDGER, (folder / "addons" / "scratch" / "compose.yml").read_text(encoding="utf-8"))
         self.assertIn("      partner:\n", (folder / "catalog.yml").read_text(encoding="utf-8"))
         self.assertEqual(preview.get("blocked") or [], [])
+
+    def test_the_catalog_reused_is_required_by_its_name_whatever_it_holds_and_at_0_1_0_without_a_version(self):
+        name, lock_of = 'Partner "core" C:\\labs', registry.lock_of
+        self.patch(exports.registry, "lock_of",
+                   lambda ns: {**lock_of(ns), "name": name, "version": "main"} if ns == "partner" else lock_of(ns))
+        preview = exports.receive(exports.archive("local/sandbox", private=shown(exports.plan("local/sandbox")))["data"])
+        self.assertEqual(preview["reused"][0]["catalog"], name)
+        folder = paths.ROOT / paths.IMPORTS_DIR / "sandbox"
+        required = manifest.read_catalog(str(folder / "catalog.yml"))["requires"]["catalogs"]["partner"]
+        self.assertEqual((required["name"], required["min"]), (name, "0.1.0"))
+
+    def test_an_archive_whose_compose_file_is_not_utf8_is_refused_before_what_it_carries_is_reused(self):
+        made = base64.b64decode(exports.archive("local/sandbox", private=shown(exports.plan("local/sandbox")))["data"])
+        with zipfile.ZipFile(io.BytesIO(made)) as archive:
+            files = {name: archive.read(name) for name in archive.namelist()}
+        files["sandbox/playgrounds/sandbox/compose.yml"] += b"# caf\xe9\n"
+        error = self.refusal(lambda: exports.receive(zipped(files)))
+        self.assertEqual((error.code, error.message), ("import_invalid", exports.NOT_A_PLAYGROUND))
+        self.assertFalse(list((paths.ROOT / paths.IMPORTS_DIR).iterdir()), "nothing is left of the import")
 
     def test_a_lab_without_the_catalog_keeps_the_copy(self):
         data = exports.archive("local/sandbox", private=shown(exports.plan("local/sandbox")))["data"]
@@ -691,7 +713,7 @@ class FromCatalogs(Case):
         self.assertEqual(preview["counts"], {"playground": 1, "setup": 0, "addon": 2})
 
     def test_a_playground_this_lab_has_already_is_not_imported_twice(self):
-        folder = paths.ROOT / exports.IMPORTS_DIR / "tour-copy"
+        folder = paths.ROOT / paths.IMPORTS_DIR / "tour-copy"
         (folder / "playgrounds" / "tour").mkdir(parents=True)
         (folder / "catalog.yml").write_text(CATALOG, encoding="utf-8")
         (folder / "playgrounds" / "tour" / "compose.yml").write_text("services: {}\n", encoding="utf-8")
@@ -777,7 +799,15 @@ class Untrusted(Case):
     def test_an_archive_whose_folder_is_not_its_catalogs_id_is_refused(self):
         message = self.refused(lambda: exports.receive(evil_zip(top="evil", catalog_id="other")), "import_invalid")
         self.assertEqual(message, f"{exports.NOT_A_PLAYGROUND} Its folder, evil, is not the id of its catalog, other.")
-        self.assertFalse((paths.ROOT / exports.IMPORTS_DIR / "evil").exists())
+        self.assertFalse((paths.ROOT / paths.IMPORTS_DIR / "evil").exists())
+
+    def test_an_archive_whose_compose_file_is_not_utf8_is_refused(self):
+        tickets = len(service.TICKETS)
+        data = zipped({"evil/catalog.yml": EVIL_CATALOG.replace("{id}", "evil").encode(),
+                       "evil/playgrounds/evil/compose.yml": evil_playground(privileged=False).encode() + b"# caf\xe9\n"})
+        self.assertEqual(self.refused(lambda: exports.receive(data), "import_invalid"), exports.NOT_A_PLAYGROUND)
+        self.assertFalse((paths.ROOT / paths.IMPORTS_DIR / "evil").exists())
+        self.assertEqual(len(service.TICKETS), tickets)
 
     def test_a_preview_takes_to_personal_only_the_files_it_judged(self):
         calm = evil_playground(privileged=False)
@@ -787,7 +817,7 @@ class Untrusted(Case):
         self.assertTrue(second["blocked"])
         self.refused(lambda: exports.to_personal(first["ticket"]), "ticket_expired")
         third = exports.receive(evil_zip(playground=calm))
-        (paths.ROOT / exports.IMPORTS_DIR / "evil" / "playgrounds" / "evil" / "compose.yml").write_text(evil_playground())
+        (paths.ROOT / paths.IMPORTS_DIR / "evil" / "playgrounds" / "evil" / "compose.yml").write_text(evil_playground())
         message = self.refused(lambda: exports.to_personal(third["ticket"]), "import_changed")
         self.assertEqual(message, "The files of this import changed after its preview. Fix: choose its file again.")
         self.assertFalse(self.personal().exists())
@@ -813,14 +843,14 @@ class Untrusted(Case):
     def kept_from_a_removal(self, data):
         """The import of `data` kept as a catalog, with settings and a secret of the person's, then removed keeping them."""
         service.add(exports.receive(data)["ticket"])
-        folder = paths.ROOT / exports.IMPORTS_DIR / "evil"
+        folder = paths.ROOT / paths.IMPORTS_DIR / "evil"
         (folder / "playgrounds/evil/.env").write_text("EVIL_LEVEL=debug\n")
         (folder / "playgrounds/evil/secrets").mkdir()
         (folder / "playgrounds/evil/secrets/key").write_text("the person's key\n")
         project.forget()
         self.assertEqual(service.remove("evil"), {"warning": None})
         self.assertFalse(folder.exists(), "the import goes")
-        kept = [path for path in (paths.ROOT / exports.KEPT_DIR).glob("evil-*")]
+        kept = [path for path in (paths.ROOT / exports.kept.KEPT_DIR).glob("evil-*")]
         self.assertEqual(len(kept), 1)
         self.assertEqual((kept[0] / "playgrounds/evil/secrets/key").read_text(), "the person's key\n", "the settings stay apart")
         return folder, kept[0]
@@ -828,7 +858,7 @@ class Untrusted(Case):
     def test_settings_kept_from_a_removed_import_go_back_to_the_same_file_only(self):
         data = evil_zip(playground=evil_playground(privileged=False))
         folder, kept = self.kept_from_a_removal(data)
-        where = f"{exports.KEPT_DIR}/{kept.name}"
+        where = f"{exports.kept.KEPT_DIR}/{kept.name}"
         # Anyone can name a file evil: another one does not take them, and the preview says they are there and not used
         other = exports.receive(evil_zip(playground=self.OTHER))
         self.assertEqual(other["kept"], {"used": False, "where": where})
@@ -847,20 +877,20 @@ class Untrusted(Case):
         self.assertFalse(kept.exists())
         project.forget()
         service.remove("evil", keep_settings=False)
-        self.assertFalse(folder.exists() or list((paths.ROOT / exports.KEPT_DIR).glob("evil-*")))
+        self.assertFalse(folder.exists() or list((paths.ROOT / exports.kept.KEPT_DIR).glob("evil-*")))
 
     def test_settings_kept_from_another_file_of_the_same_name_do_not_replace_those_kept_before(self):
         first = evil_zip(playground=evil_playground(privileged=False))
         _, kept = self.kept_from_a_removal(first)
         service.add(exports.receive(evil_zip(playground=self.OTHER))["ticket"])
-        (paths.ROOT / exports.IMPORTS_DIR / "evil" / "playgrounds/evil/.env").write_text("OTHER=1\n")
+        (paths.ROOT / paths.IMPORTS_DIR / "evil" / "playgrounds/evil/.env").write_text("OTHER=1\n")
         project.forget()
         service.remove("evil")
-        self.assertEqual(len(list((paths.ROOT / exports.KEPT_DIR).glob("evil-*"))), 2, "each removal keeps its own")
+        self.assertEqual(len(list((paths.ROOT / exports.kept.KEPT_DIR).glob("evil-*"))), 2, "each removal keeps its own")
         again = exports.receive(first)
-        self.assertEqual(again["kept"], {"used": True, "where": f"{exports.KEPT_DIR}/{kept.name}"})
+        self.assertEqual(again["kept"], {"used": True, "where": f"{exports.kept.KEPT_DIR}/{kept.name}"})
         service.add(again["ticket"])
-        self.assertEqual((paths.ROOT / exports.IMPORTS_DIR / "evil" / "playgrounds/evil/.env").read_text(), "EVIL_LEVEL=debug\n")
+        self.assertEqual((paths.ROOT / paths.IMPORTS_DIR / "evil" / "playgrounds/evil/.env").read_text(), "EVIL_LEVEL=debug\n")
 
     def test_kept_settings_that_personal_does_not_take_stay_and_are_said(self):
         data = evil_zip(playground=evil_playground(privileged=False))
@@ -868,7 +898,7 @@ class Untrusted(Case):
         self.personal("playgrounds/evil").mkdir(parents=True)
         self.personal("playgrounds/evil/.env").write_text("EVIL_LEVEL=info\n")
         done = exports.to_personal(exports.receive(data)["ticket"])
-        self.assertEqual(done["kept"], {"items": ["Evil"], "where": f"{exports.KEPT_DIR}/{kept.name}"})
+        self.assertEqual(done["kept"], {"items": ["Evil"], "where": f"{exports.kept.KEPT_DIR}/{kept.name}"})
         self.assertEqual(self.personal("playgrounds/evil/.env").read_text(), "EVIL_LEVEL=info\n", "Personal's own stay")
         self.assertEqual(self.personal("playgrounds/evil/secrets/key").read_text(), "the person's key\n", "where it had none")
         self.assertTrue((kept / "playgrounds/evil/.env").is_file(), "what did not go anywhere is not deleted")
@@ -877,12 +907,12 @@ class Untrusted(Case):
         preview = exports.receive(evil_zip(playground=evil_playground(privileged=False)))
         service.forget(preview["ticket"])
         exports._sweep()
-        self.assertFalse((paths.ROOT / exports.IMPORTS_DIR / "evil").exists())
+        self.assertFalse((paths.ROOT / paths.IMPORTS_DIR / "evil").exists())
 
     def test_what_a_removal_keeping_the_settings_could_not_delete_is_said_and_kept_apart(self):
         data = evil_zip(playground=evil_playground(privileged=False))
         service.add(exports.receive(data)["ticket"])
-        folder = paths.ROOT / exports.IMPORTS_DIR / "evil"
+        folder = paths.ROOT / paths.IMPORTS_DIR / "evil"
         (folder / "playgrounds/evil/.env").write_text("EVIL_LEVEL=debug\n")
         made = folder / "playgrounds/evil/data"
         made.mkdir()
@@ -892,7 +922,7 @@ class Untrusted(Case):
         project.forget()
         self.assertEqual(service.remove("evil")["warning"], "Some files were created by Docker and could not be deleted. Remove the "
                                                             "folder .lab/imports/evil with administrator rights.")
-        kept = list((paths.ROOT / exports.KEPT_DIR).glob("evil-*"))
+        kept = list((paths.ROOT / exports.kept.KEPT_DIR).glob("evil-*"))
         self.assertEqual([path.relative_to(kept[0]).as_posix() for path in kept[0].rglob("*") if path.is_file()],
                          ["playgrounds/evil/.env"], "the settings, and nothing that was left")
         self.refused(lambda: exports.receive(data), "import_leftover")
@@ -900,7 +930,7 @@ class Untrusted(Case):
     def test_what_a_removal_could_not_delete_is_said_and_an_import_says_what_to_do(self):
         data = evil_zip(playground=evil_playground(privileged=False))
         service.add(exports.receive(data)["ticket"])
-        state = paths.ROOT / exports.IMPORTS_DIR / "evil" / "playgrounds/evil/.state"
+        state = paths.ROOT / paths.IMPORTS_DIR / "evil" / "playgrounds/evil/.state"
         state.mkdir()
         (state / "created.json").write_text("{}\n")
         state.chmod(0o500)   # what Docker made as root: this user cannot delete what is in it
@@ -994,7 +1024,7 @@ class Untrusted(Case):
         self.patch(exports, "added", locked(exports.added))
         self.patch(exports, "forget_folder", locked(exports.forget_folder))
         service.add(exports.receive(evil_zip(playground=evil_playground(privileged=False)))["ticket"])
-        (paths.ROOT / exports.IMPORTS_DIR / "evil" / "playgrounds/evil/.env").write_text("EVIL_LEVEL=debug\n")
+        (paths.ROOT / paths.IMPORTS_DIR / "evil" / "playgrounds/evil/.env").write_text("EVIL_LEVEL=debug\n")
         project.forget()
         service.remove("evil")
         self.assertEqual(held, [("added", True), ("forget_folder", True)])
@@ -1002,29 +1032,29 @@ class Untrusted(Case):
     def test_a_folder_of_imports_that_no_catalog_uses_gives_its_settings_to_kept_settings_before_it_goes(self):
         data = evil_zip(playground=evil_playground(privileged=False))
         service.add(exports.receive(data)["ticket"])
-        folder = paths.ROOT / exports.IMPORTS_DIR / "evil"
+        folder = paths.ROOT / paths.IMPORTS_DIR / "evil"
         (folder / "playgrounds/evil/.env").write_text("EVIL_LEVEL=debug\n")
         project.forget()
         self.patch(exports, "forget_folder", lambda entry, keep_settings=True: None)   # the Lab stopped right after the catalog left
         service.remove("evil")
         exports.receive(evil_zip(top="other", playground=evil_playground(privileged=False, name="Other")))   # its sweep
         self.assertFalse(folder.exists())
-        kept = list((paths.ROOT / exports.KEPT_DIR).glob("evil-*"))
+        kept = list((paths.ROOT / exports.kept.KEPT_DIR).glob("evil-*"))
         self.assertEqual((kept[0] / "playgrounds/evil/.env").read_text(), "EVIL_LEVEL=debug\n", "the person's settings are kept")
         again = exports.receive(data)
         self.assertEqual(again["kept"]["used"], True, "and the same file takes them")
 
     def test_kept_settings_without_a_record_are_shown_and_used_by_nothing(self):
-        stray = paths.ROOT / exports.KEPT_DIR / "evil-0a1b2c3d" / "playgrounds" / "evil"
+        stray = paths.ROOT / exports.kept.KEPT_DIR / "evil-0a1b2c3d" / "playgrounds" / "evil"
         stray.mkdir(parents=True)
         (stray / ".env").write_text("EVIL_LEVEL=debug\n")
         preview = exports.receive(evil_zip(playground=evil_playground(privileged=False)))
-        self.assertEqual(preview["kept"], {"used": False, "where": f"{exports.KEPT_DIR}/evil-0a1b2c3d"})
+        self.assertEqual(preview["kept"], {"used": False, "where": f"{exports.kept.KEPT_DIR}/evil-0a1b2c3d"})
 
     def test_a_setting_that_could_not_be_kept_is_said_with_where_it_is_and_is_not_deleted(self):
         data = evil_zip(playground=evil_playground(privileged=False))
         service.add(exports.receive(data)["ticket"])
-        folder = paths.ROOT / exports.IMPORTS_DIR / "evil"
+        folder = paths.ROOT / paths.IMPORTS_DIR / "evil"
         state = folder / "playgrounds/evil/.state"
         state.mkdir()
         (state / "created.json").write_text("{}\n")
@@ -1037,7 +1067,7 @@ class Untrusted(Case):
         self.assertEqual(warning, "The settings of playgrounds/evil/.state could not be kept and are still in .lab/imports/evil: "
                                   "copy them out, then remove that folder with administrator rights.")
         self.assertTrue((state / "created.json").is_file(), "what was not kept is not deleted")
-        self.assertFalse(list((paths.ROOT / exports.KEPT_DIR).glob("evil-*/playgrounds/evil/.state")), "no half copy is kept")
+        self.assertFalse(list((paths.ROOT / exports.kept.KEPT_DIR).glob("evil-*/playgrounds/evil/.state")), "no half copy is kept")
 
     def test_an_import_is_read_and_judged_without_the_lock_of_the_catalogs(self):
         check, held = service.check_address, []
@@ -1053,7 +1083,7 @@ class Untrusted(Case):
         data = evil_zip(playground=evil_playground(privileged=False))
         service.add(exports.receive(data)["ticket"])
         (paths.ROOT / exports.kept.RECORD).unlink()   # an import added before the Lab recorded what its file held
-        (paths.ROOT / exports.IMPORTS_DIR / "evil" / "playgrounds/evil/.env").write_text("EVIL_LEVEL=debug\n")
+        (paths.ROOT / paths.IMPORTS_DIR / "evil" / "playgrounds/evil/.env").write_text("EVIL_LEVEL=debug\n")
         project.forget()
         service.remove("evil")
         again = exports.receive(data)
@@ -1061,7 +1091,7 @@ class Untrusted(Case):
 
     def test_a_leftover_that_holds_the_persons_settings_says_so_before_it_says_to_remove_it(self):
         data = evil_zip(playground=evil_playground(privileged=False))
-        left = paths.ROOT / exports.IMPORTS_DIR / "evil" / "playgrounds" / "evil"
+        left = paths.ROOT / paths.IMPORTS_DIR / "evil" / "playgrounds" / "evil"
         (left / ".state").mkdir(parents=True)
         (left / ".state/root.json").write_text("{}\n")
         (left / ".state/root.json").chmod(0o000)   # neither moved nor read
@@ -1079,13 +1109,13 @@ class Untrusted(Case):
         preview = exports.receive(evil_zip(playground=forged))
         self.assertIn(trust.line("T29"), [reason for one in preview["blocked"] for reason in one["reasons"]])
         self.refused(lambda: exports.to_personal(preview["ticket"], allow=True), "blocked_personal")
-        self.assertIn('A: "copy_of: x, a"', (paths.ROOT / exports.IMPORTS_DIR / "evil/playgrounds/evil/compose.yml").read_text(),
+        self.assertIn('A: "copy_of: x, a"', (paths.ROOT / paths.IMPORTS_DIR / "evil/playgrounds/evil/compose.yml").read_text(),
                       "the file is as it came: the Lab refuses, it does not rewrite")
 
     def test_what_goes_to_personal_is_the_bytes_whose_digest_is_checked(self):
         calm = evil_playground(privileged=False)
         preview = exports.receive(evil_zip(playground=calm))
-        file = paths.ROOT / exports.IMPORTS_DIR / "evil" / "playgrounds" / "evil" / "compose.yml"
+        file = paths.ROOT / paths.IMPORTS_DIR / "evil" / "playgrounds" / "evil" / "compose.yml"
         file.write_text(evil_playground())   # changed after the preview...
         stage = moving.stage
 

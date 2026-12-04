@@ -131,9 +131,7 @@ def _mapping(value) -> dict:
 
 def _names(value) -> List[str]:
     """The names of a list or of the keys of a mapping (depends_on, networks), as text."""
-    if isinstance(value, dict):
-        return [str(name) for name in value]
-    return [str(name) for name in value] if isinstance(value, list) else []
+    return [str(name) for name in value] if isinstance(value, (dict, list)) else []
 
 
 def _within(path: str, root: str) -> bool:
