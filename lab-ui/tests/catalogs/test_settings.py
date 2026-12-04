@@ -1100,12 +1100,19 @@ class Audit(Case):
         scene = Scene("public-standard")
         scene.set("/automated-security-fixes", {"enabled": False, "paused": False})
         self.assertEqual(FAIL, scene.finding("security.dependabot").status)
+        # A reply that is not the answer is a thing to look at, and the rest of the section is still audited
+        for path, reply in (("/vulnerability-alerts", ({"message": "Forbidden"}, 403)),
+                            ("/automated-security-fixes", ({"message": "Server Error"}, 500))):
+            scene = Scene("public-standard")
+            scene.set(path, *reply)
+            scene.set("/private-vulnerability-reporting", {"enabled": False})
+            self.assertEqual(MANUAL, scene.finding("security.dependabot").status, path)
+            self.assertEqual(FAIL, scene.finding("security.reporting").status, path)
         scene = Scene("public-standard")
-        scene.set("/vulnerability-alerts", {"message": "Forbidden"}, 403)
-        self.assertEqual(MANUAL, scene.finding("security.dependabot").status)
-        scene = Scene("public-standard")
+        scene.set("/vulnerability-alerts", {"message": "Not Found"}, 404)
         scene.set("/automated-security-fixes", {"message": "Server Error"}, 500)
-        self.assertEqual(MANUAL, scene.finding("security.dependabot").status)
+        found = self.says(scene, "security.dependabot", FAIL, "alerts disabled")
+        self.assertEqual([("PUT", "repos/acme-labs/lab-hub/vulnerability-alerts", None)], requests_of(found))
 
     def test_security_reporting(self):
         self.assertEqual(OK, Scene("public-standard").finding("security.reporting").status)

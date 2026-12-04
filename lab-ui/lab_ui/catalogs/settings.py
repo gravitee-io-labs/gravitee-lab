@@ -1239,15 +1239,14 @@ class _Audit:
         if alerts.code == 404:
             problems.append("alerts disabled")
             requests.append(request("PUT", f"repos/{repo}/vulnerability-alerts"))
-        elif alerts.code != 200:
-            return self.unreadable("security.dependabot", alerts)
         if updates.code == 404 or (updates.code == 200 and as_dict(updates.body).get("enabled") is not True):
             problems.append("security updates disabled")
             requests.append(request("PUT", f"repos/{repo}/automated-security-fixes"))
-        elif updates.code != 200:
-            return self.unreadable("security.dependabot", updates)
-        if problems:
+        unread = next((reply for reply in (alerts, updates) if reply.code not in (200, 404)), None)
+        if problems:   # what is known to be off is fixed, whatever the other reply
             self.add("security.dependabot", FAIL, now=", ".join(problems), fix=requests)
+        elif unread is not None:
+            self.unreadable("security.dependabot", unread)
         else:
             self.add("security.dependabot", OK)
         if self.visibility != "public":
