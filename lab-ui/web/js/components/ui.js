@@ -1499,12 +1499,12 @@ export function refocus(selector) {
   if (!at || at === document.body || at.closest("[hidden]")) $(selector)?.focus();
 }
 
-// "/" goes to the search of the open dialog, or of the visible page, unless it is typed in a field: a box to tick
+// "/" goes to the search of the dialog on top, or of the visible page, unless it is typed in a field: a box to tick
 // takes no text
 document.addEventListener("keydown", (e) => {
   if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey || !router.current) return;
   if (e.target.closest("textarea, select, [contenteditable], input:not([type=checkbox], [type=radio])")) return;
-  const input = $("input[type=search]", $$("dialog[open]").pop() || $(`#page-${router.current.page.id}`));
+  const input = $("input[type=search]", topDialog() || $(`#page-${router.current.page.id}`));
   if (!input) return;
   e.preventDefault();
   input.focus();
