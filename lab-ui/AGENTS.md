@@ -120,8 +120,9 @@ loads it.
 playground do not show. [Commands](../AGENTS.md#commands) lists what verifies a change.
 
 - `python3 lab-ui/server.py --no-open` does not open a browser. `--check` and `--list` are `make check` and `make urls`.
-- `python3 -m unittest discover -s lab-ui/tests -t lab-ui` runs the Lab UI's tests alone. The page's rules need Node
-  ([Set up your machine](../CONTRIBUTING.md#set-up-your-machine)) and are skipped without it: a skip did not pass.
+- `python3 lab-ui/tests/run.py` runs the Lab UI's tests alone, in parallel (`python3 lab-ui/tests/run.py tests.web.test_page` for one
+  module). The page's rules need Node ([Set up your machine](../CONTRIBUTING.md#set-up-your-machine)) and are skipped without it: a
+  skip did not pass.
 - `make check` needs the Docker CLI with Compose 5 or later, not a running daemon. `lab_ui/library/check.py` holds what it covers: the
   core file, the skills and their stubs, and the `CLAUDE.md` next to each `AGENTS.md`. What a catalog holds is `catalog.py check`'s.
 - A change in `lab_ui/` needs a restart of `make ui`. The page's files are read at each load.
