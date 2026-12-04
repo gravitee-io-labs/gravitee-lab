@@ -30,7 +30,8 @@ def lab_state(services, links=(), job=None, action=None, kind="playground", uid=
 
 
 class FakeLab:
-    """The Lab UI of the tests: its state is what `states` gives, the next one at each reading."""
+    """The Lab UI of the tests: its state is what `states` gives, the next one at each reading; a state that is an
+    exception is raised."""
 
     def __init__(self, *states, refuse=None):
         self.states, self.refuse, self.calls, self.reads = list(states), refuse, [], 0
@@ -39,7 +40,10 @@ class FakeLab:
         self.calls.append((method, path, body))
         if method == "GET":
             self.reads += 1
-            return self.states[min(self.reads - 1, len(self.states) - 1)]
+            found = self.states[min(self.reads - 1, len(self.states) - 1)]
+            if isinstance(found, Exception):
+                raise found
+            return found
         if self.refuse:
             raise RuntimeError(self.refuse)
         return {"id": JOB["id"]}
@@ -259,6 +263,14 @@ class Starting(Case):
             run.start(30)
         self.assertGreaterEqual(run.clock(), 30)
         self.assertIn(("POST", f"/api/jobs/{JOB['id']}/cancel", None), lab.calls, "the job is canceled before anything is removed")
+
+    def test_a_start_whose_wait_breaks_any_other_way_is_canceled_too(self):
+        for error in (RuntimeError("KeyError: 'x'"), TimeoutError("timed out")):
+            with self.subTest(error=error):
+                lab = FakeLab(lab_state({"shop": UP}), error)
+                with self.assertRaises(type(error)):
+                    attempt(lab).start(60)
+                self.assertIn(("POST", f"/api/jobs/{JOB['id']}/cancel", None), lab.calls, "the job is canceled before anything is removed")
 
     def test_a_container_that_stays_in_an_issue_while_the_job_runs_is_the_job_s_to_end(self):
         # The core's database keeps restarting and Compose waits for it: the job ends itself (jobs.STUCK) and says which
@@ -576,9 +588,11 @@ class Running(Case):
         self.assertEqual(self.removed, [True], "removed all the same")
 
     def test_what_the_server_or_docker_refuses_is_a_failure_too(self):
-        self.stub_run.return_value.start.side_effect = RuntimeError("Docker did not answer")
-        self.assertEqual(self.go(), e2e.FAILED)
-        self.assertEqual(e2e.report.call_args.args[3], "Docker did not answer")
+        for error in (RuntimeError("Docker did not answer"), TimeoutError("timed out")):   # a Lab UI that does not answer too
+            with self.subTest(error=error):
+                self.stub_run.return_value.start.side_effect = error
+                self.assertEqual(self.go(), e2e.FAILED)
+                self.assertEqual(e2e.report.call_args.args[3], str(error))
 
     def test_what_cannot_be_tried_here_is_two_and_is_said(self):
         self.stub_run.return_value.start.side_effect = e2e.Unable("Needs a license")

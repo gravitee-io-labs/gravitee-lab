@@ -256,8 +256,8 @@ class Run:
     def start(self, timeout):
         """Asks for the start as the item's button does, then waits for its job. A start the Lab UI itself says cannot happen
         here (no license, a setting to give) is Unable: nothing was tried. A container that Compose waits for and that stays
-        in an issue ends the job, which says which (jobs.STUCK). A job that outlasts the time it was given is canceled, and
-        has ended before anything is removed."""
+        in an issue ends the job, which says which (jobs.STUCK). A job whose wait ends any other way than with the job (out
+        of time, a refusal of the Lab UI, Ctrl+C) is canceled, and has ended before anything is removed."""
         item = self.unit()
         action = item.get("action") or {}
         if not action.get("enabled", True):
@@ -276,7 +276,7 @@ class Run:
             try:
                 done = self.wait(lambda state: state["job"] if state.get("job") and state["job"]["id"] == job["id"]
                                  and state["job"]["done"] else None, timeout, "the start")
-            except Failed:
+            except BaseException:
                 self.cancel(job["id"])
                 raise
             if not done["ok"]:
@@ -288,7 +288,7 @@ class Run:
             self.lab.call("POST", f"/api/jobs/{jid}/cancel")
             self.wait(lambda state: (state.get("job") or {}).get("done") or (state.get("job") or {}).get("id") != jid,
                       CANCEL_WAIT, "the end of the canceled job")
-        except (Failed, RuntimeError):   # what is removed next ends what is left of it
+        except (Failed, RuntimeError, OSError):   # what is removed next ends what is left of it
             pass
 
     def settle(self):
@@ -509,7 +509,7 @@ def _tried(lab, built, kind, uid, used, out):
         outcome, message = CANNOT, str(error)
     except Failed as error:
         outcome, message, logs = FAILED, str(error), attempt.logs()
-    except RuntimeError as error:   # what the Lab UI refused, or Docker did not answer
+    except (RuntimeError, OSError) as error:   # what the Lab UI refused or did not answer, or Docker did not answer
         outcome, message = FAILED, str(error)
     finally:
         removal = attempt.stop()
