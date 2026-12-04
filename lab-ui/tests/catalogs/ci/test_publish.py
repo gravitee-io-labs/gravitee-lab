@@ -715,13 +715,15 @@ class Publishing(Fixture):
         self.assertIn("PB04", self.out.getvalue())
 
     def test_a_registry_that_cannot_be_asked_about_a_version_is_not_taken_for_one_that_has_none(self):
-        def refusing(argv, timeout, cwd):
-            if argv[:4] == ["docker", "buildx", "imagetools", "inspect"]:
-                return 1, "", "ERROR: failed to do request: Head https://ghcr.io/v2/acme/lab-hub/bakery-web/manifests/1.2.0: net/http: TLS handshake timeout"
-            return self.registry(argv, timeout, cwd)
-        self.assertEqual(self.publish([f"{PREFIX}/bakery-web"], ref="refs/tags/v1.2.0", runner=refusing), 2)
-        self.assertIn("the registry could not be asked about", self.err.getvalue())
-        self.assertEqual(self.registry.builds(), [])
+        for version in ("1.2.0", "1.0.404"):  # 404 in the reference the error repeats is no answer of the registry
+            with self.subTest(version=version):
+                def refusing(argv, timeout, cwd):
+                    if argv[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                        return 1, "", f"ERROR: failed to do request: Head https://ghcr.io/v2/acme/lab-hub/bakery-web/manifests/{version}: net/http: TLS handshake timeout"
+                    return self.registry(argv, timeout, cwd)
+                self.assertEqual(self.publish([f"{PREFIX}/bakery-web"], ref=f"refs/tags/v{version}", runner=refusing), 2)
+                self.assertIn(f"the registry could not be asked about {PREFIX}/bakery-web:{version}", self.err.getvalue())
+                self.assertEqual(self.registry.builds(), [])
 
     def test_a_package_that_does_not_exist_yet_may_be_answered_with_a_refusal_of_access(self):
         def first_time(argv, timeout, cwd):

@@ -508,7 +508,7 @@ def inspect(reference: str, runner: Optional[Callable]) -> Optional[Info]:
     code, out, said = run_docker(["docker", "buildx", "imagetools", "inspect", "--format", "{{json .}}", reference], timeout=120,
                                  runner=runner)
     if code != 0:
-        if re.search(r"not found|manifest unknown|name unknown|no such manifest|404|denied|unauthorized", said or "", re.I):
+        if re.search(r"not found|manifest unknown|name unknown|no such manifest|denied|unauthorized", said or "", re.I):
             return None
         raise Unavailable(f"the registry could not be asked about {report.printable(reference)}: "
                           + (" ".join(report.printable(line) for line in tail(said or out, 2)) or f"exit {code}"))

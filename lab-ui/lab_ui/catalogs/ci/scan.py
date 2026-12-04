@@ -65,7 +65,7 @@ SAVE_TIMEOUT = 900
 SCAN_TIMEOUT = 900
 DB_TIMEOUT = 600
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")
-NOT_THERE = re.compile(r"not found|manifest unknown|name unknown|no such manifest|404", re.I)
+NOT_THERE = re.compile(r"not found|manifest unknown|name unknown|no such manifest", re.I)
 HARDENED = ["--rm", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=2g", "--cap-drop", "ALL", "--security-opt",
             "no-new-privileges", "--pids-limit", "256", "--memory", "6g", "-e", "HOME=/tmp"]
 
