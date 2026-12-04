@@ -278,14 +278,14 @@ function list(kind, title, noun) {
   // meanwhile is kept instead.
   let before = null;
 
-  function actions(x) {
+  // `stuck`: the row's start warning (startWarning)
+  function actions(x, stuck) {
     // A playground's row opens its page, in every state. An add-on or a setup with a running container opens its consoles
     const open = kind === "playground" ? `<a class="btn" href="#/playgrounds/${esc(x.id)}" aria-label="Open ${esc(x.name)}">Open</a>`
       : x.up ? openButton(x.links, `${kind}:${x.id}`, { text: true }) : "";
+    // The warning has its slot just before the Start, kept when it is empty, so that every row's buttons stand in the same places.
     // Add-ons and playgrounds have settings, setups none: a row without keeps the slot of the key, as it keeps the
     // menu's when that has nothing to offer
-    // The warning has its slot just before the Start, kept when it is empty, so that every row's buttons stand in the same places
-    const stuck = startWarning(x);
     return `${open}<span class="warn-slot">${stuck ? stuck.html : ""}</span>${itemButton(x)}
       <span class="row-icons">${fileButtons(x, kind !== "setup")}
         ${more(x).length ? `<button class="icon-btn" data-more data-tip="More" aria-label="${esc(`More for ${x.name}`)}" aria-haspopup="true">${icon("more")}</button>` : GAP}</span>`;
@@ -298,7 +298,7 @@ function list(kind, title, noun) {
   // stops or turns off: noteBadge), as the Dashboard says them; and its actions, beside the State they change. The toggle is named for
   // the item and says whether its detail is open (drawRows).
   function row(x) {
-    const from = sourceName(sourceOf(x));
+    const from = sourceName(sourceOf(x)), stuck = startWarning(x);
     return `<button type="button" class="s-toggle" data-toggle aria-label="${esc(x.name)}" aria-controls="detail-${esc(x.id.replace(/\W/g, "-"))}" aria-keyshortcuts="S">${icon("chevron")}</button>
       <span class="list-main">
         <strong class="list-name" data-tip="${esc(x.name)}" data-tip-cut>${esc(x.name)}</strong>
@@ -306,8 +306,8 @@ function list(kind, title, noun) {
         <span class="list-sub"><span class="list-desc" data-tip="${esc(x.description)}" data-tip-cut>${esc(x.description)}</span></span></span>
       <span class="list-col col-from" data-tip="${esc(from)}" data-tip-cut>${esc(from)}</span>
       <span class="list-col col-cat" data-tip="${esc(x.category)}" data-tip-cut>${esc(x.category)}</span>
-      <span class="list-state">${itemState(x)}${startWarning(x)?.own ? "" : noteBadge(x)}</span>
-      <span class="list-actions">${actions(x)}</span>`;
+      <span class="list-state">${itemState(x)}${stuck?.own ? "" : noteBadge(x)}</span>
+      <span class="list-actions">${actions(x, stuck)}</span>`;
   }
 
   // The items the filters keep, in the server's order: by name
