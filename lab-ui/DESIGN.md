@@ -745,7 +745,7 @@ its catalog have the Start or Stop of their item, as the lists' rows have.
   in its tooltip; the picker when several are linked), the state of the environment's gateway here in the Status column
   (`environmentStatus`, `gatewayCell`: the Gravitee Cloud page's words), and in the last column the environment's one action when it is
   no start or stop of the gateway (*Set up*, *Create gateway*, a token), else *Open console*. Under it, a muted row (`.dash-idle`,
-  `.dash-local`, its dot under the name above) says *This machine*: API Management's local services, *Not used*, their dot saying
+  its dot under the name above) says *This machine*: API Management's local services, *Not used*, their dot saying
   whether they run, their consoles while they do. The other products' rows are unchanged. The lean head's *Start all* and *Stop all*
   follow it (`state.core.start`, `state.core.stop`): *Start all* asks `GET /api/core/plan`, then always confirms (*Starts*, *Serves*
   with the environment, *Not started* with the server's reason after its pills), then sends `POST /api/stack/start {core: true,
@@ -928,7 +928,7 @@ its catalog have the Start or Stop of their item, as the lists' rows have.
     reads `docker system df` and Docker's versions again. Docker's data is the slowest answer: the figure says "Loading" until the server has
     it. It is a line of words, no chart and no bar: what Docker stores changes slowly and is seldom what a person came for, so the strip fits one row from 1260 px of page and the figure is in the strip,
     not in the folded line.
-  - *What weighs most*: the label of CPU and of Memory has the information mark and opens a popover (`.dash-weigh`, written by `paintValues`
+  - *What weighs most*: the label of CPU and of Memory has the information mark and opens a popover (`data-top`, written by `paintValues`
     from each sample's `top`, the load of each container): "Heaviest containers", the five that take most of the memory, or of the CPU as
     a share of the cores, each with what it takes, and for the memory what is left of Docker's ("3.6 GB left in Docker"). It answers what to
     stop to make room. A container is named as the Containers page names it (`Management API (API Management)`). With no container running

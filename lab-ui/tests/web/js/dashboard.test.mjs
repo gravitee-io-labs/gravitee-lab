@@ -1386,7 +1386,7 @@ test("Resources unfolded is one row: the load, the memory, what Docker stores, a
 });
 
 // The popover of a label: what it says, one line for each container, and the memory's what is left of Docker's
-const weigh = (id) => tipOf(block(id).querySelector(".dash-weigh .tip-btn"));
+const weigh = (id) => tipOf(block(id).querySelector("[data-top] .tip-btn"));
 const sample = (more) => ({ cpu_percent: 4.1, memory_used: 4.9 * 2 ** 30, containers: 3, at: 5, ...more });
 
 test("the label of the load names the containers that weigh most, the heaviest first, and what is left of Docker's memory", async () => {
@@ -1395,7 +1395,7 @@ test("the label of the load names the containers that weigh most, the heaviest f
   stream().send(sample({ top: [{ name: "gio-redis", cpu: 0.1, memory: 100 * 2 ** 20 }, { name: "gio-elasticsearch", cpu: 2, memory: 1.3 * 2 ** 30 }, { name: "gio-gateway", cpu: 9, memory: 800 * 2 ** 20 }] }));
   assert.deepEqual(weigh("memory"), ["Heaviest containers", "gio-elasticsearch 1.3 GB", "gio-gateway 800 MB", "gio-redis 100 MB", "2.8 GB left in Docker"]);
   assert.deepEqual(weigh("cpu"), ["Heaviest containers", "gio-gateway 9.0%", "gio-elasticsearch 2.0%", "gio-redis 0.1%"], "the CPU's by what each uses of the cores");
-  assert.equal(block("memory").querySelector(".dash-weigh .tip-btn").tag, "button", "a stop of the keyboard");
+  assert.equal(block("memory").querySelector("[data-top] .tip-btn").tag, "button", "a stop of the keyboard");
   stream().send(sample({ top: [] }));
   assert.equal(weigh("cpu")[0], "Nothing runs");
   dashboardPage.hide();

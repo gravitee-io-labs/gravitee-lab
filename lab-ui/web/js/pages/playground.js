@@ -620,7 +620,7 @@ function prep(item) {
 function reading(item) {
   const accounts = accountsHtml(item);
   if (!item.guide && !accounts) return "";
-  return `<div class="card pg-workspace pg-read ${accounts ? "" : "alone"}" data-id="${esc(item.id)}">
+  return `<div class="card pg-read ${accounts ? "" : "alone"}" data-id="${esc(item.id)}">
       <article class="guide" id="pg-guide">${loading("Loading")}</article>
       ${accounts ? `<aside class="pg-side">${accounts}</aside>` : ""}
     </div>`;

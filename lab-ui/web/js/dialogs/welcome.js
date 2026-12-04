@@ -138,7 +138,7 @@ function railHtml() {
       <span class="welcome-mark">${mark(id, i, step)}</span>
       <span class="welcome-step-text"><strong>${esc(title(id))}</strong><span>${esc(step.line)}</span></span></button></li>`;
   }).join("");
-  return `<button type="button" class="welcome-step guide" data-step="guide"${current === "guide" ? ' aria-current="step"' : ""}>
+  return `<button type="button" class="welcome-step" data-step="guide"${current === "guide" ? ' aria-current="step"' : ""}>
       <span class="welcome-mark">${icon("book")}</span><span class="welcome-step-text"><strong>How it works</strong><span>Layers, Start and Stop, pages</span></span></button>
     <ol class="welcome-steps">${items}</ol>`;
 }

@@ -69,6 +69,7 @@ test("a first visit opens on your machine, and a line in red locks what follows:
   const column = dialog.querySelector(".welcome-rail-steps");
   assert.deepEqual(column.children.filter((child) => child.tag).map((child) => child.getAttribute("data-step") || child.getAttribute("class")), ["guide", "welcome-steps"],
     "How it works first, apart: it is not a step");
+  assert.equal(step("guide").getAttribute("class"), "welcome-step", "a step of the rail, which the guide's reading styles do not touch");
   for (const locked of rail().slice(1)) assert.deepEqual([locked.getAttribute("aria-disabled"), locked.getAttribute("data-why")], ["true", "Fix your machine first"]);
   assert.equal(step("machine").getAttribute("aria-current"), "step");
   assert.equal(text(body.querySelector(".machine-summary")), "The platform cannot start until the line in red is fixed");
