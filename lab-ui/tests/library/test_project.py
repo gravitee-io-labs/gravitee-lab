@@ -379,8 +379,8 @@ class Build(AsOwn):
             {"key": "KAZOO_DESK_THEME", "default": None, "required": True, "comment": "Light or dark",
              "secret": False}])
         self.assertEqual(self.project["addons"]["kazoo"]["settings"], [])   # KAZOO_VERSION belongs to Images
-        # A personal access token is a secret, a name with PAT inside a word is not; and so is every name the catalog check
-        # takes for a secret
+        # A personal access token is a secret, as is every name the catalog check takes for one (PASSWD, PASSPHRASE, APIKEY);
+        # a name with PAT inside a word is not
         given, secret = inputs(), {"AZURE_ARTIFACTS_PAT": True, "GITHUB_PAT_READ": True, "GH_PAT": True, "PAT": True, "KAZOO_PATH": False,
                                    "ID_PATTERN": False, "NGROK_AM_PATHS": False, "X_PATCH": False, "COMPAT_MODE": False,
                                    "ACME_DB_PASSWD": True, "VAULT_PASSPHRASE": True, "OPENAI_APIKEY": True}
