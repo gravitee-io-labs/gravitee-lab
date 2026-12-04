@@ -1,9 +1,8 @@
 // The pieces of a form in a dialog, shared by the dialogs that ask something of a person: the dialog of one form or of the steps of a wizard
 // (dialogOf), the short form (formDialog), a field with its label and the information mark of its term (field) and the line under the
 // fields (note). A form stays open until the server answered, so that a refusal shows in it, and Cancel stays live while a request is at
-// work: what the request did stays done, and its answer is dropped, a refusal said in a toast; what was typed as a secret goes as the
-// dialog closes. The Gravitee Cloud dialogs (platform.js) and those of the catalogs
-// are made of them.
+// work: what the request did stays done and is said, a refusal in a toast, but nothing more is done on the strength of it. What was typed
+// as a secret goes as the dialog closes. The Gravitee Cloud dialogs (platform.js) and those of the catalogs are made of them.
 
 import { $, $$, esc, icon, store } from "../core.js";
 import { actionButton, paintActions, tipHtml, setOff, toast } from "../components/ui.js";
@@ -25,10 +24,11 @@ function showSecret(eye, shown) {
 // A dialog of forms, one shown at a time: a short form, or the steps of a wizard, which stay in one dialog that is never closed between
 // them. A panel is a form: its fields, the line of a refusal, Cancel and the button of its action, which says it at work (`action`:
 // `key`, `verb`, `label`). `submit(live)` sends it and throws the server's words on a refusal, `live()` saying whether the dialog is still
-// the one it was sent from; once it is sent the dialog closes, unless the
-// panel `stays` (a step that leads to the next), and `after(answer)` runs. `lacks()` says what it lacks beyond its required fields, in
-// the words of the button's title, or nothing. `closed()` runs however the dialog closed. A `large` dialog has the head of the large
-// ones (its title, the `steps` of a wizard, the cross) and one footer under a body that takes the height left.
+// the one it was sent from; once it is sent the dialog closes, unless the panel `stays` (a step that leads to the next), and
+// `after(answer, stay)` runs, `stay` false when the dialog was closed meanwhile: it then says what was done and tells the pages, and goes no
+// further (no next step, nothing started). `lacks()` says what it lacks beyond its required fields, in the words of the button's title, or
+// nothing. `closed()` runs however the dialog closed. A `large` dialog has the head of the large ones (its title, the `steps` of a wizard,
+// the cross) and one footer under a body that takes the height left.
 export function dialogOf(id, panels, { large = false, steps = [], closed = () => {} } = {}) {
   const dialog = document.createElement("dialog");
   dialog.className = large ? "platform-dialog platform-wizard" : "create-dialog platform-dialog";
@@ -67,10 +67,10 @@ export function dialogOf(id, panels, { large = false, steps = [], closed = () =>
       sending = true;
       try {
         const answer = await busy(part.action.key, part.action.verb, part.submit(live));
-        store.refresh();   // a platform, a token or a gateway changed what the pages say, even when the person left
-        if (!live()) return;
-        if (!part.stays) dialog.close();
-        part.after(answer);
+        store.refresh();   // a platform, a token or a gateway changed what the pages say
+        const stay = live();
+        if (stay && !part.stays) dialog.close();
+        part.after(answer, stay);
       } catch (err) {
         if (!live()) {
           toast(err.message, true);

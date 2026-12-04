@@ -916,10 +916,10 @@ function drawNew() {
 
 const openForm = formDialog("catalog-new", NEW_FIELDS, { key: "new:catalog", verb: "create", label: "Create" },
   () => api("/api/catalogs/new", { name: $("#catalog-new-name").value.trim() }),
-  async (answer) => {
+  async (answer, stay) => {
     toast("Created");
     await store.refresh();
-    reveal(answer.catalog.id);
+    if (stay) reveal(answer.catalog.id);
   }, () => ($("#catalog-new-name").value.trim() ? "" : "Enter a name"));
 
 $("#catalog-task").addEventListener("input", drawNew);
