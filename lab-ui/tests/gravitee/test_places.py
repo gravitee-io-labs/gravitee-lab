@@ -337,7 +337,7 @@ class Compatibility(Places):
 
     def test_a_seed_of_its_own_is_off_for_every_place_and_says_so_first(self):
         # Hotels brings its own seed code, Later reads a token in its seed data, Bank would also need Access Management
-        notes = {"hotels": [trust.SEED_OWN], "later": [trust.SEED_TOKEN], "bank": ["Another note", trust.SEED_OWN]}
+        notes = {"hotels": [trust.line("N01")], "later": [trust.line("N02")], "bank": ["Another note", trust.line("N01")]}
         project = {**JUDGED, "playgrounds": {pid: {**one, "verdict": {"notes": notes[pid]}}
                                              for pid, one in JUDGED["playgrounds"].items()}}
         self.create(DEV, "lab", platform="my-account")
@@ -512,9 +512,9 @@ class SeedEnv(Places):
     def test_a_seed_of_its_own_or_one_that_reads_a_token_gets_none(self):
         # Before the token is read: it never is held for a seed that must not have it
         read = self.patch(platforms, "cloud_token", side_effect=AssertionError("the token was read"))
-        for notes, why in (([trust.SEED_OWN], "Brings its own seed code"), ([trust.SEED_TOKEN], "Seed data reads a token"),
-                           ([trust.SEED_TOKEN, trust.SEED_OWN], "Brings its own seed code"),
-                           (["Some of its addresses are not on this machine, so they are not opened", trust.SEED_TOKEN],
+        for notes, why in (([trust.line("N01")], "Brings its own seed code"), ([trust.line("N02")], "Seed data reads a token"),
+                           ([trust.line("N02"), trust.line("N01")], "Brings its own seed code"),
+                           (["Some of its addresses are not on this machine, so they are not opened", trust.line("N02")],
                             "Seed data reads a token")):
             with self.subTest(notes=notes), self.assertRaisesRegex(ValueError, f"^Bank cannot go to a place: {why}$"):
                 places.seed_env(PROJECT, f"my-account/{DEV}", {"name": "Bank", "verdict": {"notes": notes}})

@@ -54,7 +54,7 @@ from pathlib import Path
 from .. import paths
 from ..docker import images
 from ..library import moves, project
-from . import contribute, defaults, kept, manifest, meta as block, moving, registry, resolve, service, standard
+from . import contribute, defaults, kept, manifest, meta as block, moving, registry, resolve, service, standard, trust
 from . import store as bare
 from .moving import STUCK, _rel, _slug
 from .registry import CatalogError
@@ -216,7 +216,7 @@ def _shared(carried, units, ns):
     a setting is a catalog's own when it starts with its id), and with it the person who imports them sees what they read."""
     inputs = project.loaded()[1]
     core = {one["key"] for one in (inputs.get("variables") or {}).get(paths.CORE_FILE, [])}
-    mine = f"{ns.upper().replace('-', '_')}_"
+    mine = trust.env_name(ns) + "_"
     names = set()
     for kind, uid in carried:
         file = units[kind][uid]["file"]
@@ -224,7 +224,7 @@ def _shared(carried, units, ns):
         names |= set((inputs.get("references") or {}).get(file) or ())
         names |= set((inputs.get("seed_references") or {}).get(file) or ())
     return sorted(name for name in names if name not in core and not name.startswith(mine)
-                  and not name.endswith(("_VERSION", "_REGISTRY", "_PULL_POLICY")))
+                  and not name.endswith(trust.IMAGE_SETTINGS))
 
 
 def _catalog_yml(text, gathered):

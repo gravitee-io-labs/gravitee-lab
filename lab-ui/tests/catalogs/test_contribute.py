@@ -1222,6 +1222,9 @@ class Copied(Seam):
         answer = self.share("local/demo", "lab-new", "playground", True)
         self.assertEqual(answer["renames"], [{"from": "TEAM_NOTES_LEVEL", "to": "LAB_NEW_NOTES_LEVEL"}],
                          "a setting that names no item is left as it is")
+        text = "services:\n  notes-app:\n    environment: {A: \"${TEAM_NOTES_LEVEL}\", B: \"${LAB_NEW_NOTES_URL}\"}\n"
+        self.assertEqual(contribute._renames([("addon", "notes", contribute.Copy({}, text, text, []))], "lab--new"),
+                         {"TEAM_NOTES_LEVEL": "LAB_NEW_NOTES_LEVEL"}, "the prefix T20 gives the catalog: dashes are one underscore")
         (self.root / contribute.RENAMES).write_text("not json")   # an edit gone wrong: kept aside, not overwritten
         self.share("local/demo", "lab-new", "playground")
         self.assertEqual(len(list(self.root.glob(contribute.RENAMES + ".bad-*"))), 1)

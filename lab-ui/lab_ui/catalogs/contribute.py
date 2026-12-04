@@ -1292,12 +1292,7 @@ def rewritten(before, after, changed, name, what="its private label and whose co
         raise CatalogError("label_failed", NOT_WRITTEN.format(name=name, what=what), 409)
 
 
-IMAGE_SETTINGS = ("_VERSION", "_REGISTRY", "_PULL_POLICY")   # what any item may read under any name (T20): never renamed
 RENAMES = f"{paths.LAB_DIR}/renames.json"   # {"kind:id in the catalog": {old: new}}: the settings a share renamed, until the item is used
-
-
-def _prefix(ns) -> str:
-    return ns.upper().replace("-", "_") + "_"
 
 
 def _reads(kind, slug, copy):
@@ -1317,12 +1312,12 @@ def _renames(items, to) -> Dict[str, str]:
     inputs = projects.loaded()[1]
     core = {one["key"] for one in (inputs.get("variables") or {}).get(paths.CORE_FILE, [])}
     shared = {name for names in (inputs.get("shared_settings") or {}).values() for name in names or ()}
-    prefix = _prefix(to)
+    prefix = trust.env_name(to) + "_"
     tokens = sorted({slug.upper().replace("-", "_") for _, slug, _ in items}, key=len, reverse=True)
     found = {}
     for kind, slug, copy in items:
         for name in sorted(_reads(kind, slug, copy)):
-            if name.startswith(prefix) or name.endswith(IMAGE_SETTINGS) or name in core or name in shared:
+            if name.startswith(prefix) or name.endswith(trust.IMAGE_SETTINGS) or name in core or name in shared:
                 continue
             starts = [hit.start(1) for token in tokens for hit in re.finditer(rf"(?:^|_)({re.escape(token)})_", name)]
             if starts:

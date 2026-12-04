@@ -1767,7 +1767,7 @@ class Deploying(Deploys):
 
     def test_a_seed_of_its_own_does_not_go_to_a_place(self):
         self.ready()
-        self.refuse_the_seed(trust.SEED_OWN)
+        self.refuse_the_seed(trust.line("N01"))
         with self.assertRaisesRegex(ValueError, f"^Hotels cannot go to {re.escape(DEVELOPMENT)}: Brings its own seed code$"):
             self.deploy()
         self.jobs.start.assert_not_called()
@@ -1775,7 +1775,7 @@ class Deploying(Deploys):
 
     def test_seed_data_that_reads_a_token_does_not_go_to_a_place_either(self):
         self.ready()
-        self.refuse_the_seed(trust.SEED_TOKEN)
+        self.refuse_the_seed(trust.line("N02"))
         with self.assertRaisesRegex(ValueError, ": Seed data reads a token$"):
             self.deploy()
 
@@ -1783,7 +1783,7 @@ class Deploying(Deploys):
         # Even when the place is not asked (a record is older than the policy's word), the seed is never given the token
         self.ready()
         self.patch(playgrounds, "_cannot")
-        self.refuse_the_seed(trust.SEED_OWN)
+        self.refuse_the_seed(trust.line("N01"))
         self.deploy()
         job, calls = self.execute()
         self.assertFalse(job.ok)
@@ -1795,7 +1795,7 @@ class Deploying(Deploys):
         self.ready()
         self.record(PLACE, "APIs")
         self.state = on(self.project, playground="hotels")
-        self.refuse_the_seed(trust.SEED_OWN)
+        self.refuse_the_seed(trust.line("N01"))
         playgrounds.delete_place(self.project, "hotels", PLACE)
         job, calls = self.execute()
         self.assertFalse(job.ok)

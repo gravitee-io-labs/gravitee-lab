@@ -71,8 +71,9 @@ LOCAL_HOSTS = ("localhost", "127.0.0.1", "[::1]", "host.docker.internal")   # wh
 PINNED = re.compile(r"[0-9a-f]{40}(?::.*)?")   # what follows the # of a remote build context (T18)
 # The build keys a unit may use (T18), and no other: a key that is not here reaches beyond the build (ssh, secrets, the
 # cache, network, entitlements, tags, privileged), or takes the Dockerfile from the file (dockerfile_inline), or is one that a
-# later Compose adds. The list is default-deny, and the CI stage that builds (BD02) holds the same one
+# later Compose adds. The list is default-deny, and the CI stage that builds (BD02) refuses the same keys (build_extras)
 BUILD_KEYS = ("context", "dockerfile", "args", "target", "labels")
+IMAGE_SETTINGS = ("_VERSION", "_REGISTRY", "_PULL_POLICY")   # the ends of a setting any unit may read under any name (T20)
 
 # The reason lines of 8.3. A rule with several lines yields each that holds, except T06 and T26, which yield the first. `class`
 # P, H, or N (a restriction that does not block).
@@ -164,8 +165,6 @@ FIXES = {
            "declare a gateway.",
     "N05": "Name one of the unit's own services, and not its seed, in `x-gravitee.terminal`.",
 }
-SEED_OWN = "Brings its own seed code"   # N01: why a place other than This machine is off for a playground (places.seed_env)
-SEED_TOKEN = "Seed data reads a token"   # N02: the same for seed data that reads a token
 NOT_OFFERED = "Not offered by this catalog"   # why the terminal pane and the run buttons are disabled (N05)
 SHOWN = 3   # names a line spells out before it counts the rest
 SOURCE_CUT = 120   # the address of a build, as the preview shows it
@@ -221,7 +220,7 @@ def _repository(image):
     return name[:len(name) - len(last)] + last.split(":")[0]
 
 
-def _env_name(text):
+def env_name(text):
     """A namespace or a unit name as a setting prefix writes it: acme-hub -> ACME_HUB."""
     return re.sub(r"[^A-Z0-9]+", "_", str(text).upper()).strip("_")
 
@@ -873,11 +872,11 @@ def elevations(service, roots=None, realpath=None, home=None, members=None):
 # What a unit adds to a service it does not own, and what it reads
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _added(value, theirs):
+def added(value, theirs):
     """Whether a definition holds something that none of these, the ones merged into it, holds: key by key in a mapping,
     item by item in a list."""
     if isinstance(value, dict):
-        return any(_added(v, [t[k] for t in theirs if isinstance(t, dict) and k in t]) for k, v in value.items())
+        return any(added(v, [t[k] for t in theirs if isinstance(t, dict) and k in t]) for k, v in value.items())
     if isinstance(value, list):
         return any(not any(isinstance(t, list) and item in t for t in theirs) for item in value)
     return value not in theirs
@@ -887,7 +886,7 @@ def _delta(value, theirs):
     """What a definition adds to the ones merged into it, in the shape it was written."""
     if isinstance(value, dict):
         return {k: _delta(v, [t[k] for t in theirs if isinstance(t, dict) and k in t])
-                for k, v in value.items() if _added(v, [t[k] for t in theirs if isinstance(t, dict) and k in t])}
+                for k, v in value.items() if added(v, [t[k] for t in theirs if isinstance(t, dict) and k in t])}
     if isinstance(value, list):
         return [item for item in value if not any(isinstance(t, list) and item in t for t in theirs)]
     return value
@@ -904,15 +903,15 @@ def overlays(raw, core_names, included=()):
         sources = [t[name] for t in theirs if isinstance(t.get(name), dict)]
         if not isinstance(definition, dict) or name not in core_names and not sources:
             continue
-        added = {}
+        adds = {}
         for key, value in definition.items():
             if key == "networks" and value in ({"default": None}, ["default"]):
                 continue
             above = [source[key] for source in sources if key in source]
-            if _added(value, above):
-                added[key] = _delta(value, above)
-        if added:
-            found[name] = added
+            if added(value, above):
+                adds[key] = _delta(value, above)
+        if adds:
+            found[name] = adds
     return found
 
 
@@ -1029,7 +1028,7 @@ def empty_surface():
     return {"builds": [], "ports": [], "core": [], "reads": [], "plugins": [], "seed": None, "uses_machine": []}
 
 
-def _verdict(reasons=(), notes=(), surface=None, codes=(), name=""):
+def verdict(reasons=(), notes=(), surface=None, codes=(), name=""):
     return {"state": "blocked" if reasons else "ok", "reasons": list(dict.fromkeys(reasons)),
             "notes": list(dict.fromkeys(notes)), "surface": surface if surface is not None else empty_surface(),
             "codes": list(dict.fromkeys(codes)), "name": _clean(name, NAME_CUT + 20)}
@@ -1067,13 +1066,13 @@ def combine(verdicts):
     with the unit they are about. The surface is the sum of all of them, the surface of a start."""
     items = [v for v in verdicts if isinstance(v, dict)]
     if not items:
-        return _verdict()
+        return verdict()
     own, codes, reasons = items[0], list(items[0].get("codes") or ()), list(items[0].get("reasons") or ())
     for other in items[1:]:
         if other.get("state") == "blocked":
             reasons.append(line("T25", name=other.get("name") or "a unit"))
             codes.append("T25")
-    return _verdict(reasons, own.get("notes") or (), sum_surfaces([v.get("surface") or empty_surface() for v in items]),
+    return verdict(reasons, own.get("notes") or (), sum_surfaces([v.get("surface") or empty_surface() for v in items]),
                     codes, own.get("name", ""))
 
 
@@ -1378,15 +1377,15 @@ class _Run:
     def settings(self):
         """T20: the settings the unit reads that are not its own."""
         context = self.context
-        mine = [f"{_env_name(context['ns'])}_"] if context.get("ns") else []
+        mine = [f"{env_name(context['ns'])}_"] if context.get("ns") else []
         if context.get("listed"):   # a listed catalog's unit also reads the settings that start with the id of the items it brings (ACME_SHOP_ for a unit named acme-shop)
-            mine += [f"{_env_name(n)}_" for n in [_unit_name(self.unit.get("id")), *as_list(context.get("closure_names"))] if n]
+            mine += [f"{env_name(n)}_" for n in [_unit_name(self.unit.get("id")), *as_list(context.get("closure_names"))] if n]
         shared = {n for n in as_list(context.get("shared_settings")) if isinstance(n, str)}
         core = {n for n in as_list(context.get("core_variables")) if isinstance(n, str)}
         names, defined = {n for n in as_list(self.unit.get("references")) if isinstance(n, str)}, self.defined()
         # A seed reads the environment of its own container, which the unit's file defines: a name it defines there is its own
         names |= {n for n in as_list(self.unit.get("seed_references")) if isinstance(n, str) and n not in defined}
-        foreign = [n for n in names if not (n.startswith(tuple(mine)) or n.endswith(("_VERSION", "_REGISTRY", "_PULL_POLICY"))
+        foreign = [n for n in names if not (n.startswith(tuple(mine)) or n.endswith(IMAGE_SETTINGS)
                                             or n in core or n in shared)]
         if foreign:   # what is really set here comes first: it is what would leak
             self.say("T20", names=_spelled(sorted(foreign, key=lambda n: (n not in self.env, n))))
@@ -1519,7 +1518,7 @@ class _Run:
         if not context.get("listed"):   # a listed catalog's settings are implied by the configuration
             # the shared ones it declares, and a setting of this machine that only its namespace lets it read: T20 passes a name
             # that starts with the namespace, so a catalog named like what the person keeps in .env (openai, gemini) is shown
-            mine = f"{_env_name(context['ns'])}_" if context.get("ns") else None
+            mine = f"{env_name(context['ns'])}_" if context.get("ns") else None
             found["reads"] += sorted(_clean(n, NAME_CUT + 20) for n in names if n in as_list(context.get("shared_settings"))
                                      or mine and n.startswith(mine) and n in self.env)
         if self.kind == "playground" and self.seeds():
@@ -1530,7 +1529,7 @@ class _Run:
         """The verdict."""
         name = self.unit.get("name") or ""
         if self.context.get("screened"):
-            return _verdict(self.context["screened"], (), None, ["T19"], name)
+            return verdict(self.context["screened"], (), None, ["T19"], name)
         if self.config is not None:
             self.scan()
             self.host()
@@ -1543,7 +1542,7 @@ class _Run:
         if self.local:   # a unit of this machine is not blocked by the policy: only its restrictions and its surface remain
             self.lines = {}
         codes = sorted(self.lines, key=_number)
-        return _verdict([line for code in codes for line in self.lines[code]],
+        return verdict([line for code in codes for line in self.lines[code]],
                         self.notes() if self.config is not None else (),
                         self.surface() if self.config is not None else None, codes, name)
 
@@ -1560,5 +1559,5 @@ def judge(unit, unit_config, core_config, own, overlaid, roots, env, context):
     try:
         return _Run(unit, unit_config, core_config, own, overlaid, roots, env, context).run()
     except Exception as error:   # noqa: BLE001 hostile input blocks one unit, it never breaks the project
-        return _verdict([line("T27", last=f"unexpected {type(error).__name__}")], (), None, ["T27"],
+        return verdict([line("T27", last=f"unexpected {type(error).__name__}")], (), None, ["T27"],
                         as_dict(unit).get("name") or "")

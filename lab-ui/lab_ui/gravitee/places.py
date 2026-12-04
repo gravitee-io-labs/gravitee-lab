@@ -124,7 +124,7 @@ def seed_refused(playground):
     that nobody checked it with, and the Lab cannot see what it does with it. Every place other than This machine is off
     for such a playground, with this reason."""
     notes = (playground.get("verdict") or {}).get("notes") or []
-    return next((line for line in (trust.SEED_OWN, trust.SEED_TOKEN) if line in notes), None)
+    return next((line for line in (trust.line("N01"), trust.line("N02")) if line in notes), None)
 
 
 def _cannot(project, offers, kind):

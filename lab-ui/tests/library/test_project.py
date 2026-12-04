@@ -1765,6 +1765,7 @@ class Needs(Case):
         mine = built["addons"]["local/uses"]
         self.assertEqual([need["reason"] for need in mine["needs_catalogs"]], ["missing"])
         self.assertEqual(built["problems"], [], "it loaded: a missing include is not a problem of its file")
+        self.assertEqual(mine["verdict"], trust.verdict(name=mine["name"]), "not judged: ok, with nothing to say")
         self.assertNotIn(mine["file"], inputs["configs"])
         self.assertIn(mine["file"], inputs["raw"])
 
@@ -2419,14 +2420,14 @@ class Own(Case):
                                      .replace("build: ../../../../../seeder", "build: ./seed"))
         self.assertEqual(found["verdict"]["notes"], [trust.line("N01")])
         self.assertEqual((found["blocked"], found["verdict"]["state"], found["verdict"]["reasons"]), (None, "ok", []))
-        self.assertEqual(places.seed_refused(found), trust.SEED_OWN)
+        self.assertEqual(places.seed_refused(found), trust.line("N01"))
         self.assertEqual(found["verdict"]["surface"]["seed"], "custom")
 
     def test_a_personal_playground_whose_seed_data_reads_a_token_is_refused_it_and_not_blocked(self):
         inputs, found = self.sandbox(seed={"apim/token.txt": "token=${APIM_TOKEN}\n"})
         self.assertEqual(inputs["seed_references"][found["file"]], ["APIM_TOKEN", "SANDBOX_BACKEND_URL"])
         self.assertEqual((found["verdict"]["notes"], found["blocked"]), ([trust.line("N02")], None))
-        self.assertEqual(places.seed_refused(found), trust.SEED_TOKEN)
+        self.assertEqual(places.seed_refused(found), trust.line("N02"))
         # A personal access token is one too, a name with PAT inside a word is not
         for name, notes in (("GH_PAT", [trust.line("N02")]), ("PAT", [trust.line("N02")]), ("SANDBOX_PATTERN", [])):
             with self.subTest(name):
@@ -2442,7 +2443,7 @@ class Own(Case):
                     shutil.rmtree(case.root / ".lab/catalogs/fixture" / sub, True)
             inputs, built = read(self, local=("scratch",), more=more)
             found = built["playgrounds"]["local/sandbox"]
-            self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.SEED_TOKEN, None))
+            self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.line("N02"), None))
 
     def test_a_seed_the_screen_cannot_read_whole_is_a_seed_that_may_read_the_token(self):
         for name, make in (("a link", lambda folder, outside: (folder / "seed" / "apim" / "link").symlink_to(outside)),
@@ -2459,7 +2460,7 @@ class Own(Case):
                 if name == "a link":
                     self.assertEqual(places.seed_refused(found), None, "a link in it is skipped, as for a catalog: what it leads to is not read")
                 else:
-                    self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.SEED_TOKEN, None))
+                    self.assertEqual((places.seed_refused(found), found["blocked"]), (trust.line("N02"), None))
 
     def test_the_services_of_a_personal_unit_are_the_aggregate_s_and_its_alone_configuration_is_only_for_its_notes(self):
         inputs, found = self.sandbox()
