@@ -5,13 +5,14 @@ receives it does: what it holds, what it leaves out, and a Compose file that Com
 
 import base64
 import io
+import re
 import shutil
 import subprocess
 import tempfile
 import zipfile
 from pathlib import Path
 
-from lab_ui import paths
+from lab_ui import paths, products
 from lab_ui.catalogs import standalone
 from lab_ui.docker import compose, envfiles
 from lab_ui.library import check, files, project
@@ -141,6 +142,13 @@ class Pieces(Case):
         services = {"gw": {"environment": {"gravitee_alerts_alertengine_enabled": "true"}}}
         standalone._without(services, set())
         self.assertEqual(services["gw"]["environment"], {"gravitee_alerts_alertengine_enabled": "true"}, "kept, it stays linked")
+
+    def test_the_product_it_unlinks_is_the_alert_engine_of_the_core_and_its_link_settings(self):
+        core = fixtures.CORE.read_text(encoding="utf-8")
+        self.assertIn(f"\n  {products.ALERT_ENGINE}:\n", core)
+        link = re.search(r"^x-alert-engine-client:.*\n((?:  .*\n)+)", core, re.M).group(1)
+        keys = [line.split(":")[0].strip() for line in link.splitlines()]
+        self.assertTrue(keys and all(key.startswith(products.ALERTS) for key in keys), keys)
 
 
 class Folder(Case):

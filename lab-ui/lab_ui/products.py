@@ -26,6 +26,9 @@ APIM_FEATURES = "apim-"   # how the license features of API Management begin: th
 # `product` of a group of the core)
 SCOPES = {"APIM": "apim", "AM": "am"}
 GATEWAY = "apim-gateway"   # the image of API Management's gateway: the service of the core that runs it is this machine's gateway
+# The service of the core that runs the Alert Engine, and how the settings of the link to it begin, which the services that
+# use it hold: what a playground for Docker Compose alone turns off when it leaves the Alert Engine out
+ALERT_ENGINE, ALERTS = "alert-engine", "gravitee_alerts_alertengine"
 
 AZURE = re.compile(r"[a-z0-9]+\.azurecr\.io")   # an Azure registry, which Docker pulls from once the Azure CLI logged it in
 GHCR = "ghcr.io"   # GitHub's registry, which Docker pulls from once the GitHub CLI logged it in

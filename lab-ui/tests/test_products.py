@@ -10,8 +10,9 @@ from lab_ui import paths, products
 from lab_ui.library import versions
 
 # How the engine would name a product or an image of Gravitee in a text of its own: the names of the products, the
-# gateway's image, the Azure registries and the folders of a seed
-NAMED = re.compile(r"API Management|Access Management|\bGamma\b|apim-gateway|azurecr|^(?:apim|am|aim|authz|openfga|apim-)$")
+# gateway's image, the Alert Engine and the settings of the link to it, the Azure registries and the folders of a seed
+NAMED = re.compile(r"API Management|Access Management|\bGamma\b|apim-gateway|alert-engine|alertengine|azurecr|"
+                   r"^(?:apim|am|aim|authz|openfga|apim-)$")
 
 
 class Products(unittest.TestCase):

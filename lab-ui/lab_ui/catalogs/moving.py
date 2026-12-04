@@ -509,6 +509,9 @@ def _bring(old, new, rel):
     return pairs
 
 
+HEAD_LIMIT = 1 << 17   # characters of an item's file read for its name in a message
+
+
 def _names_of(rels, root=None):
     """The names of the items at `rels` (in Personal, or under `root`), as their x-gravitee says them, for the words of a message."""
     from . import exports   # here and not above: exports reads this module
@@ -517,7 +520,7 @@ def _names_of(rels, root=None):
         file = home / rel if rel.endswith(".yml") else home / rel / "compose.yml"
         slug = posixpath.basename(rel)[:-4] if rel.endswith(".yml") else posixpath.basename(rel)
         try:
-            names.append(exports._named(file.read_text(encoding="utf-8")[:exports.HEAD_LIMIT * 2], slug))
+            names.append(exports._named(file.read_text(encoding="utf-8")[:HEAD_LIMIT], slug))
         except (OSError, ValueError):
             names.append(slug)
     return ", ".join(names)
