@@ -301,14 +301,19 @@ def release_main(argv, out, err, **seams) -> int:
     file = folder / "catalog.yml"
     if not file.is_file():
         raise Usage(f"{args.path} has no catalog.yml")
-    latest = releases.latest_tag(folder)
-    text = file.read_text(encoding="utf-8")
-    current = catalog_meta(text).get("version")
-    if latest is None or (current and releases.numbers(current) > releases.numbers(latest[1:])):
-        return 0   # no release to make: commit by commit, or a release its maintainers prepared
-    numbers = releases.numbers(latest[1:])
-    version = f"{numbers[0]}.{numbers[1]}.{numbers[2] + 1}"
-    text, _ = releases.edit_version(text, version)
-    file.write_text(releases.with_legacy(folder, text), encoding="utf-8")
+    try:
+        latest = releases.latest_tag(folder)
+        text = file.read_bytes().decode("utf-8")   # as it is: read_text would make CRLF line ends LF unseen
+        current = catalog_meta(text).get("version")
+        if latest is None or (current and releases.numbers(current) > releases.numbers(latest[1:])):
+            return 0   # no release to make: commit by commit, or a release its maintainers prepared
+        numbers = releases.numbers(latest[1:])
+        version = f"{numbers[0]}.{numbers[1]}.{numbers[2] + 1}"
+        text, _ = releases.edit_version(text, version)
+    except releases.ReleaseError as error:
+        raise Usage(str(error)) from None
+    except UnicodeDecodeError:
+        raise Usage("catalog.yml is not UTF-8 text") from None
+    paths.write_atomic(file, releases.with_legacy(folder, text), file.stat().st_mode & 0o777)
     out.write(f"{version}\n")
     return 0

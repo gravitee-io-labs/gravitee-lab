@@ -164,6 +164,25 @@ class Steps(Case):
         self.assertEqual((code, out), (0, "1.2.3\n"))
         self.assertIn("version: 1.2.3", (self.catalog / "catalog.yml").read_text(encoding="utf-8"))
 
+    def test_the_release_keeps_the_line_ends_of_catalog_yml(self):
+        (self.catalog / "catalog.yml").write_bytes(b"x-gravitee-catalog:\r\n  id: acme\r\n  schema: 1\r\n  version: 1.2.2\r\n  lab: 1\r\n")
+        self.git("init", "-q")
+        self.git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x")
+        self.git("tag", "v1.2.2")
+        code, out, _ = self.run_step(versions.release_main, str(self.catalog))
+        self.assertEqual((code, out), (0, "1.2.3\n"))
+        self.assertEqual((self.catalog / "catalog.yml").read_bytes(),
+                         b"x-gravitee-catalog:\r\n  id: acme\r\n  schema: 1\r\n  version: 1.2.3\r\n  lab: 1\r\n")
+
+    def test_a_catalog_yml_the_release_cannot_change_is_said_in_one_line(self):
+        (self.catalog / "catalog.yml").write_text("x-gravitee-catalog:\n  id: acme\n", encoding="utf-8")
+        self.git("init", "-q")
+        self.git("-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x")
+        self.git("tag", "v1.0.0")
+        code, out, err = self.run_step(versions.release_main, str(self.catalog))
+        self.assertEqual((code, out), (2, ""))
+        self.assertTrue(err.startswith("catalog.py ci: catalog.yml has no single version line"), err)
+
     def test_a_release_its_maintainers_prepared_takes_the_record_with_it(self):
         (self.catalog / "catalog.yml").write_text("x-gravitee-catalog:\n  id: acme\n  version: 1.3.0\n", encoding="utf-8")
         self.git("init", "-q")
