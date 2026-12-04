@@ -91,14 +91,14 @@ def _read_from(files):
             *([ENV_FILE] if CORE_FILE in files else [])]
 
 
-def fingerprint():
+def fingerprint(inputs=None):
     """Changes when a file the project is read from changes, appears or goes: the core, the root .env, what says which
-    catalogs there are, and for each unit what it was read from, as the last gather found it: its include closure (what it
-    includes, and what that includes) with the .env next to each file (_read_from), its guide, and the folders and files of a
-    playground's seed (`seed_files`: what its deploy, its license and its notes read; a folder changes when an entry comes or
-    goes). The next gather follows them again once one of them changed. It runs at every state poll, so it is a stat of each
-    and nothing else."""
-    inputs = _cache.get("inputs") or {}
+    catalogs there are, and for each unit what it was read from, as `inputs` (by default the last gather) found it: its
+    include closure (what it includes, and what that includes) with the .env next to each file (_read_from), its guide, and
+    the folders and files of a playground's seed (`seed_files`: what its deploy, its license and its notes read; a folder
+    changes when an entry comes or goes). The next gather follows them again once one of them changed. It runs at every
+    state poll, so it is a stat of each and nothing else."""
+    inputs = (_cache.get("inputs") if inputs is None else inputs) or {}
     reach = inputs.get("reach") or {}
     files = [CORE_FILE, ENV_FILE, understood.LOCK_FILE, *_catalog_files(), *(inputs.get("seed_files") or ())]
     for file in paths.files():
@@ -2182,10 +2182,12 @@ def loaded():
     with time, not with a file: each day, whether it lets the services that need one start is read again, and nothing
     else. Shared by every caller: never change them."""
     with _lock:
-        key, day = fingerprint(), datetime.date.today()
-        if _cache["key"] != key:
+        before, day = fingerprint(), datetime.date.today()
+        if _cache["key"] != before:
             inputs = gather()
-            _cache.update(project=build(inputs), inputs=inputs, key=key, day=day)
+            # The files it read, which a gather may add to; a file that changed while it read is read again next time
+            after = fingerprint(inputs) if fingerprint() == before else None
+            _cache.update(project=build(inputs), inputs=inputs, key=after, day=day)
         elif _cache.get("day") != day:
             inputs = {**_cache["inputs"], "license_usable": _usable(_cache["inputs"]["raw"])}
             _cache.update(project=build(inputs), inputs=inputs, day=day)

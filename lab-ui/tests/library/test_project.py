@@ -2824,6 +2824,17 @@ class ReadAgain(Case):
         self.edited(file, json.dumps(definition), 5)
         self.assertIn("AUDIT_FIXTURE_TOKEN", project.loaded()[1]["seed_references"][sandbox])
 
+    def test_a_project_none_of_whose_files_changed_is_not_read_again(self):
+        # The first load watches what it read too: the closures and the seed's files
+        gathered = self.patch(project, "gather", wraps=project.gather)
+        project.loaded()
+        project.loaded()
+        self.assertEqual(gathered.call_count, 0)
+        self.edited(".lab/catalogs/local/playgrounds/sandbox/seed/apim/apis/sandbox.json", "{}", 6)
+        project.loaded()
+        project.loaded()
+        self.assertEqual(gathered.call_count, 1)
+
 
 class Exclusive(Case):
     """The project's one lock, held by whoever changes the catalogs."""
@@ -2833,7 +2844,7 @@ class Exclusive(Case):
         loads = []
         self.patch(project, "gather", lambda: loads.append("gather") or {})
         self.patch(project, "build", lambda inputs: {"built": len(loads)})
-        self.patch(project, "fingerprint", lambda: "same")
+        self.patch(project, "fingerprint", lambda inputs=None: "same")
         done = threading.Event()
         with project.exclusive():
             project.forget()
