@@ -34,6 +34,7 @@ from .docker import compose
 from .library import playgrounds, project
 from . import paths
 from .catalogs import gitx, manifest, registry
+from .catalogs.report import escape_data, escape_property
 from .paths import ON_FILE, ROOT
 
 OK, FAILED, CANNOT = 0, 1, 2
@@ -416,12 +417,6 @@ def summary(run, outcome, versions_used, message="", logs=None):
     return "\n".join(text) + "\n"
 
 
-def escaped(text):
-    """Text for the message of a workflow command: GitHub reads `%`, a carriage return and a line feed in it as the end of the
-    command or as itself."""
-    return str(text).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-
-
 @contextlib.contextmanager
 def data(out, github):
     """What is printed in this block is data. What a hostile unit makes its containers say, or its seed fail with, can look
@@ -458,7 +453,7 @@ def report(run, outcome, versions_used, message="", logs=None, out=print):
         except OSError as error:   # the page of the job is a courtesy: it never changes what the run found
             out(f"The summary could not be written: {error.strerror or error}")
     if outcome == CANNOT and github:
-        out(f"::warning title={run.kind}:{run.uid} not tried::{escaped(message)}")
+        out(f"::warning title={escape_property(f'{run.kind}:{run.uid} not tried')}::{escape_data(message)}")
 
 
 # ---------------------------------------------------------------------------------------------------------------------

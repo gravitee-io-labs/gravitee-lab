@@ -29,6 +29,14 @@ def shown(text, limit=200):
     return text if len(text) <= limit else text[:limit - 1].rstrip() + "\u2026"
 
 
+def as_dict(value) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def as_list(value) -> list:
+    return value if isinstance(value, list) else []
+
+
 def target_of(path):
     """(namespace, kind, name) of a project-relative unit file, or None for anything else: a file outside the catalogs
     (None itself, an include that leaves the project), a stage folder, a file nested deeper, a text that is no path."""

@@ -128,6 +128,12 @@ def plural(count: int, word: str) -> str:
     return f"{count} {word}{'' if count == 1 else 's'}"
 
 
+def spelled(items: Iterable[str], limit: int = 3) -> str:
+    """Items as a line says them: the first `limit`, then how many are left ("a, b, c and 2 more")."""
+    items = list(items)
+    return ", ".join(items[:limit]) + (f" and {len(items) - limit} more" if len(items) > limit else "")
+
+
 def verdict(problems: Sequence[Problem], skipped: Sequence[str] = ()) -> str:
     """The last line of a check: `All good` only when nothing was found and nothing was skipped (a run that skipped
     something never says it is fine), else the counts and the command that explains the first code, when one has a code."""

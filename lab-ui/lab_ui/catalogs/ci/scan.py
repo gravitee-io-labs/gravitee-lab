@@ -156,7 +156,7 @@ def findings_of(image: str, document) -> List[Problem]:
         unfixed = len(rest) - high
         parts = ([f"{high} high"] if high else []) + ([f"{unfixed} critical with no fix yet"] if unfixed else [])
         names = sorted({each[0] for each in rest})
-        shown = ", ".join(names[:NAMED]) + (f" and {len(names) - NAMED} more" if len(names) > NAMED else "")
+        shown = report.spelled(names, NAMED)
         found.append(problem("SC02", image=report.printable(image), n=len(rest), which=f"{' and '.join(parts)} ({shown})"))
     return found
 

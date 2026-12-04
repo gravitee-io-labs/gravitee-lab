@@ -41,7 +41,8 @@ files, because the reader of a catalog never has them."""
 import posixpath
 import re
 
-from .resolve import shown as _clean, target_of
+from .report import spelled
+from .resolve import as_dict, as_list, shown as _clean, target_of
 
 # The service keys the policy checks or that cannot hurt: the keys the units use, and the harmless Compose keys. A key
 # outside this set and HOST_KEYS blocks (T01). `x-` keys are extensions Compose ignores. Absent on purpose: volumes_from,
@@ -196,14 +197,6 @@ def line(code, variant=0, **fields):
                                                    for name, value in fields.items()})
 
 
-def _dict(value):
-    return value if isinstance(value, dict) else {}
-
-
-def _list(value):
-    return value if isinstance(value, list) else []
-
-
 def _loopback(port):
     """Whether a published port binds the loopback only (T17, T22): `127.0.0.1:` or `[::1]:` in text, a loopback `host_ip` in
     a mapping."""
@@ -218,8 +211,7 @@ def _true(value):
 
 def _spelled(items, limit=SHOWN):
     """Names as a line says them: the first few, then how many are left."""
-    items = [_clean(item, NAME_CUT) for item in items]
-    return ", ".join(items[:limit]) + (f" and {len(items) - limit} more" if len(items) > limit else "")
+    return spelled((_clean(item, NAME_CUT) for item in items), limit)
 
 
 def _repository(image):
@@ -308,7 +300,7 @@ def build_roots(root, folder, closure=(), products=(), realpath=None):
 def _roots(roots, resolve):
     """The roots once more through the resolver, so that both sides of a comparison are alike. state and secrets default to
     the unit's own."""
-    roots = _dict(roots)
+    roots = as_dict(roots)
 
     def one(value):
         return resolve(value) if value else ""
@@ -316,9 +308,9 @@ def _roots(roots, resolve):
     own = one(roots.get("unit"))
     return {"unit": own, "state": one(roots.get("state")) or (f"{own}/.state" if own else ""),
             "secrets": one(roots.get("secrets")) or (f"{own}/secrets" if own else ""),
-            "plugins": [one(path) for path in _list(roots.get("plugins"))],
-            "closure": [one(path) for path in _list(roots.get("closure"))], "seeder": one(roots.get("seeder")),
-            "machine": [one(path) for path in _list(roots.get("machine"))]}
+            "plugins": [one(path) for path in as_list(roots.get("plugins"))],
+            "closure": [one(path) for path in as_list(roots.get("closure"))], "seeder": one(roots.get("seeder")),
+            "machine": [one(path) for path in as_list(roots.get("machine"))]}
 
 
 def _allowed(path, roots):
@@ -772,7 +764,7 @@ def include_targets(text, file):
 def _volumes(service):
     """The mounts of a service as mappings. The resolved JSON gives mappings; a text (src:dst:mode) is read as Compose does."""
     found = []
-    for volume in _list(_dict(service).get("volumes")):
+    for volume in as_list(as_dict(service).get("volumes")):
         if isinstance(volume, dict):
             found.append(volume)
         elif isinstance(volume, str):
@@ -801,7 +793,7 @@ def _joins(value, members):
 
 def _isolation(service):
     """The security options that are not the one harmless entry."""
-    return [option for option in _list(service.get("security_opt"))
+    return [option for option in as_list(service.get("security_opt"))
             if str(option).strip().lower() not in ("no-new-privileges", "no-new-privileges:true", "no-new-privileges=true")]
 
 
@@ -810,7 +802,7 @@ def _hits(service, members=None):
     ipc that joins a service of the platform shows the processes and the memory of a container that holds its secrets, so it
     counts as a namespace of this machine; `members` names the services it may join."""
     found = []
-    build = _dict(service.get("build"))
+    build = as_dict(service.get("build"))
     if _true(service.get("privileged")) or _true(build.get("privileged")):
         found.append(("T03", 0))
     if service.get("use_api_socket") not in (None, False):
@@ -825,7 +817,7 @@ def _hits(service, members=None):
         found.append(("T06", 3))
     if service.get("cap_add"):
         found.append(("T07", 0))
-    reserved = _dict(_dict(_dict(service.get("deploy")).get("resources")).get("reservations")).get("devices")
+    reserved = as_dict(as_dict(as_dict(service.get("deploy")).get("resources")).get("reservations")).get("devices")
     if service.get("devices") or service.get("device_cgroup_rules") or service.get("gpus") or service.get("runtime") \
             or reserved:
         found.append(("T08", 0))
@@ -840,7 +832,7 @@ def elevations(service, roots=None, realpath=None, home=None, members=None):
     this machine", "adds the capabilities X", "reaches the devices of this machine", "mounts {path} of this machine". A bind
     is described only with `roots` (build_roots()): without them nothing says whether it leaves the unit's reach. `home`
     shortens a path under it to ~. `members`: the services the unit may join the processes and memory of (_hits)."""
-    service = _dict(service)
+    service = as_dict(service)
     codes, what = dict(_hits(service, members)), []
     for code, words in (("T03", "runs privileged"), ("T04", "reaches Docker"), ("T05", "runs a program on this machine")):
         if code in codes:
@@ -859,7 +851,7 @@ def elevations(service, roots=None, realpath=None, home=None, members=None):
     if service.get("cgroup_parent"):
         what.append("runs in a resource group of this machine")
     if "T07" in codes:
-        what.append("adds the capabilities " + ", ".join(str(cap) for cap in _list(service.get("cap_add"))))
+        what.append("adds the capabilities " + ", ".join(str(cap) for cap in as_list(service.get("cap_add"))))
     if "T08" in codes:
         what.append("reaches the devices of this machine")
     if "T09" in codes:
@@ -905,8 +897,8 @@ def overlays(raw, core_names, included=()):
     """The `overlaid` of judge: {service: {key: what the unit's own file adds}} for the services of `raw` (the unit as
     written, compose.raw) that the core (`core_names`) or an included unit (`included`: their raw configurations) defines.
     The `networks: default` that Compose adds to every service it reads alone is no setting of the unit."""
-    mine = _dict(_dict(raw).get("services"))
-    theirs = [_dict(_dict(other).get("services")) for other in included]
+    mine = as_dict(as_dict(raw).get("services"))
+    theirs = [as_dict(as_dict(other).get("services")) for other in included]
     found = {}
     for name, definition in mine.items():
         sources = [t[name] for t in theirs if isinstance(t.get(name), dict)]
@@ -963,8 +955,8 @@ def reads(texts, raw=None, merged=()):
     from ..docker import compose   # here and not above: importing it registers an exit hook, and this module is pure
     names = {key for text in texts for key, _, _ in compose.references(text)}
     written = None
-    for service in _dict(_dict(raw).get("services")).values():
-        for key, value in _dict(_dict(service).get("environment")).items():
+    for service in as_dict(as_dict(raw).get("services")).values():
+        for key, value in as_dict(as_dict(service).get("environment")).items():
             if value is None:
                 names.add(key)
             elif value == "":
@@ -998,7 +990,7 @@ def local_address(url):
 
 def _source(build):
     """Where a build comes from: "local", or the address of its repository without scheme, user, .git or ref."""
-    context = build if isinstance(build, str) else str(_dict(build).get("context") or "")
+    context = build if isinstance(build, str) else str(as_dict(build).get("context") or "")
     if not context or posixpath.isabs(context):
         return "local"
     address = context.split("#")[0]
@@ -1093,7 +1085,7 @@ def _seed_environment(service):
     """The names a service sets in its environment, whether Compose gave a mapping or a list of NAME=value."""
     environment = service.get("environment")
     return [str(name) for name in environment] if isinstance(environment, dict) else \
-        [str(item).partition("=")[0] for item in _list(environment)]
+        [str(item).partition("=")[0] for item in as_list(environment)]
 
 
 def _runs_seeder(service, seeder, base, images, resolve):
@@ -1122,12 +1114,12 @@ def seeder_ok(unit_config, roots, engine_seeder_images, realpath=None):
     A seed built from any other folder is the catalog's code, whatever it calls its image, and so is one that runs the
     seeder's folder with code of its own; neither holds a token. True with no seed service."""
     resolve = _resolver(realpath)
-    seeder, base = resolve(_dict(roots).get("seeder")), _dict(roots).get("unit")
+    seeder, base = resolve(as_dict(roots).get("seeder")), as_dict(roots).get("unit")
     images = {_repository(image) for image in engine_seeder_images or () if isinstance(image, str)} \
         if isinstance(engine_seeder_images, (list, tuple, set, frozenset)) else set()
-    return all(_runs_seeder(_dict(service), seeder, base, images, resolve)
-               for service in _dict(_dict(unit_config).get("services")).values()
-               if _dict(_dict(service).get("labels")).get("io.gravitee.role") == "seed")
+    return all(_runs_seeder(as_dict(service), seeder, base, images, resolve)
+               for service in as_dict(as_dict(unit_config).get("services")).values()
+               if as_dict(as_dict(service).get("labels")).get("io.gravitee.role") == "seed")
 
 
 def host_ok(listed, entry=None):
@@ -1140,7 +1132,7 @@ def declared_ok(context):
     """N04: whether the units of this catalog may declare `x-gravitee.gateway`: the catalog is listed, allowed (host: true) or
     the person's own. Otherwise the declaration is cleared before any reader sees it, so that no Cloud gateway token is ever
     handed to a catalog that was not trusted with one."""
-    context = _dict(context)
+    context = as_dict(context)
     return bool(context.get("host_ok") or context.get("local"))
 
 
@@ -1154,7 +1146,7 @@ def _unknown(key):
 
 def _bad_volume(name, definition, project):
     """T14 on a volume the unit declares: a volume it does not own, or one that is a folder of this machine in disguise."""
-    options = _dict(definition.get("driver_opts"))
+    options = as_dict(definition.get("driver_opts"))
     return bool(_true(definition.get("external")) or definition.get("driver") not in (None, "", "local")
                 or "device" in options or "bind" in str(options.get("o", "")).lower()
                 or str(options.get("type", "")).lower() in ("nfs", "cifs", "none")
@@ -1164,7 +1156,7 @@ def _bad_volume(name, definition, project):
 def _bad_network(name, definition, project):
     """T15 on a network the unit declares: one that is not a bridge of its own."""
     return bool(_true(definition.get("external")) or definition.get("driver") in ("host", "macvlan", "ipvlan")
-                or "parent" in _dict(definition.get("driver_opts"))
+                or "parent" in as_dict(definition.get("driver_opts"))
                 or project and definition.get("name") not in (None, f"{project}_{name}"))
 
 
@@ -1172,33 +1164,33 @@ class _Run:
     """One judgement: the inputs, the findings of each rule, the surface. Built and read by judge alone."""
 
     def __init__(self, unit, unit_config, core_config, own, overlaid, roots, env, context):
-        self.unit, self.context = _dict(unit), _dict(context)
-        self.kind, self.meta = self.unit.get("kind"), _dict(self.unit.get("meta"))
+        self.unit, self.context = as_dict(unit), as_dict(context)
+        self.kind, self.meta = self.unit.get("kind"), as_dict(self.unit.get("meta"))
         self.config = unit_config if isinstance(unit_config, dict) else None
-        self.core = _dict(core_config)
+        self.core = as_dict(core_config)
         self.local, self.host_ok = bool(self.context.get("local")), bool(self.context.get("host_ok"))
         self.realpath = self.context.get("realpath")
         self.resolve = _resolver(self.realpath)
         self.roots = _roots(roots, self.resolve)
-        self.services = _dict(_dict(self.config).get("services"))
-        self.own = [name for name in _list(own) if isinstance(name, str) and isinstance(self.services.get(name), dict)]
+        self.services = as_dict(as_dict(self.config).get("services"))
+        self.own = [name for name in as_list(own) if isinstance(name, str) and isinstance(self.services.get(name), dict)]
         self.overlaid = {name: ({str(key): value for key, value in keys.items()} if isinstance(keys, dict)
-                                else {str(key): None for key in _list(keys)})
-                         for name, keys in _dict(overlaid).items() if isinstance(name, str)}
+                                else {str(key): None for key in as_list(keys)})
+                         for name, keys in as_dict(overlaid).items() if isinstance(name, str)}
         self.env = {name for name in env or () if isinstance(name, str)}
-        self.members = set(self.own) | {name for name in _list(self.context.get("closure_services")) if isinstance(name, str)}
+        self.members = set(self.own) | {name for name in as_list(self.context.get("closure_services")) if isinstance(name, str)}
         self.lines = {}   # code -> reason lines, in the order found
         self.hits = {}   # service -> [(code, variant)]: its class H findings
         self.odd = []   # keys of a mount that the policy cannot place: T01
-        core_volumes = _dict(self.core.get("volumes"))
-        self.declared = {name for name in _dict(_dict(self.config).get("volumes")) if name not in core_volumes}   # its own volumes
+        core_volumes = as_dict(self.core.get("volumes"))
+        self.declared = {name for name in as_dict(as_dict(self.config).get("volumes")) if name not in core_volumes}   # its own volumes
         self.taken = self.dns()
-        self.project = _dict(self.config).get("name") or self.core.get("name")
-        core_networks = set(_dict(self.core.get("networks"))) | {"internal", "edge", "default"}
-        theirs = _dict(self.core.get("networks"))
+        self.project = as_dict(self.config).get("name") or self.core.get("name")
+        core_networks = set(as_dict(self.core.get("networks"))) | {"internal", "edge", "default"}
+        theirs = as_dict(self.core.get("networks"))
         self.networks_ok = core_networks | {
-            name for name, definition in _dict(_dict(self.config).get("networks")).items()
-            if theirs.get(name) != definition and not _bad_network(name, _dict(definition), self.project)}
+            name for name, definition in as_dict(as_dict(self.config).get("networks")).items()
+            if theirs.get(name) != definition and not _bad_network(name, as_dict(definition), self.project)}
 
     def say(self, code, variant=0, **fields):
         found, text = self.lines.setdefault(code, []), line(code, variant, **fields)
@@ -1213,11 +1205,11 @@ class _Run:
         """The names that other services of the lab network answer to and that this unit's own services must not: the
         services and containers of the core, and the services (and their containers) of the units it includes."""
         found = set()
-        for services in (_dict(self.core.get("services")),
+        for services in (as_dict(self.core.get("services")),
                          {name: service for name, service in self.services.items() if name not in self.own}):
             for name, service in services.items():
                 found.add(name)
-                if isinstance(_dict(service).get("container_name"), str):
+                if isinstance(as_dict(service).get("container_name"), str):
                     found.add(service["container_name"])
         return found
 
@@ -1253,7 +1245,7 @@ class _Run:
 
     def mounts(self, name, service):
         """T10 to T14 on what a service mounts."""
-        roots, core_volumes = self.roots, _dict(self.core.get("volumes"))
+        roots, core_volumes = self.roots, as_dict(self.core.get("volumes"))
         if service.get("volumes_from"):
             self.say("T13")
         for volume in _volumes(service):
@@ -1280,14 +1272,14 @@ class _Run:
         """T15 on the networks a service joins, and on the network of a service of the platform that it takes as its own."""
         attached = service.get("networks")
         aliases = [alias for options in (attached.values() if isinstance(attached, dict) else ())
-                   for alias in _list(_dict(options).get("aliases")) if isinstance(alias, str)]   # answers to its container
+                   for alias in as_list(as_dict(options).get("aliases")) if isinstance(alias, str)]   # answers to its container
         if any(network not in self.networks_ok for network in (list(attached) if isinstance(attached, (dict, list)) else [])) \
                 or _joins(service.get("network_mode"), self.members) or any(alias in self.taken for alias in aliases):
             self.say("T15")
 
     def ports(self, service):
         """T17 on the ports a service publishes: loopback only. A port with no address is published to every interface."""
-        if not all(_loopback(port) for port in _list(service.get("ports"))):
+        if not all(_loopback(port) for port in as_list(service.get("ports"))):
             self.say("T17")
 
     def build(self, service):
@@ -1317,15 +1309,15 @@ class _Run:
                 if not (_inside(where, roots["unit"]) or from_seeder and _inside(where, seeder)):
                     self.say("T18", 0)
         image = _repository(service.get("image"))
-        taken = {_repository(_dict(other).get("image")) for other in _dict(self.core.get("services")).values()}
+        taken = {_repository(as_dict(other).get("image")) for other in as_dict(self.core.get("services")).values()}
         if build_extras(build) or image and image in taken:   # a built image must not take the core's name
             self.say("T18", 2)
 
     def top(self):
         """T14 to T16 on what the unit declares at the top of its file: what the core does not declare already."""
         def added(key):
-            theirs = _dict(self.core.get(key))
-            return {name: _dict(definition) for name, definition in _dict(self.config.get(key)).items()
+            theirs = as_dict(self.core.get(key))
+            return {name: as_dict(definition) for name, definition in as_dict(self.config.get(key)).items()
                     if theirs.get(name) != definition}
 
         if any(_bad_volume(name, definition, self.project) for name, definition in added("volumes").items()):
@@ -1344,7 +1336,7 @@ class _Run:
         that, from how its resolved configuration differs from the core's: an overlay that the caller did not find is found
         here. A unit that brings another sees that unit's settings too, and holds them to the same rule."""
         beyond = [name for name, added in self.overlaid.items() if self.beyond(added, [self.roots["unit"]])]
-        theirs = _dict(self.core.get("services"))
+        theirs = as_dict(self.core.get("services"))
         for name, mine in self.services.items():
             if name not in beyond and name not in self.own and isinstance(theirs.get(name), dict) \
                     and self.changed(mine, theirs[name]):
@@ -1358,7 +1350,7 @@ class _Run:
             return True
         if any(mine.get(key) != theirs.get(key) for key in set(mine) | set(theirs) if key not in OVERLAY_KEYS):
             return True
-        added = {key: [item for item in _list(mine.get(key)) if item not in _list(theirs.get(key))] for key in ("volumes", "ports")}
+        added = {key: [item for item in as_list(mine.get(key)) if item not in as_list(theirs.get(key))] for key in ("volumes", "ports")}
         return self.beyond(added, [self.roots["unit"], *self.roots["closure"]])
 
     def beyond(self, added, folders):
@@ -1371,12 +1363,12 @@ class _Run:
                     or volume.get("type") == "bind" and _true(volume.get("read_only"))
                     and any(_inside(self.resolve(volume.get("source")), folder) for folder in folders)):
                 return True
-        return not all(_loopback(port) for port in _list(added.get("ports")))
+        return not all(_loopback(port) for port in as_list(added.get("ports")))
 
     def label(self, name):
         """What a person calls a service: its io.gravitee.name label, else its group, else its name."""
-        for source in (_dict(self.core.get("services")), self.services):
-            labels = _dict(_dict(source.get(name)).get("labels"))
+        for source in (as_dict(self.core.get("services")), self.services):
+            labels = as_dict(as_dict(source.get(name)).get("labels"))
             if labels.get("io.gravitee.name") or labels.get("io.gravitee.group"):
                 return _clean(labels.get("io.gravitee.name") or labels["io.gravitee.group"], NAME_CUT + 20)
         return _clean(name, NAME_CUT + 20)
@@ -1388,12 +1380,12 @@ class _Run:
         context = self.context
         mine = [f"{_env_name(context['ns'])}_"] if context.get("ns") else []
         if context.get("listed"):   # a listed catalog's unit also reads the settings that start with the id of the items it brings (ACME_SHOP_ for a unit named acme-shop)
-            mine += [f"{_env_name(n)}_" for n in [_unit_name(self.unit.get("id")), *_list(context.get("closure_names"))] if n]
-        shared = {n for n in _list(context.get("shared_settings")) if isinstance(n, str)}
-        core = {n for n in _list(context.get("core_variables")) if isinstance(n, str)}
-        names, defined = {n for n in _list(self.unit.get("references")) if isinstance(n, str)}, self.defined()
+            mine += [f"{_env_name(n)}_" for n in [_unit_name(self.unit.get("id")), *as_list(context.get("closure_names"))] if n]
+        shared = {n for n in as_list(context.get("shared_settings")) if isinstance(n, str)}
+        core = {n for n in as_list(context.get("core_variables")) if isinstance(n, str)}
+        names, defined = {n for n in as_list(self.unit.get("references")) if isinstance(n, str)}, self.defined()
         # A seed reads the environment of its own container, which the unit's file defines: a name it defines there is its own
-        names |= {n for n in _list(self.unit.get("seed_references")) if isinstance(n, str) and n not in defined}
+        names |= {n for n in as_list(self.unit.get("seed_references")) if isinstance(n, str) and n not in defined}
         foreign = [n for n in names if not (n.startswith(tuple(mine)) or n.endswith(("_VERSION", "_REGISTRY", "_PULL_POLICY"))
                                             or n in core or n in shared)]
         if foreign:   # what is really set here comes first: it is what would leak
@@ -1401,13 +1393,13 @@ class _Run:
 
     def defined(self):
         """The environment names that the unit's own services define."""
-        return {key for name in self.own for key in _dict(self.services[name].get("environment"))}
+        return {key for name in self.own for key in as_dict(self.services[name].get("environment"))}
 
     def includes(self):
         """T23: an include outside the allowed set. A personal unit may include anything."""
-        ns, declared = self.context.get("ns"), {n for n in _list(self.context.get("requires")) if isinstance(n, str)}
+        ns, declared = self.context.get("ns"), {n for n in as_list(self.context.get("requires")) if isinstance(n, str)}
         allowed = {"addon", "setup"} if self.kind == "playground" else {"addon"}
-        for target in _list(self.unit.get("includes")):
+        for target in as_list(self.unit.get("includes")):
             found = target_of(target)
             if not found or found[1] not in allowed or found[0] != ns and found[0] not in declared:
                 self.say("T23")
@@ -1420,7 +1412,7 @@ class _Run:
         low = context["contract_min"] if isinstance(context.get("contract_min"), int) else 1
         high = context["contract"] if isinstance(context.get("contract"), int) else 1
         level = context.get("level")
-        unknown = [str(name) for name in _list(context.get("unknown")) if isinstance(name, str)]
+        unknown = [str(name) for name in as_list(context.get("unknown")) if isinstance(name, str)]
         if unknown:
             self.say("T26", 2, names=_spelled(unknown))
         elif isinstance(level, int) and not isinstance(level, bool):
@@ -1437,7 +1429,7 @@ class _Run:
 
     def host(self):
         """The class H findings: each blocks with its own line, or is allowed when the catalog may and the unit said why."""
-        declared = {name for name, why in _dict(self.meta.get("host_access")).items()
+        declared = {name for name, why in as_dict(self.meta.get("host_access")).items()
                     if isinstance(name, str) and isinstance(why, str) and why.strip()}
         first = {}   # code -> the first variant of its line
         for name in self.own:
@@ -1458,7 +1450,7 @@ class _Run:
         return posixpath.dirname(self.roots["seeder"]) if self.roots["seeder"] else ""
 
     def seeds(self):
-        return [name for name in self.own if _dict(self.services[name].get("labels")).get("io.gravitee.role") == "seed"]
+        return [name for name in self.own if as_dict(self.services[name].get("labels")).get("io.gravitee.role") == "seed"]
 
     def official(self):
         return seeder_ok(self.config, self.roots, self.context.get("seeder_images"), self.realpath)
@@ -1470,9 +1462,9 @@ class _Run:
 
     def addresses(self):
         """N03: a console or a host check that is not on this machine."""
-        urls = [value for name in self.own for key, value in _dict(self.services[name].get("labels")).items()
+        urls = [value for name in self.own for key, value in as_dict(self.services[name].get("labels")).items()
                 if re.fullmatch(r"io\.gravitee\.console\.[a-z0-9-]+\.url", str(key))]
-        urls += [check.get("check") for check in _list(_dict(self.meta.get("requires")).get("host")) if isinstance(check, dict)]
+        urls += [check.get("check") for check in as_list(as_dict(self.meta.get("requires")).get("host")) if isinstance(check, dict)]
         return any(not local_address(url) for url in urls)
 
     def gateway(self):
@@ -1480,7 +1472,7 @@ class _Run:
 
     def notes(self):
         """The lines of N01 to N05."""
-        seed = [n for n in _list(self.unit.get("seed_references")) if isinstance(n, str)]
+        seed = [n for n in as_list(self.unit.get("seed_references")) if isinstance(n, str)]
         defined, found = self.defined(), []
         if self.kind == "playground" and not self.official():
             found.append(line("N01"))
@@ -1498,14 +1490,14 @@ class _Run:
     def surface(self):
         """What the unit will do, from the same JSON as the verdict."""
         found, context = empty_surface(), self.context
-        declared = _dict(self.meta.get("host_access"))
+        declared = as_dict(self.meta.get("host_access"))
         ports, plugins = set(), set()
         for name in self.own:
             service = self.services[name]
             if service.get("build") is not None:
                 found["builds"].append({"service": name, "source": _clean(_source(service["build"]), SOURCE_CUT)})
-            for port in _list(service.get("ports")):
-                published = str(_dict(port).get("published", ""))
+            for port in as_list(service.get("ports")):
+                published = str(as_dict(port).get("published", ""))
                 if published.isdigit():
                     ports.add(int(published))
             for volume in _volumes(service):
@@ -1519,7 +1511,7 @@ class _Run:
         found["ports"], found["plugins"] = sorted(ports), sorted(plugins)
         found["core"] = [{"service": name, "label": self.label(name), "keys": sorted(added)}
                          for name, added in self.overlaid.items() if added]
-        names = {n for n in _list(self.unit.get("references")) if isinstance(n, str)}
+        names = {n for n in as_list(self.unit.get("references")) if isinstance(n, str)}
         if isinstance(context.get("license_variable"), str) and context["license_variable"] in names:
             found["reads"].append("license")
         if self.gateway() and declared_ok(context):
@@ -1528,7 +1520,7 @@ class _Run:
             # the shared ones it declares, and a setting of this machine that only its namespace lets it read: T20 passes a name
             # that starts with the namespace, so a catalog named like what the person keeps in .env (openai, gemini) is shown
             mine = f"{_env_name(context['ns'])}_" if context.get("ns") else None
-            found["reads"] += sorted(_clean(n, NAME_CUT + 20) for n in names if n in _list(context.get("shared_settings"))
+            found["reads"] += sorted(_clean(n, NAME_CUT + 20) for n in names if n in as_list(context.get("shared_settings"))
                                      or mine and n.startswith(mine) and n in self.env)
         if self.kind == "playground" and self.seeds():
             found["seed"] = "official" if self.official() else "custom"
@@ -1569,4 +1561,4 @@ def judge(unit, unit_config, core_config, own, overlaid, roots, env, context):
         return _Run(unit, unit_config, core_config, own, overlaid, roots, env, context).run()
     except Exception as error:   # noqa: BLE001 hostile input blocks one unit, it never breaks the project
         return _verdict([line("T27", last=f"unexpected {type(error).__name__}")], (), None, ["T27"],
-                        _dict(unit).get("name") or "")
+                        as_dict(unit).get("name") or "")

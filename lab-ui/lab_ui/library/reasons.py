@@ -10,6 +10,7 @@ and running (and whether the one saved is `older`, which Apply goes back to), th
 cause is about."""
 
 from . import versions
+from ..catalogs.report import spelled
 from .project import tag
 
 SHOWN = 3   # names a line spells out before it counts the rest
@@ -25,12 +26,6 @@ def why(service, container, cause, settings=()):
     if cause == "image":
         return {"kind": "image", "tag": service["tag"], "built": bool(service["built"])}
     return {"kind": "config", "settings": list(settings)}
-
-
-def spelled(items):
-    """Items as a line says them: the first few, then how many are left."""
-    items = list(items)
-    return ", ".join(items[:SHOWN]) + (f" and {len(items) - SHOWN} more" if len(items) > SHOWN else "")
 
 
 def _versions(saved, running):
