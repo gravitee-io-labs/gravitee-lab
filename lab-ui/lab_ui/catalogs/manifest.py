@@ -164,13 +164,13 @@ def not_understood(found: Iterable) -> CatalogError:
     return CatalogError("lab_new", NEWER, 400, unknown=[understood.name(item) for item in found])
 
 
-def no_commit(levels: list, contract: int, contract_min: int, listed: bool = False, searched: int = 0) -> CatalogError:
+def no_commit(levels: list, contract: int, contract_min: int, listed: bool = False, looked: int = 0) -> CatalogError:
     """The refusal when `searched` found no commit (the one rule): `no_readable_version` when the tip needs a newer Lab, by its
     legacy `lab` or by what its files use (so does every version), `lab_old` when the catalog is older than this Lab reads,
-    or there is nothing to choose from. `listed` words `lab_old` for a catalog the engine lists. `searched`: the versions read
+    or there is nothing to choose from. `listed` words `lab_old` for a catalog the engine lists. `looked`: the versions read
     when the budget of `searched` ran out, so that the line says what was looked at and no more."""
-    if searched:
-        return CatalogError("no_readable_version", f"This Lab found no version of this catalog it reads among the newest {searched}. "
+    if looked:
+        return CatalogError("no_readable_version", f"This Lab found no version of this catalog it reads among the newest {looked}. "
                             "Fix: update Gravitee Lab (make update), then add it again.", 400)
     level = levels[0][1] if levels else 0
     if level is None or compat(level, contract, contract_min) != "old":   # None: its files need a newer Lab (`searched`)
@@ -710,7 +710,7 @@ def build_index(ns: str) -> dict:
     meta = read_catalog(f"{paths.CATALOGS_DIR}/{ns}/{FILE}")
     units = []
     for kind in paths.KINDS:
-        for uid, unit in sorted((loaded.get(f"{kind}s") or {}).items()):
+        for uid, unit in (loaded.get(f"{kind}s") or {}).items():
             if paths.origin(uid) == ns:
                 units.append(_index_unit(ns, kind, uid, unit, project))
     units.sort(key=lambda one: (one["kind"], one["id"]))

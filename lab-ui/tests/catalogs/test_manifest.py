@@ -86,7 +86,7 @@ class Picking(Case):
         self.assertEqual(manifest.searched(six, 1, 1, readable_at(6)), ("6", "new", 0))
         many = [(str(number), None) for number in range(30)]
         self.assertEqual(manifest.searched(many, 1, 1, readable_at(25)), (None, "new", manifest.READS))
-        error = manifest.no_commit(many, 1, 1, searched=manifest.READS)
+        error = manifest.no_commit(many, 1, 1, looked=manifest.READS)
         self.assertEqual((error.code, error.message), ("no_readable_version", f"This Lab found no version of this catalog it reads "
                                                        f"among the newest {manifest.READS}. Fix: update Gravitee Lab (make update), "
                                                        "then add it again."))
