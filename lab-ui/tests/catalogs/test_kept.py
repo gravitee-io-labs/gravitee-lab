@@ -32,7 +32,10 @@ class Kept(Case):
         where, failed = self.made("evil")
         self.made(kept.LOCAL, "addons/echo-tool", name="Echo Tool")
         self.assertEqual(failed, [])
+        reads = []
+        self.patch(kept.paths, "read_record", lambda path, real=kept.paths.read_record: reads.append(path) or real(path))
         rows = kept.listed()
+        self.assertEqual(len(reads), 1, "the record is read once, not once for each folder")
         self.assertEqual(sorted((row["from"], row["items"]) for row in rows),
                          [("Personal", [{"name": "Echo Tool", "kinds": ["Settings", "Secrets"]}]),
                           ("evil", [{"name": "evil", "kinds": ["Settings", "Secrets"]}])], "by the name recorded when it was kept")

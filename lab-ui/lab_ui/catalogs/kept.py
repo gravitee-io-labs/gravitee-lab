@@ -31,6 +31,7 @@ KEPT_DIR = f"{paths.LAB_DIR}/kept-settings"
 RECORD = f"{paths.LAB_DIR}/imports.json"   # {imported: {id: digest of its file}, kept: {key: [{folder, digest}]}}
 LOCAL = "local"   # the key of what a new version of an item of Personal replaced
 KINDS = {".env": "Settings", "secrets": "Secrets", ".state": "State"}   # each, as the page says it
+FOLDER = re.compile(r"(.+)-[0-9a-f]{8}")   # <key>-<token>, as keep names a folder
 
 
 def record():
@@ -177,28 +178,28 @@ def remove_but(folder: Path, spared):
 def listed():
     """What is kept, for the page: [{folder, personal (whether it came from Personal), from (Personal, or the name of the
     imported playground, its id when its line has none), items [{name, kinds}], at}], newest first. The page shows each on the row it came from: Personal's, or Imported's."""
-    base, rows = paths.ROOT / KEPT_DIR, []
+    base, rows, known = paths.ROOT / KEPT_DIR, [], record()
     try:
         entries = list(base.iterdir()) if base.is_dir() else []
     except OSError:
         return []
     for folder in entries:
-        found = re.fullmatch(r"(.+)-[0-9a-f]{8}", folder.name)
+        match = FOLDER.fullmatch(folder.name)
         try:   # what goes while it is read, or cannot be read, is no row: the state is still answered
-            if folder.is_symlink() or not folder.is_dir() or not found:
+            if folder.is_symlink() or not folder.is_dir() or not match:
                 continue
             at = folder.stat().st_mtime
             settings = settings_of(folder)
         except OSError:
             continue
-        line = next((one for one in _lines(record(), found.group(1)) if one.get("folder") == folder.name), {})
+        line = next((one for one in _lines(known, match.group(1)) if one.get("folder") == folder.name), {})
         names, title = line.get("names"), line.get("title")
         names = names if isinstance(names, dict) else {}
         items = {}
         for rel, name in settings:
             items.setdefault(rel, []).append(KINDS[name])
-        mine = found.group(1) == LOCAL
-        rows.append({"folder": folder.name, "personal": mine, "from": "Personal" if mine else str(title or found.group(1)),
+        mine = match.group(1) == LOCAL
+        rows.append({"folder": folder.name, "personal": mine, "from": "Personal" if mine else str(title or match.group(1)),
                      "items": [{"name": str(names.get(rel) or rel.rsplit("/", 1)[-1]), "kinds": kinds} for rel, kinds in sorted(items.items())],
                      "at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at)), "_at": at})
     return [{key: value for key, value in row.items() if key != "_at"} for row in sorted(rows, key=lambda row: -row["_at"])]
@@ -206,10 +207,10 @@ def listed():
 
 def remove(name):
     """The kept settings in the folder `name` deleted, at the person's word, with their line in the record."""
-    found = re.fullmatch(r"(.+)-[0-9a-f]{8}", name) if isinstance(name, str) and "/" not in name else None
-    folder = paths.ROOT / KEPT_DIR / name if found else None
+    match = FOLDER.fullmatch(name) if isinstance(name, str) and "/" not in name else None
+    folder = paths.ROOT / KEPT_DIR / name if match else None
     if folder is None or not folder.is_dir() or folder.is_symlink():
         raise paths.NotFound("No such kept settings")
-    forget(found.group(1), folder)
+    forget(match.group(1), folder)
     return {"warning": "Some files were created by Docker and could not be deleted. Remove the folder "
                        f"{KEPT_DIR}/{name} with administrator rights."} if os.path.lexists(folder) else {}
