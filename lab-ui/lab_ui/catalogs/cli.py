@@ -191,6 +191,8 @@ def link(args):
             held = registry.lock_of(ns)
             if held.get("pin") or held.get("pending"):
                 install.shadow(ns, folder)
+                if host:
+                    _linked(ns, folder, host)   # the allowance asked for, set as linking again sets it
                 say(f"Linked {ns}. Edit it in place; stop with catalog.py unlink {ns}")
                 return 0
             # Declared and never downloaded (the first download failed, the repository is private and cannot be reached, or
