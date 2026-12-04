@@ -119,6 +119,15 @@ class Preparing(Case):
         with self.assertRaisesRegex(release.ReleaseError, "not greater than the latest tag v3.0.0"):
             self.release("2.0.0")
 
+    def test_a_tag_here_that_differs_from_origins_is_named_with_the_fix(self):
+        other = self.repo.top / "other"
+        support.Repo.git_in(self.repo.top, "clone", "--quiet", str(self.repo.origin), str(other))
+        support.Repo.git_in(other, "tag", "-a", "v3.0.0", "-m", "Release 3.0.0")
+        support.Repo.git_in(other, "push", "--quiet", "origin", "v3.0.0")
+        self.repo.git("tag", "-a", "v3.0.0", "-m", "a local one")
+        with self.assertRaisesRegex(release.ReleaseError, r"The tag v3\.0\.0 here differs.*git tag -d v3\.0\.0,"):
+            self.release("4.0.0")
+
     def test_a_version_that_is_not_three_numbers_is_refused(self):
         for bad in ("", "1", "1.2", "1.2.3.4", "v1.2.3", "1.2.x", "01.2.3", "1.2.3-rc1", "1.2.3\n", "-1.0.0", "1e3.0.0", "1." + "9" * 12 + ".0"):
             with self.assertRaisesRegex(release.ReleaseError, "three numbers"):

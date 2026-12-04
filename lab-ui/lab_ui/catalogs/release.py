@@ -97,11 +97,17 @@ def _fail(result, what: str) -> ReleaseError:
 
 
 def _fetch(root) -> None:
-    """The state of `origin`: its main and its tags, read now. A tag that differs from a local one is not overwritten."""
+    """The state of `origin`: its main and its tags, read now. A local tag that differs from origin's is not overwritten: the
+    release stops and names it."""
     if _run(root, "remote", "get-url", "origin").code != 0:
         raise ReleaseError("This repository has no origin. Fix: git remote add origin ADDRESS.")
-    result = _run(root, "fetch", "--quiet", "--tags", "origin", "+refs/heads/main:refs/remotes/origin/main", timeout=300)
+    # Not --quiet: git says why it refused only without it
+    result = _run(root, "fetch", "--tags", "origin", "+refs/heads/main:refs/remotes/origin/main", timeout=300)
     if result.code != 0:
+        tags = " ".join(re.findall(r"\[rejected\][ \t]+(\S+).*would clobber existing tag",
+                                     printable(result.err, keep=("\n",))))[:SHOWN]
+        if tags:
+            raise ReleaseError(f"The tag {tags} here differs from origin's. Fix: git tag -d {tags}, then run again.")
         raise _fail(result, "origin could not be read")
 
 
