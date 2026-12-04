@@ -24,7 +24,7 @@ from typing import Dict, Iterable, Iterator, List, NamedTuple, Optional, Tuple
 from ..report import Problem
 from ..store import OTHER_FILE as OTHER_LIMIT, TEXT_FILE as TEXT_LIMIT, TEXT_SUFFIXES, _unit_of
 
-# A rule reports at most this many findings of one code in one file
+# A rule of SE, DF or GD reports at most this many findings of one code in one file (WF has its own MAX_PER_RULE, CO cuts at 200)
 PER_FILE = 100
 # The Compose files of a unit and of the catalog
 COMPOSE_NAMES = ("compose.yml", "compose.yaml", "docker-compose.yml", "docker-compose.yaml")
