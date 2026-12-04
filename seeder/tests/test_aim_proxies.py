@@ -1,5 +1,5 @@
 """The MCP proxy of Acme Bakery and its studio, from their real seed files, against a platform that keeps what it is given:
-the three steps of the proxy, a second run that writes nothing, what is put back when someone changed it, and removal."""
+the four steps of the proxy, a second run that writes nothing, what is put back when someone changed it, and removal."""
 
 import copy
 import itertools
@@ -268,6 +268,13 @@ class FirstRun(Proxies):
         self.assertEqual(self.the_api()["deploymentState"], "DEPLOYED")
         self.assertEqual(len(self.platform.sent("POST", re.compile(V2 + "/apis/[^/]+/deployments"))), 1)
         self.assertEqual(self.platform.changes()[-1][0], "POST")
+
+    def test_a_deployment_the_platform_is_too_busy_for_is_asked_again(self):
+        route = ("POST", re.compile(V2 + "/apis/[^/]+/deployments"))
+        self.platform.add({route: [(502, {"message": "busy"}), self.world.deployments]})
+        self.seed()
+        self.assertEqual(self.the_api()["deploymentState"], "DEPLOYED")
+        self.assertEqual(len(self.platform.sent(*route)), 2)
 
     def test_the_proxy_is_recorded_with_its_hrid_and_a_plural_label(self):
         self.seed()
