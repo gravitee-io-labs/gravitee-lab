@@ -82,7 +82,7 @@ STAGES = {
     "versions-release": ("versions", "release_main"),
 }
 
-UNIT = re.compile(r"(addon|playground|setup):([a-z0-9-]{1,100})")
+UNIT = re.compile(rf"(addon|playground|setup):({paths.NAME})")
 MAX_UNITS = 1000   # the most --units may name; a catalog is limited to 500 (ST10)
 
 # What an image reference may be made of (a registry host, a path, a tag, a digest): anything else is not given to a registry or to
