@@ -394,7 +394,7 @@ def license_note(found, features, wanted):
 def _license_block(c, unit):
     """Why a unit cannot start for want of the license, in the word of its note ("Needs a license", "Not in the
     license", "License expired"); None when the license allows it, cannot be told, or the unit works without it but for
-    a part (its note then says which part: "License needed for step 4")."""
+    a part (its note then says which part, "License needed for step 4", or that the license expired)."""
     wanted = license_features(unit.get("requires") or {})
     found = license_note(c["license"], c["features"], wanted) if wanted else None
     if not found or found["note"].startswith("License needed for"):
