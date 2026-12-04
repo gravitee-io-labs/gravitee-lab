@@ -173,13 +173,15 @@ function gatewayAction(p, g) {
   return actionButton({ key: `addon:${addon.id}`, verb: ["stop", "start"], label: "Start gateway", cls: "plat-primary", attrs: `data-busy ${data("start", "Start gateway")} ${said}` });
 }
 
+// What a gateway offers in both its menus, its row's and its environment's: its logs while it runs here, then its address
+const gatewayEntries = (addon, g) => [
+  g.here && addon && hasLogs(addon.gateway.service) && { label: "Show logs", onSelect: () => { selectLogs([addon.gateway.service]); router.go("#/logs"); } },
+  g.address && { label: "Copy address", hint: g.address, onSelect: () => copyAddress(g.address) },
+].filter(Boolean);
+
 // What a gateway offers besides its one action: its logs and its address while it runs here, then its removal, in red
 function gatewayMenu(p, g) {
-  const addon = addonOf(p), items = [];
-  if (g.here && addon && hasLogs(addon.gateway.service)) {
-    items.push({ label: "Show logs", onSelect: () => { selectLogs([addon.gateway.service]); router.go("#/logs"); } });
-  }
-  if (g.address) items.push({ label: "Copy address", hint: g.address, onSelect: () => copyAddress(g.address) });
+  const items = gatewayEntries(addonOf(p), g);
   const removal = g.orphan ? [] : [{ label: "Remove gateway", danger: true, hint: "Deleted in Gravitee Cloud", onSelect: () => removeGateway(p, g.id) }];
   return removal.length && items.length ? [...items, { separator: true }, ...removal] : [...items, ...removal];
 }
@@ -506,10 +508,7 @@ function menuOf(p, env, st = environmentStatus(p, checks.get(p.id), env)) {
   const g = st.gateway, addon = addonOf(p), now = st.action?.do, stop = stopOf(addon);
   const here = g.here && addon, items = [], add = (item) => items.push(item);
   if (here && runs(addon) && stop && now !== "stop-gateway") add({ label: "Stop gateway", disabled: !stop.enabled, reason: stop.reason, onSelect: () => perform(p, env, "stop-gateway") });
-  if (here && hasLogs(addon.gateway.service)) {
-    add({ label: "Show logs", onSelect: () => { selectLogs([addon.gateway.service]); router.go("#/logs"); } });
-  }
-  if (g.address) add({ label: "Copy address", hint: g.address, onSelect: () => copyAddress(g.address) });
+  items.push(...gatewayEntries(addon, g));
   if (now === "add-license" && addon && g.id) add({ label: "Start gateway", disabled: true, reason: "Needs a license" });
   // A Cloud Token that expired or is refused is the row's action: what the gateway needs comes here meanwhile. These entries exist only with
   // the add-on that runs the gateway (`addon`), which is what the server names only when one can: no hold for want of one is possible here (the
