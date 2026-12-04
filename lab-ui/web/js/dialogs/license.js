@@ -25,6 +25,9 @@ const openFeatures = new Set();    // the features that show their plugins, as "
 // expired, expiring, valid), expires, days_left, problem, tone, applied}; null without a variable that holds one
 const saved = () => store.state?.license || null;
 const variable = () => store.state?.platform.license_var || "";
+// Whether a person is invited to a Gravitee Cloud account or a license: not with one, nor as a Gravitee employee (GRAVITEE_EMPLOYEE), nor
+// before it is read
+const invites = () => !!info && !info.error && !info.present && !info.employee;
 // Expiry dates are instants: shown in UTC, as the license was issued
 const date = (iso) => new Date(iso).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
 const count = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -154,7 +157,8 @@ function modelWhy() {
 const SELF_HOSTED_URL = "https://www.gravitee.io/self-hosted-trial";
 // The Cloud has no link of its own here: its button opens the form that connects an account, which asks whether there is one already and
 // offers the trial of 14 days if there is not
-const GET_ONE = `<p class="license-intro">Community edition: Enterprise features are off</p>
+const INTRO = '<p class="license-intro">Community edition: Enterprise features are off</p>';
+const GET_ONE = `${INTRO}
   <div class="license-cta" role="group" aria-label="Get a license">
     <section class="cta-card">
       <span class="cta-icon">${icon("cloud")}</span>
@@ -175,7 +179,7 @@ function renderFacts() {
   // Without a license, where to get one; the place stays when there is one, empty
   const none = !info.error && !info.present;
   $(".license", dialog).classList.toggle("none", none);
-  setHTML($("#license-cta"), none && !info.employee ? GET_ONE : none ? '<p class="license-intro">Community edition: Enterprise features are off</p>' : "");
+  setHTML($("#license-cta"), invites() ? GET_ONE : none ? INTRO : "");
   if (none) {
     setHTML($("#license-facts"), "");
     return;
@@ -496,4 +500,4 @@ store.subscribe((state) => {
   if (dialog.open) renderState();
 });
 
-export const License = { load, show, chip, pill, summary };
+export const License = { load, show, chip, pill, summary, invites };

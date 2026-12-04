@@ -21,10 +21,11 @@ const DOWN = { ready: false, checks: [
   row("docker", "error", "Docker Desktop is not running", [{ id: "open-docker", label: "Open Docker Desktop", primary: true }]),
   row("git", "ok", "Git 2.43.2"),
 ] };
-const server = { machine: DOWN };
+const server = { machine: DOWN, license: {} };
 const page = installDom({ fetch: async (path, options = {}) => {
   calls.push({ path, body: options.body ? JSON.parse(options.body) : undefined });
   if (path.startsWith("/api/machine")) return reply(server.machine);
+  if (path === "/api/license") return reply(server.license);
   return reply(path === "/api/state" ? store.state : {});
 } });
 const { store } = await import("../../../web/js/core.js");
@@ -138,6 +139,15 @@ test("Continue asks where API Management runs: two cards of one choice, This mac
   mock.timers.tick(9000);
   await settle();
   assert.ok(!calls.some((call) => call.path.startsWith("/api/machine")), "asked only while it shows");
+});
+
+test("a person with no account and no license is invited to an account, not with a license nor as a Gravitee employee", async () => {
+  for (const [license, invite] of [[{ employee: true }, []], [{ present: true }, []], [{}, ["Create a Gravitee Cloud account"]]]) {
+    server.license = license;
+    await Welcome.show("core");
+    await settle();
+    assert.deepEqual(body.querySelectorAll(".core-more a").map(text), invite, JSON.stringify(license));
+  }
 });
 
 test("Continue keeps This machine and moves on at once to the start, which says the platform runs, lists its consoles with their sign-in and leads to the playgrounds", async () => {

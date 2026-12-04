@@ -4,7 +4,7 @@
 // it on your machine, unless where API Management runs was chosen on this machine already; the info button of the menu on How it works, or on
 // your machine while a line of it is red; the notices about Docker on your machine. What it says follows the lab while it is open.
 
-import { $, esc, icon, setHTML, recall, remember, api, store } from "../core.js";
+import { $, esc, icon, setHTML, recall, remember, store } from "../core.js";
 import { paintBusy, licenseForm, contentLead, setOff, statusHtml, progressBar, paintProgress, safeHref } from "../components/ui.js";
 import { runPlatform, showOutput } from "../activity/jobs.js";
 import { CHOICES, coreOf, onCloud, movable, linkedPlaces, chooseCore, environmentControl, pickEnvironment, runCore, gatewayWhy } from "../platform/core-choice.js";
@@ -43,10 +43,6 @@ const FLOW = [["Start or Stop", false], [".lab/on.yml", true], ["docker compose 
 // A page's name leads to it
 const page = (name, hash) => `<a class="text-link" href="${hash}">${name}</a>`;
 
-// Whether a person is invited to a Gravitee Cloud account: not with a license, nor as a Gravitee employee (GRAVITEE_EMPLOYEE), nor before
-// the license is read
-let invited = false;
-
 // Where API Management runs, as two cards of one choice. Gravitee Cloud says what it needs before it can be chosen (an account, an
 // environment set up), or the environment it is, with the picker of the linked ones when there are several; a person with no license, and
 // no Gravitee employee, is invited to an account.
@@ -63,7 +59,7 @@ function coreChoice() {
       <span class="core-card-text"><strong>${choice.card}</strong><span>${esc(choice.text(product()))}</span>${
         key === "cloud" && where ? `<span class="core-card-where">${where}</span>` : ""}</span></label>`;
   };
-  const invite = !store.platforms.length && invited
+  const invite = !store.platforms.length && License.invites()
     ? `<a class="text-link" href="${REGISTER}" target="_blank" rel="noopener">Create a Gravitee Cloud account</a>` : "";
   const more = picker || invite ? `<div class="core-more">${picker}${invite}</div>` : "";
   return `<div class="core-cards" role="radiogroup" aria-labelledby="welcome-core">${card("machine")}${card("cloud")}</div>${more}`;
@@ -373,10 +369,7 @@ async function show(step = null) {
   if (!dialog.open) dialog.showModal();
   $(".welcome-actions .btn.primary, .welcome-actions .btn:last-child", dialog)?.focus();
   store.refreshPlaces();
-  api("/api/license").then((info) => {
-    invited = !info.error && !info.present && !info.employee;
-    if (dialog.open) render();
-  }, () => {});
+  License.load();   // who is invited follows the license and GRAVITEE_EMPLOYEE, read again at each opening: its notify draws this again
 }
 
 $("#welcome").addEventListener("click", () => show());
