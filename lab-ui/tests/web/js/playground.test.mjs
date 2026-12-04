@@ -18,8 +18,9 @@ const setTimer = globalThis.setTimeout;
 globalThis.setTimeout = (fn, ms, ...rest) => setTimer(fn, ms ?? 0, ...rest);
 const found = { answers: true, frameable: true, reason: "" };
 const JOB = { id: "ab12cd34", for: "playground:hotels", verb: "start", title: "Start Acme Hostels", done: false, ok: null, progress: null, phases: [], started: 0 };
-// What the server answers beyond a guide: the places, the checks (for the place asked) and their dialog, and every call the page made
-const server = { places: [], down: false, checks: () => [], dialog: () => null, calls: [] };
+// What the server answers beyond a guide: the places, the checks (for the place asked) and their dialog, and every call the page made.
+// `guideDown`: the guide cannot be read.
+const server = { places: [], down: false, guideDown: false, checks: () => [], dialog: () => null, calls: [] };
 const page = installDom({
   fetch: async (path, options = {}) => {
     const [route, query = ""] = path.split("?");
@@ -27,7 +28,7 @@ const page = installDom({
     if (route !== "/api/state") server.calls.push(call);
     if (route === "/api/state") return reply(store.state);
     if (route === "/api/places") return server.down ? reply({ error: "Broken" }, 500) : reply(server.places);
-    if (route.endsWith("/guide")) return reply({ markdown: "# Guide\n\n## 1. One\n\nClick it.\n" });
+    if (route.endsWith("/guide")) return server.guideDown ? reply({ error: "Broken" }, 500) : reply({ markdown: "# Guide\n\n## 1. One\n\nClick it.\n" });
     if (route.endsWith("/check")) return reply({ checks: server.checks(query), dialog: server.dialog(query) });
     if (route.endsWith("/export")) return reply(call.body?.check ? server.exported : { ...server.exported, data: btoa("PK") });
     if (route.endsWith("/standalone")) return reply(call.body?.check ? server.standalone : { ...server.standalone, data: btoa("PK") });
@@ -175,6 +176,18 @@ test("a playground without a guide is the same page: the guide's place says so",
   await draw("no-guide");
   assert.ok(section.querySelector(".pg-split"));
   assert.match(section.querySelector("#pg-guide").innerHTML, /No guide/);
+  // A guide that cannot be read says why, and is read again at the next render
+  const before = store.state, asked = () => server.calls.filter((call) => call.path === "/api/playgrounds/flaky/guide").length;
+  store.state = { ...before, playgrounds: [...before.playgrounds, { ...PLAYGROUNDS[3], id: "flaky", guide: "flaky-v1" }] };
+  server.guideDown = true;
+  await draw("flaky");
+  assert.match(text(section.querySelector("#pg-guide")), /Broken/);
+  server.guideDown = false;
+  playgroundPage.render(store.state);
+  await flush();
+  assert.ok(section.querySelector("#pg-guide .guide-nav"), "the guide is drawn");
+  assert.equal(asked(), 2);
+  store.state = before;
 });
 
 test("before it runs there is no split and no Open: its details and its Start", async () => {

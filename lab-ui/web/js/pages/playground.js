@@ -482,6 +482,8 @@ async function renderGuide(item, el) {
   try {
     if (item.guide) markdown = guides[item.guide] ??= (await api(`/api/playgrounds/${item.id}/guide`)).markdown;
   } catch (err) {
+    if (el.dataset.shown !== key) return;   // another page was asked for meanwhile
+    delete el.dataset.shown;                // read again at the next render
     el.innerHTML = `<p class="err-text">${esc(err.message)}</p>`;
     return;
   }
