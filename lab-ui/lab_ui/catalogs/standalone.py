@@ -256,8 +256,9 @@ def _without(services, dropped):
         return
     for service in services.values():
         env = service.get("environment") or {}
-        if any(key.startswith(ALERTS) for key in env):
-            for key in [key for key in env if key.startswith(ALERTS)]:
+        gone = [key for key in env if key.startswith(ALERTS)]
+        if gone:
+            for key in gone:
                 del env[key]
             env[f"{ALERTS}_enabled"] = "false"
 
@@ -373,8 +374,8 @@ def _written_order(gathered):
                 inside = True
             elif line and not line[0].isspace() and not line.startswith("#"):
                 inside = False
-            elif inside and SERVICE_LINE.match(line) and SERVICE_LINE.match(line).group(1) not in order:
-                order.append(SERVICE_LINE.match(line).group(1))
+            elif inside and (found := SERVICE_LINE.match(line)) and found.group(1) not in order:
+                order.append(found.group(1))
     return order
 
 
@@ -399,7 +400,7 @@ def _scalar(value):
     """A value as YAML writes it: plain when it reads back as the same text, else in double quotes (JSON's, which YAML reads)."""
     if value is None:
         return "null"
-    if isinstance(value, bool) or isinstance(value, (int, float)):
+    if isinstance(value, (int, float)):   # True and False too: bool is an int
         return json.dumps(value)
     text = str(value)
     if PLAIN.fullmatch(text) and not TAKEN.fullmatch(text) and ": " not in text and " #" not in text and not text.endswith(":") \
@@ -454,10 +455,10 @@ def _compose_text(name, unit, services, config, kept):
     networks = {net for service in services.values() for net in (service.get("networks") or [])}
     doc = {"name": name, "services": services}
     for key, used in (("networks", networks), ("volumes", named)):
-        kept_ = {each: {k: v for k, v in (spec or {}).items() if k != "name" and v not in ({}, None, [])} or None
+        kept_ = {each: {k: v for k, v in (spec or {}).items() if k != "name" and v not in ({}, None, [])}
                  for each, spec in (config.get(key) or {}).items() if each in used}
         if kept_:
-            doc[key] = {each: spec or {} for each, spec in kept_.items()}
+            doc[key] = kept_
     doc = _settled(doc, {row["key"]: row.get("default") or "" for row in kept})
     text = "\n".join(_yaml(doc)) + "\n"
     head = (f"# {unit['name']}: {' '.join((unit.get('description') or '').split())}\n"
