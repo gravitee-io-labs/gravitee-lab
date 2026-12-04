@@ -256,6 +256,7 @@ MUTATIONS = {
         step("ci", "curl into sudo bash", ["WF12"], "run: curl -fsSL https://example.org/x | sudo -E bash -s --"),
         step("ci", "a pipe on the next line", ["WF12"], "run: |", "  curl -fsSL https://example.org/x \\", "    | bash"),
         step("ci", "a pipe at the end of a line", ["WF12"], "run: |", "  curl -fsSL https://example.org/x |", "    bash"),
+        step("ci", "a pipe a folded block folds in", ["WF12"], "run: >", "  curl -fsSL https://example.org/x", "  | bash"),
         step("ci", "a process substitution", ["WF12"], "run: bash <(curl -fsSL https://example.org/x)"),
         step("ci", "a command substitution", ["WF12"], 'run: sh -c "$(curl -fsSL https://example.org/x)"'),
         step("ci", "eval of a download", ["WF12"], 'run: eval "$(wget -qO- https://example.org/x)"'),
@@ -470,6 +471,7 @@ NEAR = {
         step("ci", "another command after a semicolon", [], "run: curl -s x; cat y | bash"),
         step("ci", "a download in a substitution that is not run", [], 'run: echo "$(curl -s https://example.org/x)"'),
         step("ci", "a version looked up", [], "run: v=$(curl -s https://example.org/v | jq -r .tag)"),
+        step("ci", "a folded block that keeps the line", [], "run: >", "  curl -fsSL https://example.org/x", "", "  | bash"),
     ],
     "WF13": [
         step("ci", "the word token in a script", [], 'run: echo "token"'),

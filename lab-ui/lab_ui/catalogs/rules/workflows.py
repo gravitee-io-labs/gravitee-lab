@@ -172,9 +172,9 @@ def _flow_scan(text: str) -> Tuple[int, int]:
 # ---------------------------------------------------------------- the outline
 
 class _Node(object):
-    """A value: a mapping (`entries`), a sequence (`items`), a scalar (`text`, and the lines it takes in `parts`), a flow
-    collection on one line (`text`), or nothing (`null`)."""
-    __slots__ = ("kind", "line", "col", "entries", "items", "parts", "text", "owner")
+    """A value: a mapping (`entries`), a sequence (`items`), a scalar (`text`, and the lines it takes in `parts`; `folded` for a `>`
+    block), a flow collection on one line (`text`), or nothing (`null`)."""
+    __slots__ = ("kind", "line", "col", "entries", "items", "parts", "text", "owner", "folded")
 
     def __init__(self, kind: str, line: int, col: int) -> None:
         self.kind, self.line, self.col = kind, line, col
@@ -183,6 +183,7 @@ class _Node(object):
         self.parts: List[Tuple[int, str]] = []
         self.text = ""
         self.owner: Optional["_Entry"] = None    # the entry this node is the value of
+        self.folded = False
 
 
 class _Entry(object):
@@ -397,7 +398,7 @@ class _Reader(object):
             header = _BLOCK_HEADER.match(text)
             tail = text[header.end():] if header else "?"
             if header and (not tail.strip(" \t") or (tail[:1] in " \t" and tail.lstrip(" \t")[:1] == "#")):
-                return self._block(i, col, owner, header.end())
+                return self._block(i, col, owner, header.end(), first == ">")
             self.flag(number, "a block scalar header the rules do not know")
         elif first in "'\"":
             return self._quoted(i, text, col)
@@ -409,8 +410,9 @@ class _Reader(object):
             self.flag(number, "an anchor, an alias or a tag")
         return self._plain(i, text, col)
 
-    def _block(self, i: int, col: int, owner: int, keep: int) -> Tuple[_Node, int, int]:
+    def _block(self, i: int, col: int, owner: int, keep: int, folded: bool) -> Tuple[_Node, int, int]:
         node = _Node("scalar", i + 1, col)
+        node.folded = folded
         lines, j = self.lines, i + 1
         while j < len(lines):
             row = lines[j]
@@ -829,10 +831,25 @@ def _runs_a_shell(stage: str) -> bool:
     return False
 
 
+def _fold(parts: List[Tuple[int, str]]) -> List[Tuple[int, str]]:
+    """The rows of a folded block (`>`) as YAML folds them: two text rows next to each other at the block's indentation are one
+    line. An empty row or a more indented one keeps the line break."""
+    indent = next((len(text) - len(text.lstrip(" ")) for _, text in parts if text.strip()), 0)
+    out: List[Tuple[int, str, bool]] = []
+    for number, text in parts:
+        flat = bool(text.strip()) and text[indent:indent + 1] not in (" ", "\t")
+        if flat and out and out[-1][2]:
+            out[-1] = (out[-1][0], out[-1][1].rstrip() + " " + text.strip(), True)
+        else:
+            out.append((number, text, flat))
+    return [(number, text) for number, text, _ in out]
+
+
 def _logical_lines(node: _Node) -> List[Tuple[int, str]]:
-    """The lines a script runs, with a line that ends in a backslash or a pipe joined to the next one."""
+    """The lines a script runs, with a line that ends in a backslash or a pipe joined to the next one, and the rows a folded block
+    folds into one line joined too."""
     out, current, first = [], [], 0
-    for number, text in node.parts:
+    for number, text in (_fold(node.parts) if node.folded else node.parts):
         stripped = text.rstrip()
         if not current:
             first = number
