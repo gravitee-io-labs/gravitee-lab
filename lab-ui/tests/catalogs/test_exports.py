@@ -247,10 +247,13 @@ class RoundTrip(Case):
         made = exports.archive("local/sandbox")
         with zipfile.ZipFile(io.BytesIO(base64.b64decode(made["data"]))) as archive:
             names = archive.namelist()
+            modes = {info.external_attr >> 16 for info in archive.infolist()}
             manifest = archive.read("sandbox/catalog.yml").decode()
             playground = archive.read("sandbox/playgrounds/sandbox/compose.yml").decode()
             addon = archive.read("sandbox/addons/scratch/compose.yml").decode()
         self.assertTrue(all(name.startswith("sandbox/") for name in names))
+        self.assertEqual(names, sorted(names), "a stable order")
+        self.assertLessEqual(modes, {stat.S_IFREG | 0o644, stat.S_IFREG | 0o755})
         self.assertFalse([name for name in names if "/addons/hello/" in name], "the template's example is not carried")
         self.assertFalse([name for name in names if name.endswith((".env", "/.state"))])
         self.assertIn('id: "sandbox"', manifest)

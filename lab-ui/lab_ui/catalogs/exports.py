@@ -307,12 +307,11 @@ def _zip(root: Path, top: str) -> bytes:
     """The folder `root` as a zip archive, its files under `top/`, in a stable order, with their modes."""
     out = io.BytesIO()
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
-        for path in sorted(p for p in root.rglob("*") if p.is_file() and not p.is_symlink()):
-            rel = path.relative_to(root).as_posix()
+        for rel, (mode, data) in _snapshot(root).items():
             info = zipfile.ZipInfo(f"{top}/{rel}", date_time=(2026, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
-            info.external_attr = (stat.S_IFREG | (0o755 if os.stat(path).st_mode & 0o111 else 0o644)) << 16
-            archive.writestr(info, path.read_bytes())
+            info.external_attr = (stat.S_IFREG | mode) << 16
+            archive.writestr(info, data)
     return out.getvalue()
 
 
@@ -505,8 +504,8 @@ def _sweep(replacing=None):
 
 
 def _snapshot(folder: Path, people=True):
-    """{path: (mode, bytes)} of the files of an import's folder, read once: what is judged, digested and staged is the same.
-    Without `people`, the person's settings, secrets and state of its items are not read."""
+    """{path: (mode, bytes)} of the files of a folder (an import's, or an export's before it is zipped), read once: what is judged,
+    digested and staged is the same. Without `people`, the person's settings, secrets and state of its items are not read."""
     found = {}
     for path in sorted(p for p in folder.rglob("*") if p.is_file() and not p.is_symlink()):
         rel = path.relative_to(folder).as_posix()
