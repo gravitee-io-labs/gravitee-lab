@@ -73,6 +73,7 @@ SYNC_FAILED = ("ERROR", "TIMEOUT")
 # The kinds the platform gives a policy, and its types (AuthzPolicyType): the type is the page of the console that lists it
 POLICY_KINDS = ("RESOURCE", "GLOBAL")
 POLICY_TYPES = ("MCP", "MODEL", "API", "AGENT", "CUSTOM")
+POLICY_STATUSES = ("DEPLOYED", "DRAFT")
 # What `catalog` may name, as the tabs of "Import from AI Catalog" do: the kind of the catalog's items and the entity type
 # the console makes of each. The tools of an MCP server come with it
 IMPORTS = {"mcp-servers": ("mcp-server", "MCPServer"), "models": ("model", "Model"), "agents": ("agent", "Agent")}
@@ -630,9 +631,12 @@ def policy(api, spec, slug, policies, groups=None):
     policy_type = spec.get("type", "MCP")
     if policy_type not in POLICY_TYPES:
         raise SeedError(f"Policy '{name}': type is one of {', '.join(POLICY_TYPES)}, not '{policy_type}'")
+    status = spec.get("status", "DEPLOYED")
+    if status not in POLICY_STATUSES:
+        raise SeedError(f"Policy '{name}': status is {' or '.join(POLICY_STATUSES)}, not '{status}'")
     text = fill(spec["policy"], slug, f"Policy '{name}'", groups)
     found = controls.of("policy", name)
-    status = controls.status(found, spec.get("status", "DEPLOYED"))
+    status = controls.status(found, status)
     current = policies.get("policy." + slugify(name))
     if current and not recorded(SECTION, "policy", current["id"]) and not adopted(SECTION, "policy", name, current["id"]):
         raise SeedError(f"Policy '{name}' exists in Authorization Management and the seed did not create it: it is left alone")
