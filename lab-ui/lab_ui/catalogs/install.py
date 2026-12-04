@@ -1518,11 +1518,12 @@ def _plan_into(source, target, rel, plan):
 def _carry(ns, root, target, one):
     """Does one planned entry of a link and writes its result into it; done again after a stop, judged by the disk."""
     here = os.path.join(root, one["path"])
-    result = "conflict" if one["result"] == "keeping" else moves.relocate(here, os.path.join(target, one["path"]))
-    if result == "conflict":   # the working copy's file wins; the install's is kept, or waits aside with the install
+    if one["result"] == "keeping":   # the working copy's file wins; the install's is kept, or waits aside with the install
         kept = moves.relocate(here, _kept_path(ns, one["path"]))
-        result = "kept" if kept in ("moved", "copied", "gone") else "aside"   # gone: it was kept before a stop
-    one["result"] = "moved" if result == "gone" else result   # gone: it moved before a stop
+        one["result"] = "kept" if kept in ("moved", "copied", "gone") else "aside"   # gone: it was kept before a stop
+    else:   # gone: it moved before a stop; conflict: free when planned, so the Lab's own copy, made before a stop
+        result = moves.relocate(here, os.path.join(target, one["path"]))
+        one["result"] = {"gone": "moved", "conflict": "copied"}.get(result, result)
     _step("shadow:moved")
 
 

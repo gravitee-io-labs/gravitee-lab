@@ -9,6 +9,7 @@ complete one or the new complete one, and while the operation ran no reader that
 
 import atexit
 import contextlib
+import errno
 import hashlib
 import json
 import os
@@ -2321,6 +2322,24 @@ class Stops(Base):
         for wanted in ("shadow:record", "shadow:move", "shadow:moved", "shadow:install", "shadow:link", "shadow:config",
                        "shadow:lock"):
             self.assertIn(wanted, labels)
+
+    def test_a_stop_after_a_machine_entry_was_copied_leaves_nothing_in_the_working_copy_after_unlink(self):
+        real = os.rename
+
+        def refused(src, dst):   # a `.state` a container made as root: copied, the original stays; `.state.partial` renames
+            if os.path.basename(os.fspath(src)) == ".state":
+                raise PermissionError(errno.EACCES, "made as root", src)
+            return real(src, dst)
+
+        def check(world, step, label):
+            if registry.entry("partner")["kind"] == "folder":
+                with mock.patch.object(os, "rename", real):   # the copy is the Lab's: unlink takes it back
+                    install.unshadow("partner")
+            self.assertFalse((world["folder"] / "addons/ledger/.state").exists(), label)
+            self.assertEqual(self.tree("partner"), world["before"], label)
+        self.patch(os, "rename", refused)
+        labels = self.runs(self.world_to_link, lambda world: install.shadow("partner", str(world["folder"])), check)
+        self.assertIn("shadow:moved", labels)
 
     def test_a_stop_at_any_step_of_an_unlink_ends_linked_or_back_as_it_was(self):
         def build():
