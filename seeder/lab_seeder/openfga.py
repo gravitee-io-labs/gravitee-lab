@@ -63,6 +63,8 @@ def seed():
     stores = {}
     for path in paths:
         spec = load(path)
+        if not isinstance(spec, dict) or not spec.get("model"):
+            raise SeedError(f"{path.name}: a store needs a model")
         name = spec.get("name") or path.stem
         model = to_json(spec["model"])
 

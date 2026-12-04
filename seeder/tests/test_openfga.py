@@ -144,6 +144,14 @@ class Stores(Case):
         self.seed_files({FILE: json.dumps({"model": "model\n  schema 1.1\n"})})
         self.assertEqual(list(openfga.seed()), ["documents"])
 
+    def test_a_store_file_without_a_model_stops_the_seed_with_its_name(self):
+        for text in (json.dumps({"name": "Documents"}), "[]"):
+            with self.subTest(text):
+                self.seed_files({FILE: text})
+                with self.assertRaisesRegex(common.SeedError, "a store needs a model"):
+                    openfga.seed()
+                self.assertEqual(self.platform.sent("POST", "/stores"), [])
+
 
 class Models(Case):
 

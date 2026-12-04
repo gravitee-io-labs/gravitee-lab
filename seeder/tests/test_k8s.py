@@ -147,10 +147,19 @@ class Manifests(Cluster):
             k8s.seed()
 
     def test_a_namespaced_manifest_needs_its_namespace(self):
-        self.seed_files({"k8s/01.yaml": "apiVersion: v1\nkind: Secret\nmetadata: {name: lab-credentials}\n"})
-        self.answer(self.cluster)
-        with self.assertRaisesRegex(common.SeedError, "needs metadata.namespace"):
-            k8s.seed()
+        for meta in ("{name: lab-credentials}", "{name: lab-credentials, annotations: {gravitee-lab/generate: key}}"):
+            with self.subTest(meta):
+                self.seed_files({"k8s/01.yaml": f"apiVersion: v1\nkind: Secret\nmetadata: {meta}\n"})
+                self.answer(self.cluster)
+                with self.assertRaisesRegex(common.SeedError, "Secret lab-credentials: a Secret needs metadata.namespace"):
+                    k8s.seed()
+
+    def test_a_manifest_needs_api_version_kind_and_a_name(self):
+        for text in ("apiVersion: v1\nkind: Secret\nmetadata:\n", "apiVersion: v1\nkind: Secret\nmetadata: lab\n", "[a, b]\n"):
+            with self.subTest(text):
+                self.seed_files({"k8s/01.yaml": text})
+                with self.assertRaisesRegex(common.SeedError, "01.yaml: a manifest needs apiVersion, kind and metadata.name"):
+                    k8s.manifests()
 
 
 class Removal(Cluster):

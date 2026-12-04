@@ -105,7 +105,8 @@ def manifests():
     for path in files("k8s", suffixes=(".yaml", ".yml")):
         doc = load(path)
         if doc:
-            if not all(doc.get(k) for k in ("apiVersion", "kind")) or not doc.get("metadata", {}).get("name"):
+            meta = doc.get("metadata") if isinstance(doc, dict) else None
+            if not isinstance(meta, dict) or not meta.get("name") or not all(doc.get(k) for k in ("apiVersion", "kind")):
                 raise SeedError(f"{path.name}: a manifest needs apiVersion, kind and metadata.name")
             out.append(doc)
     return out
@@ -139,8 +140,6 @@ def generated(cluster, doc):
 
 def apply(cluster, doc):
     api_version, kind, namespace, name = identity(doc)
-    if cluster.resource(api_version, kind)[1] and not namespace:   # namespaced
-        raise SeedError(f"{label(doc)}: a {kind} needs metadata.namespace")
     path = cluster.path(api_version, kind, namespace, name)
     held = cluster.call("GET", path, expect=(200, 404))
     deleting = held.status_code == 200 and bool((held.json().get("metadata") or {}).get("deletionTimestamp"))
@@ -196,6 +195,8 @@ def seed():
     for doc in docs:
         api_version, kind, namespace, name = identity(doc)
         wait_until(SECTION, f"the cluster to know {kind}", lambda: cluster.resource(api_version, kind))
+        if cluster.resource(api_version, kind)[1] and not namespace:   # namespaced
+            raise SeedError(f"{label(doc)}: a {kind} needs metadata.namespace")
         if apply(cluster, generated(cluster, doc)):   # recorded before the wait: the next run finds what the operator refused as there before
             if kind == "Namespace" and api_version == "v1":
                 record(SECTION, "namespace", "namespaces", name, name)
