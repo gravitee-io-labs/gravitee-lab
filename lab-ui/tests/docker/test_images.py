@@ -208,6 +208,12 @@ class Images(Case):
                                                   registry="acme.azurecr.io/team")
         self.assertFalse(self.state()["azure_in_use"])
         self.assertTrue(self.state(["tools"])["azure_in_use"])
+        # and its host is the registry the page logs in to
+        compose.CACHE.drop("local:registry")
+        self.addCleanup(compose.CACHE.drop, "local:registry")
+        self.patch(images, "_can_pull", return_value=False)
+        self.patch(compose, "run", return_value=(1, "", ""))
+        self.assertEqual(images.registry_status(self.project)["host"], "acme.azurecr.io")
 
     def test_an_image_written_with_docker_hubs_own_prefixes_is_pulled_as_docker_lists_it(self):
         self.patch(compose, "image_ids", return_value={"mongo:8.0.29": "a"})

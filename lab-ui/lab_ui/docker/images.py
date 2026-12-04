@@ -554,7 +554,7 @@ def registry_status(project):
     """Whether Docker can pull from the Azure registries in use, and the Azure account that lists their tags:
     {host, label, account, registry_login}. `host` is the registry to log in to; None when none is in use."""
     found = components(project)
-    hosts = [registry for registry in _registries(project, found) if AZURE.fullmatch(registry)]
+    hosts = list(dict.fromkeys(registry_host(r) for r in _registries(project, found) if _azure(r)))
     if not hosts:
         return {"host": None, "label": None, "account": None, "registry_login": False}
     probe = next(c for c in found if c["registry_key"])   # any Gravitee image: the first one
