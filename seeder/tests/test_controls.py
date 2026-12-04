@@ -128,7 +128,8 @@ class Subscription(Seed):
             with self.subTest(status=status, mode=mode):
                 self.env(SEED_PROTECTIONS=mode)
                 self.assertEqual(controls.align_subscription(status, [control]), route)
-        self.assertIsNone(controls.align_subscription("ACCEPTED", []), "no control: nothing to do")
+        self.env(SEED_PROTECTIONS="sometimes")
+        self.assertIsNone(controls.align_subscription("ACCEPTED", []), "no control: nothing to do, and no setting read")
 
     def test_a_subscription_that_is_neither_accepted_nor_paused_is_an_error(self):
         [control] = self.declare("kill: {subscription: {application: Agent, api: LLM, plan: Agents}}\n")
