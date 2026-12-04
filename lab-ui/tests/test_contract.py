@@ -76,6 +76,7 @@ DECLARED = {("guide.block", "run"): ""}
 # the read) and why it lists nothing. A new one is not listed in the lock: each is a decision, made here with its reason.
 ENVIRONMENT = "the files of an environment folder, seed/environments/<id>/, which repeats the names of seed/apim/ and its portal/ (docs/contract.md, the seed)"
 UNREAD = {("lab_seeder/aim_catalog.py", "files('aim', folder)"): "the folder is one of FOLDERS, which are listed",
+          ("lab_seeder/aim_catalog.py", "common.SEED_DIR / 'aim' / 'skills' / folder"): "a folder of aim/skills, which is listed",
           ("lab_seeder/aim_catalog.py", "os.getenv(spec['needs'])"): "a seed file names the variable in `needs:`",
           ("lab_seeder/common.py", "os.getenv(m.group(2))"): "a seed file names the variable in `${NAME}`",
           ("lab_seeder/common.py", "os.getenv(name)"): "`setting(name)` itself: each call names its setting",
