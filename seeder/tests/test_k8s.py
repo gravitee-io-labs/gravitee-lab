@@ -193,11 +193,28 @@ class Removal(Cluster):
         k8s.remove(self.records())
         self.assertEqual(len(self.platform.sent("DELETE", base + "applications/shop")), 2)
 
-    def test_a_cluster_that_does_not_answer_leaves_what_it_holds(self):
-        self.answer({("GET", SERVER + "/readyz"): (503, "down")})
+    def test_a_cluster_that_does_not_answer_leaves_what_it_holds_and_its_records(self):
+        for case, kubeconfig in (("down", None), ("no kubeconfig", "/nowhere/kubeconfig.yaml")):
+            with self.subTest(case):
+                if kubeconfig:
+                    self.env(KUBECONFIG=kubeconfig)
+                self.answer({("GET", SERVER + "/readyz"): (503, "down")})
+                common.save_created(self.records())
+                k8s.remove(self.records())
+                self.assertEqual(self.platform.changes(), [])
+                self.assertEqual(common.created(), self.records())
+                self.assertIn("The cluster does not answer", self.output())
+
+    def test_a_kind_the_cluster_no_longer_knows_keeps_its_record_and_the_rest_goes(self):
+        no_operator = {("GET", SERVER + "/apis"): (200, {"groups": []}),
+                       ("GET", SERVER + "/apis/gravitee.io/v1alpha1"): (404, {})}
+        self.answer({**self.cluster, **self.lists(), **no_operator})
+        common.save_created(self.records())
         k8s.remove(self.records())
-        self.assertEqual(self.platform.changes(), [])
-        self.assertIn("The cluster does not answer", self.output())
+        self.assertEqual([route(call.url) for call in self.platform.calls if call.method == "DELETE"],
+                         ["/api/v1/namespaces/acme/secrets/lab-credentials", "/api/v1/namespaces/acme"])
+        self.assertEqual([x["name"] for x in common.created()], ["ManagementContext acme/lab"])
+        self.assertIn("ManagementContext acme/lab: the cluster has no ManagementContext", self.output())
 
 
 class Generated(Cluster):

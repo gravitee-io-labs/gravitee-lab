@@ -889,6 +889,8 @@ replaces or deletes only what that record says it created:
   Edge has no route that deletes its configuration, so a seed or a removal waits while its route answers 404, as Gamma's
   routes do right after the platform starts. A 404 that lasts is no configuration to a seed, and stops a removal, as for
   every Gamma module, and the record stays.
+- A removal that cannot reach the Kubernetes cluster (its kubeconfig cannot be read, or it does not answer) leaves what
+  the cluster holds, and the records stay.
 - The entities of an `entities:` list are recorded once for their source, with their ids in the order they were saved.
 - An [environment of its own](#environments-of-its-own) is never created, changed or deleted. A group, a portal, its theme
   or a page with the hrid of one of its own, that it did not create, is an error, and so is a page of an API itself with

@@ -49,13 +49,16 @@ class Cluster(Api):
     follow the policy of every request of the seed (`common.Api.call`)."""
 
     def __init__(self, kubeconfig):
-        data = yaml.safe_load(Path(kubeconfig).read_text(encoding="utf-8")) or {}
         try:
+            data = yaml.safe_load(Path(kubeconfig).read_text(encoding="utf-8")) or {}
             cluster = data["clusters"][0]["cluster"]
             user = data["users"][0]["user"]
-        except (KeyError, IndexError, TypeError) as e:
+            server = cluster["server"]
+        except OSError as e:
+            raise SeedError(f"{kubeconfig} cannot be read: {e.strerror}") from e
+        except (yaml.YAMLError, KeyError, IndexError, TypeError) as e:
             raise SeedError(f"{kubeconfig} is not a kubeconfig with a cluster and a user") from e
-        super().__init__(cluster["server"], SECTION)
+        super().__init__(server, SECTION)
         self.dir = tempfile.mkdtemp(prefix="kube-")
         ca = self.file("ca.crt", cluster.get("certificate-authority-data"))
         self.session.verify = ca if ca else not cluster.get("insecure-skip-tls-verify", False)
@@ -252,12 +255,12 @@ def remove(records):
     mine = owned(records, SECTION, ORDER)
     if not mine:
         return
-    cluster = Cluster(setting("KUBECONFIG"))
+    kubeconfig = setting("KUBECONFIG")
     try:
+        cluster = Cluster(kubeconfig)
         cluster.call("GET", "/readyz", timeout=10)
-    except SeedError as e:
+    except SeedError as e:   # the records stay until a removal reaches the cluster
         log(SECTION, f"! The cluster does not answer ({excerpt(e, 200)}): what it holds is left as it is")
-        forget(*mine)
         return
     deleted = set()
     for namespace in (x["name"] for x in mine if x["kind"] == "namespace"):
@@ -271,13 +274,13 @@ def remove(records):
             deleted.add(path)
     resources = [x for x in mine if x["kind"] == "resource"]
     for item in reversed(resources):
-        path = cluster.path(item["apiVersion"], item["kind_name"], item["namespace"], item["id"])
-        if path not in deleted:
-            try:
+        try:
+            path = cluster.path(item["apiVersion"], item["kind_name"], item["namespace"], item["id"])
+            if path not in deleted:
                 delete_retrying(cluster, path, item["name"])
-            except SeedError as e:
-                log(SECTION, f"! {item['name']}: {e}")
-                continue
+        except SeedError as e:
+            log(SECTION, f"! {item['name']}: {e}")
+            continue
         forget(item)
     for x in (x for x in mine if x["kind"] == "namespace"):
         cluster.call("DELETE", f"/api/v1/namespaces/{x['name']}", expect=(200, 202, 404))
