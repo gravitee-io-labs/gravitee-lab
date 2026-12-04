@@ -113,7 +113,10 @@ def carry(source: Path, target: Path, within: Path):
         os.rename(source, target)
         return True
     try:
-        (shutil.copytree if source.is_dir() and not source.is_symlink() else shutil.copy2)(source, target)
+        if source.is_dir() and not source.is_symlink():
+            shutil.copytree(source, target, symlinks=True)   # a link is copied as a link, as a rename keeps it
+        else:
+            shutil.copy2(source, target, follow_symlinks=False)
     except OSError:
         if target.is_dir() and not target.is_symlink():
             shutil.rmtree(target, ignore_errors=True)

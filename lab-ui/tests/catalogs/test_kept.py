@@ -1,6 +1,8 @@
 """catalogs/kept.py: the person's settings that no item holds any more, kept in a folder of the Lab's own, shown, and deleted only
 at the person's word."""
 
+from unittest import mock
+
 from lab_ui import paths
 from lab_ui.catalogs import kept
 
@@ -74,6 +76,24 @@ class Kept(Case):
         (self.root / "linked").symlink_to(elsewhere)
         self.assertFalse(kept.carry(source / "tls", self.root / "linked" / "tls", self.root / "linked"), "the folder itself is no link")
         self.assertTrue(kept.carry(source / "tls", self.root / "item" / "own" / "tls", self.root / "item"))
+
+    def test_a_copy_where_a_rename_is_refused_keeps_links_as_links(self):
+        outside = self.root / "outside"
+        outside.mkdir()
+        (outside / "big").write_text("not the person's\n")
+        state = self.root / "item" / ".state"
+        state.mkdir(parents=True)
+        (state / "created.json").write_text("[]\n")
+        (state / "far").symlink_to(outside)
+        (state / "gone").symlink_to(self.root / "nowhere")
+        (self.root / "item" / "link").symlink_to(outside / "big")
+        with mock.patch.object(kept.os, "rename", side_effect=PermissionError):
+            self.assertTrue(kept.carry(state, self.root / "k" / ".state", self.root / "k"), "a dangling link fails nothing")
+            self.assertTrue(kept.carry(self.root / "item" / "link", self.root / "k" / "link", self.root / "k"))
+        self.assertEqual((self.root / "k" / ".state" / "created.json").read_text(), "[]\n")
+        for rel in (".state/far", ".state/gone", "link"):
+            self.assertTrue((self.root / "k" / rel).is_symlink(), f"{rel}: the link, not what it leads to")
+        self.assertTrue((outside / "big").is_file(), "what a link leads to is untouched")
 
     def test_the_list_is_answered_whatever_goes_or_breaks_while_it_is_read(self):
         self.made("evil")
