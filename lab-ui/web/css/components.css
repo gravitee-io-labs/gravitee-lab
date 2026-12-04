@@ -10,7 +10,7 @@
 /* The look of a button is in its variables: one that rolls (.pbtn, below) gives it to its two faces. A button of
    another height sets --btn-h, which its roll is measured by. */
 .btn {
-  --btn-h: 32px; --btn-pad: 12px; --btn-bg: var(--surface); --btn-line: var(--border-strong); --btn-color: var(--text);
+  --btn-h: var(--h-control); --btn-pad: 12px; --btn-bg: var(--surface); --btn-line: var(--border-strong); --btn-color: var(--text);
   --btn-shadow: var(--shadow-sm);
   display: inline-flex; align-items: center; justify-content: center; gap: 7px;
   height: var(--btn-h); padding: 0 var(--btn-pad); border: 1px solid var(--btn-line); border-radius: var(--r-control);
@@ -31,8 +31,8 @@
 .btn.danger { --btn-bg: var(--err); --btn-line: var(--err); --btn-color: var(--bg); }
 .btn.danger:hover:not(:disabled, [aria-disabled="true"], .busy, .said) { --btn-bg: color-mix(in srgb, var(--err) 90%, #000); }
 .icon-btn {
-  --btn-h: 32px;
-  display: inline-grid; place-items: center; width: 32px; height: var(--btn-h); border: 0; border-radius: 8px;
+  --btn-h: var(--h-control);
+  display: inline-grid; place-items: center; width: var(--h-control); height: var(--btn-h); border: 0; border-radius: var(--r-control);
   background: none; color: var(--text-2); cursor: pointer; text-decoration: none;
 }
 .icon-btn:hover:not(:disabled, [aria-disabled="true"], .busy, .said) { background: var(--surface-3); color: var(--text); }
@@ -116,8 +116,8 @@ input:is([type="checkbox"], [type="radio"]):disabled { cursor: default; }
    among several is a segmented control instead. Its box is out of sight but keeps the keyboard: Tab reaches it, Space
    ticks it, the chip shows the focus. */
 .toggle-chip {
-  position: relative; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 11px;
-  border-radius: 8px; background: var(--surface-2); color: var(--text-2);
+  position: relative; display: inline-flex; align-items: center; gap: 6px; height: var(--h-control); padding: 0 11px;
+  border-radius: var(--r-control); background: var(--surface-2); color: var(--text-2);
   font-weight: var(--fw-2); cursor: pointer; user-select: none; white-space: nowrap;
 }
 .toggle-chip input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
@@ -210,7 +210,7 @@ a.pill { text-decoration: none; transition: background var(--dur-1) var(--ease);
 .tip-btn:not(.pill, .state) { min-height: 24px; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
 .tip-btn:not(.pill, .state) > svg:last-child:not(:first-child) { width: 13px; height: 13px; color: var(--muted); }
 /* The warning beside a Start: what keeps the item from starting, in the control size of its row */
-.tip-btn.blocker { justify-content: center; width: 32px; height: 32px; border-radius: 8px; color: var(--warn); }
+.tip-btn.blocker { justify-content: center; width: var(--h-control); height: var(--h-control); border-radius: var(--r-control); color: var(--warn); }
 .tip-btn.blocker.err { color: var(--err); }
 .tip-btn.blocker:hover { background: var(--surface-3); }
 .tip-btn.blocker svg { width: 15px; height: 15px; }
@@ -357,7 +357,7 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
 
 /* Progress: one bar everywhere, with the spinner or the state of what changes. Each place gives it its room: showing
    it moves nothing. */
-.progress { display: block; height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--warn) 18%, var(--surface-3)); overflow: hidden; }
+.progress { display: block; height: 4px; border-radius: var(--r-pill); background: color-mix(in srgb, var(--warn) 18%, var(--surface-3)); overflow: hidden; }
 .progress > span { display: block; width: 0; min-width: 8px; height: 100%; border-radius: inherit; background: var(--warn); transition: width var(--dur-3) var(--ease); }
 /* In a head, it runs along the bottom edge */
 .card-head, .drawer-head { position: relative; }
@@ -509,7 +509,7 @@ body.nav-collapsed .nav-dot { position: absolute; top: 5px; left: calc(50% + 3px
 .table th, .list-head, .stack-head, .panel-head, .dash-heads, .dash-label { font-size: var(--fs-1); line-height: var(--lh-1); font-weight: var(--fw-2); color: var(--muted); }
 .table th { height: var(--h-head); padding: 0 var(--pad); text-align: left; vertical-align: middle; border-bottom: 1px solid var(--border); }
 /* A row is as high as a row of a list */
-.table td { height: 56px; padding: 0 var(--pad); border-bottom: 1px solid var(--border); vertical-align: middle; }
+.table td { height: var(--h-row); padding: 0 var(--pad); border-bottom: 1px solid var(--border); vertical-align: middle; }
 .table tbody tr:last-child td { border-bottom: 0; }
 /* A row with a change that is not applied yet */
 .table tr.pending { background: color-mix(in srgb, var(--warn-soft) 50%, transparent); }
@@ -550,7 +550,7 @@ button.stack-sep { display: flex; align-items: center; gap: 8px; width: 100%; bo
 .list-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 12px var(--pad); }
 .list-tools .combo-btn { width: 190px; }   /* one width on every page, whatever its longest choice */
 .page-actions .combo-btn { width: 290px; }   /* where a playground deploys, "Deploy to" and the place ("Deploy to Development (My Account)" fits), cut with an ellipsis */
-.search .toggle-chip { height: 26px; border-radius: 6px; }   /* an option of a search, inside its field */
+.search .toggle-chip { height: var(--h-inner); border-radius: var(--r-inner); }   /* an option of a search, inside its field */
 /* What filters a list besides its search: at its right, and under it as one row once the line is too short */
 .list-filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 
@@ -847,7 +847,7 @@ p.panel-row { padding-block: 9px; }
 
 .drawer {
   position: fixed; right: 20px; bottom: 20px; z-index: 50; width: min(760px, calc(100vw - 40px));
-  background: var(--surface); border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow-lg);
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow-lg);
   overflow: hidden; animation: pop-in var(--dur-1) var(--ease);
 }
 .job-state { flex: none; width: 12px; height: 12px; border-radius: 50%; color: var(--accent); }

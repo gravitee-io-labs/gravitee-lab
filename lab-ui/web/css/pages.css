@@ -816,7 +816,7 @@ mark { background: var(--hl); color: var(--hl-text); border-radius: 2px; padding
 .plat-lonely:has(> .plat-table) { overflow: hidden; }
 .plat-lonely > .plat-table { border-top: 0; }
 .plat-skel { display: grid; grid-template-columns: 1fr 1.5fr 1.3fr; align-items: center; gap: 12px; height: var(--h-row); padding: 0 var(--pad); border-bottom: 1px solid var(--border); }
-.plat-skel > span { height: 10px; border-radius: 999px; background: var(--surface-3); animation: pulse 1.2s infinite; }
+.plat-skel > span { height: 10px; border-radius: var(--r-pill); background: var(--surface-3); animation: pulse 1.2s infinite; }
 .plat-skel > :nth-child(1) { width: 60%; }
 .plat-skel > :nth-child(3) { width: 70%; }
 
