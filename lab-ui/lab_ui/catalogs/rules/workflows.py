@@ -64,9 +64,9 @@ RULES = table((code, ERROR, rule, message) for code, rule, message in (
     ("WF01", "Events are only `pull_request`, `push`, `schedule`, `workflow_dispatch`, `workflow_call`",
      "{file}: the trigger {event} is not allowed. Use pull_request: pull_request_target and workflow_run run with "
      "secrets on content from outsiders."),
-    ("WF02", "Every `uses:` is `./...` or `owner/repo[/path]@<40 hex>`",
+    ("WF02", "Every `uses:` is `./[<checkout>/].github/actions/...` (or `.github/workflows/...`) or `owner/repo[/path]@<40 hex>`",
      "{file}:{line}: {action} is not pinned to a full commit. Pin it as owner/repo@<40 hex> # tag; Dependabot "
-     "proposes the next one."),
+     "proposes the next one. A local action lives under .github/actions/, where the rules read it."),
     ("WF03", "The top level says `permissions:` then `contents: read` and nothing else",
      "{file}: give the token the least it needs: permissions: contents: read at the top."),
     ("WF04", "No `${{` inside a `run:`",
@@ -688,7 +688,8 @@ def _wf01(doc):
             yield line, {"event": event}
 
 
-_LOCAL = re.compile(r"\./\S*\Z")
+# The folders the rules read (`_ACTION_FILE`, `_WORKFLOW_FILE`), here or behind the folder of a checkout
+_LOCAL = re.compile(r"\./(?:[^/\s]+/)?\.github/(?:actions|workflows)/\S+\Z")
 _PIN = re.compile(r"([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)((?:/[A-Za-z0-9_.-]+)*)@[0-9a-f]{40}\Z")
 
 

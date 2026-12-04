@@ -187,6 +187,7 @@ MUTATIONS = {
         step("ci", "an image", ["WF02"], "uses: docker://alpine:3.20"),
         step("ci", "a folder outside the repository", ["WF02"], "uses: ./../outside"),
         step("ci", "an expression in a folder", ["WF02"], "uses: ./${{ inputs.action }}"),
+        step("ci", "a local action outside .github/actions", ["WF02"], "uses: ./tools/act"),
         step("ci", "a repository called ..", ["WF02"], "uses: actions/../checkout@" + "a" * 40),
         step("ci", "unpinned and quoted", ["WF02", "WF07"], 'uses: "actions/checkout@v4"'),
         job_key("ci", "a reusable workflow at a branch", ["WF02"], "static", "uses: o/r/.github/workflows/x.yml@main"),
@@ -426,7 +427,8 @@ NEAR = {
     "WF02": [
         step("ci", "a pin in quotes", [], 'uses: "%s"' % PYTHON),
         step("ci", "a path inside an action", [], "uses: docker/login-action/sub@" + "a" * 40),
-        step("ci", "a folder of this repository", [], "uses: ./local/action"),
+        step("ci", "a local action of this repository", [], "uses: ./.github/actions/x"),
+        step("ci", "a local action behind a checkout folder", [], "uses: ./catalog/.github/actions/lab"),
         step("ci", "a folder with a dot in its name", [], "uses: ./.github/actions/other"),
     ],
     "WF03": [
@@ -648,7 +650,8 @@ class Mutations(unittest.TestCase):
         text = with_step(text_of("ci"), "static", "uses: actions/setup-python@v6")
         self.assertEqual(message("ci", text, "WF02"),
                          path + ":%d: actions/setup-python@v6 is not pinned to a full commit. Pin it as owner/repo@<40 hex> # tag; "
-                                "Dependabot proposes the next one." % line_of(text, "setup-python"))
+                                "Dependabot proposes the next one. A local action lives under .github/actions/, where the rules read it."
+                         % line_of(text, "setup-python"))
         text = with_step(text_of("ci"), "static", "uses: " + DOWNLOAD, "with:", "  run-id: 7")
         self.assertEqual(message("ci", text, "WF20"),
                          path + ":%d: run-id on download-artifact reads an artifact of another run, which someone may have written. "

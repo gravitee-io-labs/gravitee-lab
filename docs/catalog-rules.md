@@ -323,9 +323,9 @@ Every rule that `catalog.py check` and the stages of `catalog.py ci` can print, 
 
 ### WF02
 
-*Error.* Every `uses:` is `./...` or `owner/repo[/path]@&lt;40 hex>`.
+*Error.* Every `uses:` is `./[&lt;checkout>/].github/actions/...` (or `.github/workflows/...`) or `owner/repo[/path]@&lt;40 hex>`.
 
-- **Message**: {file}:{line}: {action} is not pinned to a full commit. Pin it as owner/repo@&lt;40 hex> # tag; Dependabot proposes the next one.
+- **Message**: {file}:{line}: {action} is not pinned to a full commit. Pin it as owner/repo@&lt;40 hex> # tag; Dependabot proposes the next one. A local action lives under .github/actions/, where the rules read it.
 
 ### WF03
 
