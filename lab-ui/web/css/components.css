@@ -699,7 +699,6 @@ p.panel-row { padding-block: 9px; }
   .list-detail { grid-template-columns: minmax(0, 1fr); }
   /* The name keeps its star and its marks on its line, as wide as they are: the name gives way */
   .list-main { row-gap: var(--sp-1); }
-  .list-marks:not(:has(> :not(.star[aria-pressed="false"]))) { display: none; }
 }
 /* On a phone a row's buttons and icons keep one line, across the row: its buttons at its left, Start or Stop as wide as its word, its
    icons at its right, no empty slot */
@@ -713,6 +712,7 @@ p.panel-row { padding-block: 9px; }
 @media (hover: hover) {
   @container (max-width: 900px) {
     .list-row:not(:hover, :focus-within) .star[aria-pressed="false"] { display: none; }
+    .list-row:not(:hover, :focus-within) .list-marks:not(:has(> :not(.star[aria-pressed="false"]))) { display: none; }
   }
 }
 
