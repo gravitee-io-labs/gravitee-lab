@@ -694,11 +694,13 @@ class Hostile(Made):
 
     def test_the_front_matter_of_a_skill_that_asks_for_millions_of_pairs_is_named_and_not_loaded(self):
         """The seeder of the skills loads the front matter of a SKILL.md (aim_catalog.skill_files): it is YAML of a stranger like
-        the rest, and a bomb in it hangs the seed container. Another Markdown file has no front matter to load."""
+        the rest, and a bomb in it hangs the seed container. Another Markdown file has no front matter to load, and the rest of
+        a skill is uploaded as it is: its variables and its JSON or YAML are no finding."""
         bomb = "---\n" + doubling(22) + "---\nA skill.\n"
-        good = "---\nname: y\ndescription: d\nbase: &b {k: 1}\nuse: {<<: *b}\n---\nbody\n"
+        good = "---\nname: y\ndescription: d\nbase: &b {k: 1}\nuse: {<<: *b}\n---\ncurl -H \"Authorization: ${API_TOKEN}\"\n"
         folder = self.playground({"seed/aim/skills/x/SKILL.md": bomb, "seed/aim/skills/y/SKILL.md": good, "seed/aim/notes.md": bomb,
-                                  "seed/aim/skills/z/SKILL.md": "no front matter, " + "<<: " * 10 + "\n"})
+                                  "seed/aim/skills/z/SKILL.md": "no front matter, " + "<<: " * 10 + "\n",
+                                  "seed/aim/skills/y/schema.json": '{"$id": "${BASE}/x"}', "seed/aim/skills/y/bad.yaml": "a: [\n"})
         construct = yaml.SafeLoader.construct_document
 
         def building(loader, node):

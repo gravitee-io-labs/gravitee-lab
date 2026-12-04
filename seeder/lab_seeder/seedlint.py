@@ -2,7 +2,8 @@
 service sets (or one the engine gives the files of an environment), each file parses once its variables are replaced, the
 folders of seed/environments agree with themselves, so do the users and groups of seed/apim, and the subscriptions of a studio
 (seed/aim/studios) name a plan of it that takes them, with an apiKey that is text. Agent files (seed/aim/agents) have valid
-identity and access fields.
+identity and access fields. The files of a skill (seed/aim/skills) are uploaded as they are, so only the front matter of its
+SKILL.md is read.
 
     python seedlint.py FOLDER... [--format text|github]
 
@@ -729,6 +730,11 @@ def _lint(folder):
             unread.add(path)
             continue
         read += 1
+        skills = folder / "seed" / "aim" / "skills"
+        if skills in path.parents:   # zipped as it is (aim_catalog.skill_files): only the front matter of its SKILL.md is loaded
+            if path.name == "SKILL.md" and path.parent.parent == skills and common.merged_pairs(_front_matter(text)) > common.COPIED:
+                out.append(Problem("read", str(path), 0, common.MERGES))
+            continue
         matches = _variables(text)
         provided = provided_to(path, folder)
         blocked = False
@@ -744,8 +750,6 @@ def _lint(folder):
             if len(unset) > MANY:
                 out.append(Problem("variable", str(path), 0, f"{len(unset) - MANY} more variables have no value."))
             blocked = bool(unset)
-        if path.name == "SKILL.md" and common.merged_pairs(_front_matter(text)) > common.COPIED:
-            out.append(Problem("read", str(path), 0, common.MERGES))
         if not blocked and path.suffix in (".yaml", ".yml", ".json"):
             failure = _parse(path, text, matches, environment, provided)
             if failure:
