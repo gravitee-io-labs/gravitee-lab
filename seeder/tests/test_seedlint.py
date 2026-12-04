@@ -136,7 +136,7 @@ class Problems(Made):
 
     def test_the_names_the_engine_gives_are_set_for_the_files_of_an_environment_only(self):
         files = {"seed/environments/newt/environment.yaml": "id: ${ENV_ID}\nname: Newt\n", "seed/environments/newt/settings.yaml": "name: ${ENV_NAME}\n",
-                 "seed/apim/a.yaml": "id: ${ENV_ID}\n"}
+                 "seed/apim/a.yaml": "id: ${ENV_ID}\n", "seed/apim/portal/api-overview.md": "Welcome to ${ENV_NAME}\n"}
         self.assertEqual(self.found(self.playground(files)), [("variable", "seed/apim/a.yaml", 1)])
 
     def test_a_file_that_does_not_parse_is_found_with_its_line(self):

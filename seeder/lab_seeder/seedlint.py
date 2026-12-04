@@ -271,9 +271,10 @@ def _first_uses(uses, environment, provided=()):
 
 
 def provided_to(path, folder):
-    """The names the engine gives a file of the seed: those of an environment for the files under seed/environments, none for
-    the others."""
-    return common.PROVIDED if path.relative_to(folder / "seed").parts[:1] == ("environments",) else ()
+    """The names the engine gives a file of the seed: those of an environment for the files under seed/environments and for
+    the portal of the platform's own environment (seed/apim/portal), none for the others."""
+    parts = path.relative_to(folder / "seed").parts
+    return common.PROVIDED if parts[:1] == ("environments",) or parts[:2] == ("apim", "portal") else ()
 
 
 # --- The seed service of a playground ---------------------------------------------------
