@@ -313,12 +313,10 @@ def _installed(record, environment, env):
     """What the Management API of the Cloud has for an environment, read with its Cloud Token when the Lab keeps a valid
     one: {plugins: {policy|endpoint|entrypoint|resource: {id: deployed}}, license: {tier, packs, features}}, else None. The
     answer is kept while the token is the same."""
-    token = env.get(_key(record["id"], "ENV", environment["id"]), "")
-    if not token:
+    if _token(record["id"], environment["id"], env)["state"] != "valid":
         return None
+    token = env[_key(record["id"], "ENV", environment["id"])]
     claims = cloud.claims(token)
-    if claims["expiry"] is not None and claims["expiry"] <= time.time() or (record["id"], environment["id"]) in _refused:
-        return None
     organization = environment.get("organizationId") or claims["organization"]
     seal = hashlib.sha256(token.encode()).hexdigest()[:16]
 

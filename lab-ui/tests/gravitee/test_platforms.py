@@ -523,6 +523,15 @@ class Entitlements(Platforms):
         offered = platforms.capabilities(self.NAMED, self.read(), DEV)
         self.assertEqual((offered["installed"] is not None, offered["license"]["tier"]), (True, "universe"))
         self.assertNotIn("fake-cloud-token", json.dumps(self.read(), default=str), "no answer holds a token")
+        # A token that Cloud Gate refused, or that says it expired, is not sent
+        for token, refused in ((fake_cloud.CLOUD_TOKEN, {("gravitee-cloud", DEV)}), (fake_cloud.CLOUD_TOKEN_EXPIRED, set())):
+            with self.subTest(refused=refused):
+                envfiles.write(".env", {DEV_KEY: token})
+                self.patch(platforms, "_refused", refused)
+                platforms._kept.clear()
+                before = len(self.fake.state.asked)
+                self.assertIsNone(next(e for e in self.read()["environments"] if e["id"] == DEV)["installed"])
+                self.assertEqual([path for _, path in self.fake.state.asked[before:] if "/plugins/" in path], [])
 
     def test_what_is_read_is_kept_for_a_while_and_what_the_cloud_did_not_say_is_asked_again(self):
         self.create()
