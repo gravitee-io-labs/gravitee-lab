@@ -57,17 +57,14 @@ environment and the hrid, and a second run changes nothing.
 import base64
 import copy
 import json
-import os
 import re
 import uuid
 from pathlib import Path
 
-import yaml
-
 from . import common
 from .apim import every
-from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, claimed, contains, created, excerpt, files, load, log, making, owned,
-                     parallel, record, recorded, seed_file, setting, text, unmade, wait_until)
+from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, apim_sign_in, claimed, contains, created, excerpt, files, load, log,
+                     making, owned, parallel, reason, record, recorded, seed_file, setting, text, unmade, wait_until)
 
 SECTION = "apim-portal"
 ORDER = ["portal-api-page", "portal-listing", "portal-page", "portal", "portal-theme"]   # what depends on what: removed first
@@ -333,10 +330,7 @@ def api_document(scope, path):
     template in one and checks nothing): the viewer is the one that says, on the page, that a document is wrong. So the file is
     read here, for what it needs to show."""
     document = scope.text(path)
-    try:
-        spec = common.parse_yaml(document, shown(path))
-    except (yaml.YAMLError, ValueError) as e:   # ValueError: a value that YAML reads as a date that is none
-        raise SeedError(common.unreadable(shown(path), e)) from None
+    spec = common.read_yaml(document, shown(path))
     if not isinstance(spec, dict) or (spec.get("asyncapi") is None and spec.get("openapi") is None):
         raise SeedError(f"{shown(path)}: it is no AsyncAPI or OpenAPI document: it has no asyncapi or openapi key")
     kind, body = ("openapi", "paths") if spec.get("asyncapi") is None else ("asyncapi", "channels")
@@ -432,14 +426,6 @@ def folders():
 
 # --- The platform -------------------------------------------------------------------------
 
-def reason(answer):
-    """What a refusal says, the platform's message when it gives one."""
-    try:
-        return answer.json().get("message") or answer.text
-    except (ValueError, AttributeError):
-        return answer.text
-
-
 class Tree:
     """The navigation items of the top bar, as the Console lists them: a folder is found by the path of its titles."""
 
@@ -489,12 +475,8 @@ class Portals:
         return f"/automation/organizations/{self.org}/environments/{env}"
 
     def connect(self):
-        token = os.getenv("APIM_TOKEN")
         for api in (self.console, self.automation):
-            if token:
-                api.session.headers["Authorization"] = f"Bearer {token}"
-            else:
-                api.session.auth = (setting("APIM_USERNAME"), setting("APIM_PASSWORD"))
+            apim_sign_in(api)
         wait_until(SECTION, "API Management", lambda: self.console.get(f"{self.path}/organizations/{self.org}/environments"),
                    final=REFUSED)
 
@@ -732,7 +714,7 @@ class Portals:
         def carried(own):
             return own + [e for e in before_own if e["page"] not in {o["page"] for o in own}]   # still the seed's until it is deleted
 
-        own, touched = self.own_pages(folder, what, wanted, name, lambda own: write(carried(own)))
+        own, touched = self.own_pages(folder, what, wanted, lambda own: write(carried(own)))
         changed |= touched
         for stale in [e for e in before_own if e["page"] not in {o["page"] for o in own}]:
             held = any(e == stale for x in created() if (x["product"], x["kind"]) == (SECTION, "portal-api-page") and x["name"] != name
@@ -787,10 +769,10 @@ class Portals:
             body["configuration"] = {**(configuration or {}), **viewer}
         answer = self.ask(what, self.console, "PUT", address, json=body, passed=(400,))
         if answer.status_code == 400:
-            raise SeedError(f"{what}: {refusal}: {excerpt(reason(answer), 250)}")
+            raise SeedError(f"{what}: {refusal}: {excerpt(reason(answer.text), 250)}")
         return True
 
-    def own_pages(self, folder, what, wanted, name, note):
+    def own_pages(self, folder, what, wanted, note):
         """The pages of each listed API itself, which the page an API card opens reads (the Console keeps them under the API's
         Documentation): its Details tab shows the page that is the API's homepage, its Documentation tab the others. Each is found by
         its type and name among the pages of the API, made when it is not there, put right when it differs and published. A page is
@@ -847,7 +829,7 @@ class Portals:
         HTML first, and refuses one it cannot (a 400 that names the expression or the tag), which stops the seed with that."""
         answer = self.ask(what, self.console, method, address, json=body, passed=(400,))
         if answer.status_code == 400:
-            raise HttpError(f"{what}: the platform refuses it: {excerpt(reason(answer), 250)}", 400, answer.text)
+            raise HttpError(f"{what}: the platform refuses it: {excerpt(reason(answer.text), 250)}", 400, answer.text)
         return answer.json()
 
     def put(self, env, what, item, changes, params=None):

@@ -124,8 +124,6 @@ import os
 import re
 import zipfile
 
-import yaml
-
 from . import aim_proxies
 from . import common
 from . import controls
@@ -911,10 +909,7 @@ def skill_files(folder):
     except UnicodeDecodeError:
         raise SeedError(f"{folder.name}/SKILL.md is not UTF-8 text: save it as UTF-8") from None
     head = re.match(r"---\n(.*?)\n---", skill, re.S)
-    try:
-        meta = common.parse_yaml(head.group(1), f"{folder.name}/SKILL.md") if head else None
-    except (yaml.YAMLError, ValueError) as e:   # ValueError: a value that YAML reads as a date that is none
-        raise SeedError(common.unreadable(f"{folder.name}/SKILL.md", e)) from None
+    meta = common.read_yaml(head.group(1), f"{folder.name}/SKILL.md", rendered=False) if head else None
     if not isinstance(meta, dict) or not meta.get("name") or not meta.get("description"):
         raise SeedError(f"{folder.name}/SKILL.md must start with a front matter that gives a name and a description")
     return contents, meta["name"]
@@ -1095,10 +1090,7 @@ def workflow_text(text, ids, name, what):
 def workflow_sources(spec, ids, document):
     """The sources of a workflow file, each one of the document's sourceDescriptions and read from the API it names."""
     name = spec["name"]
-    try:
-        parsed = common.parse_yaml(document, f"The document of the workflow '{name}'")
-    except (yaml.YAMLError, ValueError) as e:   # ValueError: a value that YAML reads as a date that is none
-        raise SeedError(common.unreadable(f"The document of the workflow '{name}'", e)) from None
+    parsed = common.read_yaml(document, f"The document of the workflow '{name}'")
     if not isinstance(parsed, dict):
         raise SeedError(f"Workflow '{name}': its arazzo is no Arazzo document")
     listed = parsed.get("sourceDescriptions") or []

@@ -1234,7 +1234,7 @@ class Skills(Catalog):
         self.assertEqual(self.platform.changes(), [])
 
     def test_a_front_matter_that_is_a_bomb_of_pairs_or_no_yaml_stops_the_seed_on_one_line(self):
-        for text, why in (("---\n" + doubling(22) + "---\n", "merges mappings with << keys"), ("---\nx: 2026-13-45\n---\n", "not valid YAML")):
+        for text, why in (("---\n" + doubling(22) + "---\n", "merges mappings with << keys"), ("---\nx: 2026-13-45\n---\n", "it is not valid YAML$")):
             with self.subTest(why=why):
                 self.seed_files({"aim/skills/complaints/SKILL.md": text})
                 with self.assertRaisesRegex(common.SeedError, f"complaints/SKILL.md: .*{why}"):

@@ -74,8 +74,9 @@ import requests
 
 from . import controls
 from . import common
-from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, contains, created, excerpt, files, folders, forget, load, log, making,
-                     owned, parallel, pause, together, record, recorded, seed_file, setting, unmade, wait_until)
+from .common import (OK, REFUSED, Api, HttpError, SeedError, adopted, apim_sign_in, contains, created, excerpt, files, folders, forget,
+                     gateway_timeout, load, log, making, owned, parallel, pause, together, record, recorded, seed_file, setting, unmade,
+                     wait_until)
 
 SECTION = "apim"
 POLICY_GROUP = "shared-policy-group"
@@ -457,11 +458,7 @@ class ApiManagement:
         return {} if self.own else {"env": self.env}
 
     def connect(self):
-        token = os.getenv("APIM_TOKEN")
-        if token:
-            self.api.session.headers["Authorization"] = f"Bearer {token}"
-        else:
-            self.api.session.auth = (setting("APIM_USERNAME"), setting("APIM_PASSWORD"))
+        apim_sign_in(self.api)
         wait_until(SECTION, "API Management", lambda: self.api.get(f"{self.v2}/apis", params={"perPage": 1}), final=REFUSED)
 
     def watch(self):
@@ -469,7 +466,7 @@ class ApiManagement:
         playground that does not set it has no gateway to look at."""
         url = os.getenv("GATEWAY_INTERNAL_URL")
         if url:
-            self.gateway, self.deadline = Api(url), time.time() + int(setting("GATEWAY_READY_TIMEOUT", "300"))
+            self.gateway, self.deadline = Api(url), time.time() + gateway_timeout()
 
     def categories(self, specs):
         """Make the categories of this seed before imports refer to their APIM keys, and write over one of the seed's what
@@ -952,7 +949,7 @@ class ApiManagement:
             pause(SYNC_PAUSE)   # nothing to look at
             return
         log(SECTION, f"Waiting for the gateway to drop {name}")
-        deadline = time.time() + int(setting("GATEWAY_READY_TIMEOUT", "300"))   # from the deletion: the seed may have run long before it
+        deadline = time.time() + gateway_timeout()   # from the deletion: the seed may have run long before it
         while serves(self.gateway, path):
             if time.time() >= deadline:
                 raise SeedError(f"API {name}: the gateway still serves it after its deletion")

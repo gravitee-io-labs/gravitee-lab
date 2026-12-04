@@ -40,7 +40,6 @@ draft while it does not, whatever its file says and whoever deployed or took it 
 """
 
 import hashlib
-import json
 import re
 import uuid
 from contextlib import nullcontext
@@ -49,7 +48,7 @@ from urllib.parse import quote
 
 from . import am, controls, versions
 from .common import (Gone, HttpError, SeedError, adopted, contains, created, excerpt, files, forget, has_seed, items, load, log, making, notes, owned,
-                     record, recorded, seed_file, slugify, unmade, wait_until)
+                     reason, record, recorded, seed_file, slugify, unmade, wait_until)
 from .gamma import CATALOG, LISTS, Gamma
 
 SECTION = "authz"
@@ -238,18 +237,9 @@ def fill(text, slug, what, groups=None):
     return AGENT.sub(lambda found: agent_id(found.group(1)), text)
 
 
-def reason(body):
-    """Why the platform refused a request, on one line: the message it gives, else what it sent."""
-    try:
-        said = json.loads(body)
-    except ValueError:
-        said = None
-    return excerpt(said["message"] if isinstance(said, dict) and said.get("message") else body)
-
-
 def explain(what, error):
     """The error of a request the platform refused (a policy it cannot read, a schema it cannot parse), on one line."""
-    return SeedError(f"{what} refused by Authorization Management (HTTP {error.status}): {reason(error.body)}")
+    return SeedError(f"{what} refused by Authorization Management (HTTP {error.status}): {excerpt(reason(error.body))}")
 
 
 # --- Entities of the MCP server -------------------------------------------------------------
