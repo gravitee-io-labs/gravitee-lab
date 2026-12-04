@@ -1323,18 +1323,50 @@ class Linking(Case):
             self.assertEqual((linked.root / "docker-compose.yml").read_bytes(), (self.root / "docker-compose.yml").read_bytes())
             self.assertFalse((linked.root / ".env").exists())
 
-    def test_the_catalogs_it_needs_are_the_labs_own_with_what_the_lab_holds_of_them_and_no_other(self):
-        fixtures.install(self, "partner")
+    def test_the_catalogs_it_needs_are_the_labs_own_read_as_the_lab_reads_them_and_no_other(self):
         fixtures.install(self, "lab-new")
         fixtures.local(self, "scratch")
-        fixtures.lock(self, "partner", audience="private")
-        project.forget()
-        with check.temporary_link(self.folder_of, "fixture", needs=["partner", "ghost"]) as linked:
-            self.assertEqual(sorted(one.name for one in (linked.root / ".lab/catalogs").iterdir()), ["fixture", "partner"])
-            self.assertEqual(os.path.realpath(linked.root / ".lab/catalogs/partner"), os.path.realpath(self.root / ".lab/catalogs/partner"))
-            self.assertEqual([one["id"] for one in registry.entries()], ["partner", "fixture"])
-            self.assertEqual(registry.lock_of("partner")["audience"], "private")
-            self.assertEqual(registry.inputs()["partner"]["state"], "linked")
+        checked = Path(tempfile.mkdtemp(prefix="gravitee-lab-author-")).resolve() / "fixture"
+        self.addCleanup(shutil.rmtree, checked.parent, True)
+        shutil.copytree(fixtures.CATALOGS / "fixture", checked)   # its setup pair includes the ledger of partner
+        rogue = "x-gravitee: {kind: addon, name: Rogue, category: Other, description: Dropped by hand}\nservices: {}\n"
+        of_unit = understood.of_unit   # the ledger uses what this Lab does not read: a published catalog's unit is blocked for it
+        self.patch(understood, "of_unit", lambda config, *rest: [("x-gravitee", "x-gravitee.future_key")]
+                   if "partner-ledger" in (config.get("services") or {}) else of_unit(config, *rest))
+        # A folder is read by listing and is not judged for what it uses; an install is read by its manifest, which neither
+        # the unit dropped beside it nor the .env and .state this machine wrote are in, and is judged
+        cases = [("folder", "linked", ["ledger", "rogue"], None)]
+        if gitfixture.available():
+            cases.append(("git", "uptodate", ["ledger"], ["Needs Ledger, which is blocked"]))
+        for kind, state, units, pair in cases:
+            with self.subTest(kind=kind):
+                fixtures.install(self, "partner", kind=kind, host=True)
+                fixtures.lock(self, "partner", audience="private")
+                installed = self.root / ".lab/catalogs/partner"
+                (installed / "addons/rogue").mkdir()
+                (installed / "addons/rogue/compose.yml").write_text(rogue, encoding="utf-8")
+                (installed / "addons/ledger/.env").write_text("PARTNER_LEDGER_CURRENCY=USD\n", encoding="utf-8")
+                (installed / "addons/ledger/.state").mkdir()
+                project.forget()
+                outside, held = registry.inputs()["partner"], registry.lock_of("partner")
+                ledger = check.loaded()[0]["addons"]["@partner/ledger"].get("blocked")
+                before = self.taken()
+                with check.temporary_link(checked, "fixture", needs=["partner", "ghost"]) as linked:
+                    inside = linked.root / ".lab/catalogs/partner"
+                    self.assertEqual(sorted(one.name for one in (linked.root / ".lab/catalogs").iterdir()), ["fixture", "partner"])
+                    self.assertEqual(os.path.islink(inside), kind == "folder")
+                    self.assertEqual(os.path.realpath(inside) == os.path.realpath(installed), kind == "folder")
+                    self.assertEqual([(one["id"], one["kind"]) for one in registry.entries()], [("partner", kind), ("fixture", "folder")])
+                    self.assertEqual((registry.lock_of("partner"), held["audience"]), (held, "private"))
+                    row = registry.inputs()["partner"]
+                    self.assertEqual((row["state"], row["host"], row["units"]), (outside["state"], outside["host"], outside["units"]))
+                    self.assertEqual((row["state"], row["host"], row["units"]["addon"]), (state, "allowed", units))
+                    self.assertEqual([(inside / "addons/ledger" / name).exists() for name in (".env", ".state")], [kind == "folder"] * 2)
+                    built = check.loaded()[0]
+                    self.assertEqual(built["addons"]["@partner/ledger"].get("blocked"), ledger)
+                    self.assertEqual((built["setups"]["pair"].get("blocked") or {}).get("reasons"), pair)
+                    check.needs_here("fixture", ["partner"], registry.inputs())
+                self.assertEqual(self.taken(), before)
 
     def test_a_catalog_of_the_same_id_is_replaced_inside_by_the_folder(self):
         fixtures.install(self, "partner", kind="git") if gitfixture.available() else fixtures.install(self, "partner")
