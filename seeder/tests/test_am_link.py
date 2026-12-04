@@ -195,6 +195,13 @@ class Link(Seed):
         self.seed(world)
         self.assertEqual(len(self.platform.sent("POST", AM_ORG + "/users")), 1)
 
+    def test_a_file_without_a_domain_stops_the_seed_before_it_connects(self):
+        with mock.patch.object(common, "SEED_DIR", self.empty_seed):
+            self.seed_files({"am/gamma-link.yaml": "serviceAccount: gamma-bot\n"})
+            with self.assertRaisesRegex(common.SeedError, "gamma-link.yaml: domain missing"):
+                self.seed(self.world)
+        self.assertEqual(self.platform.calls, [])
+
     def test_the_service_account_can_be_named_by_the_file(self):
         with mock.patch.object(common, "SEED_DIR", self.empty_seed):
             self.seed_files({"am/gamma-link.yaml": "domain: acme-bakery\nserviceAccount: gamma-bot\n"})

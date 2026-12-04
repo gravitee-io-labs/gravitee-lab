@@ -873,9 +873,10 @@ not set`, and a variable a seed file uses with no value stops it with the file's
 The seed records what it creates, never what existed, in `.state/created.json` of its folder (git-ignored). It
 replaces or deletes only what that record says it created:
 
-- An API at the same path as one of its own, an APIM application, an APIM category, a Gamma object, a policy or a dashboard
-  with the same name as one of its own, or a shared policy group with the same `crossId`, that it did not create, is an
-  error. So is an authorization engine configured otherwise, which is a warning when the engine is marked `optional`.
+- An API at the same path as one of its own, an APIM application, an APIM category, a Gamma object or a policy with the
+  same name as one of its own, a dashboard with the same id, or a shared policy group with the same `crossId`, that it did
+  not create, is an error. So is an authorization engine configured otherwise, which is a warning when the engine is
+  marked `optional`.
 - An AM domain, an AM application or an OpenFGA store that it finds by name or client ID is updated, never deleted.
 - An APIM application it made, whose client ID an agent's identity of `seed/aim/agents` now takes and that
   `seed/apim/applications` no longer gives, is deleted (archived, which closes its subscriptions) right before the agent
@@ -886,8 +887,11 @@ replaces or deletes only what that record says it created:
   fingerprint of the secret, never the secret.
 - The seed records the previous approval settings and Edge configuration. Removal restores them if they still match
   what the seed wrote. If the playground first set up Edge, removal warns that interception still points at its APIs.
-  Edge has no route that deletes its configuration, so a removal waits while its route answers 404, as Gamma's routes do
-  right after the platform starts; a 404 that lasts stops the removal, as for every Gamma module, and the record stays.
+  Edge has no route that deletes its configuration, so a seed or a removal waits while its route answers 404, as Gamma's
+  routes do right after the platform starts. A 404 that lasts is no configuration to a seed, and stops a removal, as for
+  every Gamma module, and the record stays.
+- A removal that cannot reach the Kubernetes cluster (its kubeconfig cannot be read, or it does not answer) leaves what
+  the cluster holds, and the records stay.
 - The entities of an `entities:` list are recorded once for their source, with their ids in the order they were saved.
 - An [environment of its own](#environments-of-its-own) is never created, changed or deleted. A group, a portal, its theme
   or a page with the hrid of one of its own, that it did not create, is an error, and so is a page of an API itself with

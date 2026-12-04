@@ -47,9 +47,13 @@ CATALOG = Paging(first=1, size=200)      # the catalog, providers and credential
 
 # --- The client -------------------------------------------------------------------------
 
+# The keys a paged list holds its rows under: compat.py's probe gamma-lists holds each list the seeder reads to them
+SHAPES = ("content", "data", "items")
+
+
 def page_of(body, path):
     """The rows of one page of a list, and the total it announces (None when it announces none)."""
-    key = next((key for key in ("content", "data", "items") if isinstance(body, dict) and key in body), None)
+    key = next((key for key in SHAPES if isinstance(body, dict) and key in body), None)
     if key is None:
         raise SeedError(f"GET {path}: this is not a paged list")
     return body[key], body.get("totalElements", body.get("total", (body.get("pagination") or {}).get("totalCount")))
@@ -165,10 +169,10 @@ def require_modules(names):
         return
     if versions.variant("gamma-modules") == "early":
         raise SeedError(f"This platform serves versions 1 of the Gamma modules, which the seeder does not fill: {NEEDS}")
-    served, patience = [], time.time() + UNSERVED
+    platform, served, patience = Gamma(), [], time.time() + UNSERVED
 
     def look():
-        found = Gamma().modules()
+        found = platform.modules()
         if found is None and time.time() < patience:
             raise SeedError("GET /modules: HTTP 404")
         served.append(found or set())

@@ -44,18 +44,26 @@ DELETE_FIRST = ["Subscription", "Application", "ApiV4Definition", "ApiDefinition
 DELETE_LAST = ["ManagementContext"]
 
 
+def root(api_version):
+    """The API path of a group version: /api/v1 for the core group, /apis/<group>/<version> for the others."""
+    return ("/apis/" if "/" in api_version else "/api/") + api_version
+
+
 class Cluster(Api):
     """The Kubernetes API of a kubeconfig, over HTTP: the client certificate or the token of its first user. Its requests
     follow the policy of every request of the seed (`common.Api.call`)."""
 
     def __init__(self, kubeconfig):
-        data = yaml.safe_load(Path(kubeconfig).read_text(encoding="utf-8")) or {}
         try:
+            data = yaml.safe_load(Path(kubeconfig).read_text(encoding="utf-8")) or {}
             cluster = data["clusters"][0]["cluster"]
             user = data["users"][0]["user"]
-        except (KeyError, IndexError, TypeError) as e:
+            server = cluster["server"]
+        except OSError as e:
+            raise SeedError(f"{kubeconfig} cannot be read: {e.strerror}") from e
+        except (yaml.YAMLError, KeyError, IndexError, TypeError) as e:
             raise SeedError(f"{kubeconfig} is not a kubeconfig with a cluster and a user") from e
-        super().__init__(cluster["server"], SECTION)
+        super().__init__(server, SECTION)
         self.dir = tempfile.mkdtemp(prefix="kube-")
         ca = self.file("ca.crt", cluster.get("certificate-authority-data"))
         self.session.verify = ca if ca else not cluster.get("insecure-skip-tls-verify", False)
@@ -79,8 +87,7 @@ class Cluster(Api):
         is an operator that is not installed yet."""
         key = (api_version, kind)
         if key not in self.resources:
-            base = "/api/" + api_version if "/" not in api_version else "/apis/" + api_version
-            r = self.call("GET", base, expect=(200, 404))
+            r = self.call("GET", root(api_version), expect=(200, 404))
             found = [x for x in (r.json().get("resources") or []) if x.get("kind") == kind and "/" not in x["name"]] \
                 if r.status_code == 200 else []
             if not found:
@@ -90,7 +97,7 @@ class Cluster(Api):
 
     def path(self, api_version, kind, namespace, name=None):
         plural, namespaced = self.resource(api_version, kind)
-        base = "/api/" + api_version if "/" not in api_version else "/apis/" + api_version
+        base = root(api_version)
         if namespaced:
             base += f"/namespaces/{namespace}"
         return f"{base}/{plural}" + (f"/{name}" if name else "")
@@ -102,7 +109,8 @@ def manifests():
     for path in files("k8s", suffixes=(".yaml", ".yml")):
         doc = load(path)
         if doc:
-            if not all(doc.get(k) for k in ("apiVersion", "kind")) or not doc.get("metadata", {}).get("name"):
+            meta = doc.get("metadata") if isinstance(doc, dict) else None
+            if not isinstance(meta, dict) or not meta.get("name") or not all(doc.get(k) for k in ("apiVersion", "kind")):
                 raise SeedError(f"{path.name}: a manifest needs apiVersion, kind and metadata.name")
             out.append(doc)
     return out
@@ -136,8 +144,6 @@ def generated(cluster, doc):
 
 def apply(cluster, doc):
     api_version, kind, namespace, name = identity(doc)
-    if cluster.resource(api_version, kind)[1] and not namespace:   # namespaced
-        raise SeedError(f"{label(doc)}: a {kind} needs metadata.namespace")
     path = cluster.path(api_version, kind, namespace, name)
     held = cluster.call("GET", path, expect=(200, 404))
     deleting = held.status_code == 200 and bool((held.json().get("metadata") or {}).get("deletionTimestamp"))
@@ -162,11 +168,6 @@ def apply(cluster, doc):
     return made
 
 
-def status_of(cluster, api_version, kind, namespace, name):
-    r = cluster.call("GET", cluster.path(api_version, kind, namespace, name))
-    return r.json().get("status") or {}
-
-
 def wait_accepted(cluster, doc):
     """A resource of the operator is ready once its Accepted condition is true; the operator's message says why not."""
     api_version, kind, namespace, name = identity(doc)
@@ -174,7 +175,8 @@ def wait_accepted(cluster, doc):
         return
 
     def check():
-        conditions = {c.get("type"): c for c in status_of(cluster, api_version, kind, namespace, name).get("conditions") or []}
+        status = cluster.call("GET", cluster.path(api_version, kind, namespace, name)).json().get("status") or {}
+        conditions = {c.get("type"): c for c in status.get("conditions") or []}
         accepted = conditions.get("Accepted")
         if accepted is None:
             raise SeedError("no status yet")
@@ -193,6 +195,8 @@ def seed():
     for doc in docs:
         api_version, kind, namespace, name = identity(doc)
         wait_until(SECTION, f"the cluster to know {kind}", lambda: cluster.resource(api_version, kind))
+        if cluster.resource(api_version, kind)[1] and not namespace:   # namespaced
+            raise SeedError(f"{label(doc)}: a {kind} needs metadata.namespace")
         if apply(cluster, generated(cluster, doc)):   # recorded before the wait: the next run finds what the operator refused as there before
             if kind == "Namespace" and api_version == "v1":
                 record(SECTION, "namespace", "namespaces", name, name)
@@ -206,7 +210,7 @@ def seed():
 # --- Removal ----------------------------------------------------------------------------
 
 def operator_kinds(cluster):
-    """(apiVersion, kind) of every namespaced kind of the operator's group."""
+    """(groupVersion, kind, plural) of every namespaced, listable kind of the operator's group."""
     groups = cluster.call("GET", "/apis").json().get("groups") or []
     out = []
     for group in groups:
@@ -224,24 +228,19 @@ def rank(kind):
     return len(DELETE_FIRST) + 1 if kind in DELETE_LAST else len(DELETE_FIRST)
 
 
-def delete_and_wait(cluster, path, what):
+def delete_retrying(cluster, path, what):
     """Deletes one object and waits until it is gone: the operator removes the API, application or subscription from API
-    Management first, and its webhook refuses to delete what another resource still uses, so a refusal is retried."""
-    cluster.call("DELETE", path, expect=(200, 202, 404), timeout=60)
-
+    Management first. A refusal is retried: the webhook says no while another resource still uses this one, and that one
+    is going."""
     def gone():
         if cluster.call("GET", path, expect=(200, 404)).status_code != 404:
             raise SeedError(f"{what} is still there")
 
-    wait_until(SECTION, f"{what} to be deleted", gone)
-
-
-def delete_retrying(cluster, path, what):
-    """A refusal is retried too: the webhook says no while another resource still uses this one, and that one is going."""
     deadline = time.time() + READY_TIMEOUT
     while True:
         try:
-            return delete_and_wait(cluster, path, what)
+            cluster.call("DELETE", path, expect=(200, 202, 404), timeout=60)
+            return wait_until(SECTION, f"{what} to be deleted", gone)
         except HttpError as e:
             if time.time() > deadline:
                 raise SeedError(f"{what} cannot be deleted: {e}") from e
@@ -252,18 +251,18 @@ def remove(records):
     mine = owned(records, SECTION, ORDER)
     if not mine:
         return
-    cluster = Cluster(setting("KUBECONFIG"))
+    kubeconfig = setting("KUBECONFIG")
     try:
+        cluster = Cluster(kubeconfig)
         cluster.call("GET", "/readyz", timeout=10)
-    except SeedError as e:
+    except SeedError as e:   # the records stay until a removal reaches the cluster
         log(SECTION, f"! The cluster does not answer ({excerpt(e, 200)}): what it holds is left as it is")
-        forget(*mine)
         return
     deleted = set()
     for namespace in (x["name"] for x in mine if x["kind"] == "namespace"):
         found = []
         for api_version, kind, plural in operator_kinds(cluster):
-            base = ("/apis/" + api_version) + f"/namespaces/{namespace}/{plural}"
+            base = f"{root(api_version)}/namespaces/{namespace}/{plural}"
             for item in cluster.call("GET", base, expect=(200, 404)).json().get("items") or []:
                 found.append((rank(kind), kind, f"{base}/{item['metadata']['name']}", item["metadata"]["name"]))
         for _, kind, path, name in sorted(found, key=lambda x: x[0]):
@@ -271,13 +270,13 @@ def remove(records):
             deleted.add(path)
     resources = [x for x in mine if x["kind"] == "resource"]
     for item in reversed(resources):
-        path = cluster.path(item["apiVersion"], item["kind_name"], item["namespace"], item["id"])
-        if path not in deleted:
-            try:
+        try:
+            path = cluster.path(item["apiVersion"], item["kind_name"], item["namespace"], item["id"])
+            if path not in deleted:
                 delete_retrying(cluster, path, item["name"])
-            except SeedError as e:
-                log(SECTION, f"! {item['name']}: {e}")
-                continue
+        except SeedError as e:
+            log(SECTION, f"! {item['name']}: {e}")
+            continue
         forget(item)
     for x in (x for x in mine if x["kind"] == "namespace"):
         cluster.call("DELETE", f"/api/v1/namespaces/{x['name']}", expect=(200, 202, 404))

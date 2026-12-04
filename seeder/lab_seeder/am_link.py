@@ -42,6 +42,8 @@ def seed():
     if not has_seed(*FOLDERS):
         return   # before any setting is read or any connection made: a playground that does not seed this is untouched
     spec = load(seed_file("am", "gamma-link.yaml"))
+    if not isinstance(spec, dict) or not spec.get("domain"):
+        raise SeedError("seed/am/gamma-link.yaml: domain missing")
     access = am.AccessManagement()
     access.connect()
     domain = access.find_domain(spec["domain"])

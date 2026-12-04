@@ -41,6 +41,22 @@ class Configuration(Seed):
         [saved] = common.created()
         self.assertIsNone(saved["before"])
         self.assertEqual(saved["wrote"], self.live)
+        self.assertGreaterEqual(self.clock.elapsed, gamma.UNSERVED, "a 404 is no configuration only once it lasts")
+
+    def test_a_route_not_served_yet_is_waited_for_and_its_configuration_kept(self):
+        self.live, self.unserved = copy.deepcopy(CONFIGURATION), 3
+        self.spec({"reactorUrl": "https://seed.example"})
+        edge.seed()
+        self.assertEqual(self.live, {**CONFIGURATION, "reactorUrl": "https://seed.example"})
+        self.assertEqual(common.created()[0]["before"], CONFIGURATION)
+
+    def test_a_platform_without_edge_stops_the_seed_at_once(self):
+        self.answer({("GET", PATH): (503, {"code": "not_configured"})})
+        self.spec(CONFIGURATION)
+        with self.assertRaisesRegex(common.Gone, "Edge Management is not available on this platform"):
+            edge.seed()
+        self.assertEqual(self.platform.changes(), [])
+        self.assertLess(self.clock.elapsed, gamma.UNSERVED)
 
     def test_update_keeps_omitted_fields_and_updates_urls_and_routes(self):
         self.live = copy.deepcopy(CONFIGURATION)
@@ -115,7 +131,7 @@ class Configuration(Seed):
         self.assertEqual(self.platform.changes(), [("PUT", PATH)])
         self.assertEqual(self.live, CONFIGURATION)
         self.assertEqual(common.created(), [])
-        self.assertIn("✓ Edge Management ready", self.output())
+        self.assertEqual(self.output().count("✓ Edge Management ready"), 2, "the seed's wait, then the removal's")
 
     def test_removal_stops_like_every_gamma_module_while_the_route_is_not_served_and_restores_later(self):
         self.seeded_over(CONFIGURATION)
