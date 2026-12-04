@@ -233,7 +233,9 @@ class FolderTree(Tree):
                 if stat.S_ISDIR(info.st_mode):
                     if os.path.lexists(os.path.join(item.path, ".git")):
                         found.append(Entry("160000", path, 0))
-                    elif depth < MAX_DEPTH:
+                    elif depth >= MAX_DEPTH:
+                        raise TreeError("This catalog nests folders deeper than the check reads.")
+                    else:
                         pending.append((item.path, path + "/", depth + 1))
                     continue
                 found.append(Entry(_mode_of(info), path, info.st_size))

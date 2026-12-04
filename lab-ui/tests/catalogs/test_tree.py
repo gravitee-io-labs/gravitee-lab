@@ -150,6 +150,13 @@ class FolderTrees(WithGit):
         self.patch(tree, "MAX_ENTRIES", 3)
         with self.assertRaises(tree.TreeError):
             tree.FolderTree(folder).entries()
+        deep = self.holder / "deep"
+        self.put(deep, "a/b/f.txt", "x")
+        self.patch(tree, "MAX_DEPTH", 2)
+        self.assertEqual([each.path for each in tree.FolderTree(deep).entries()], ["a/b/f.txt"], "as deep as it reads, it lists")
+        self.put(deep, "a/b/c/f.txt", "x")
+        with self.assertRaises(tree.TreeError, msg="deeper, it is refused, not cut short"):
+            tree.FolderTree(deep).entries()
 
 
 class GitTrees(WithGit):
