@@ -35,6 +35,8 @@ import subprocess
 from pathlib import Path
 
 from ... import compat, e2e, paths
+from ...docker import compose
+from ...library import project
 from .. import release as releases
 from ..rules import catalog_meta
 from . import Parser, Unavailable, Usage, entry, json_line, parsed, write_outputs
@@ -48,10 +50,9 @@ def _catalog(path):
 
 
 def _project():
-    from ...library import project
     try:
         return project.load()
-    except (e2e.compose.ComposeError, OSError) as error:
+    except (compose.ComposeError, OSError) as error:
         raise Unavailable(f"The Lab cannot read its project: {' '.join(str(error).split())[:200]}") from None
 
 
@@ -202,8 +203,8 @@ def record_matrix(folder, built, planned, results, err, lab):
     fixed = {title: issue for title, issue in fixed.items() if title not in failing}
     if said or fixed:
         (folder / MATRIX).parent.mkdir(exist_ok=True)
-        (folder / MATRIX).write_text(json.dumps(matrix, indent=2, sort_keys=True) + "\n", encoding="utf-8")
-        (folder / PAGE).write_text(page(matrix), encoding="utf-8")
+        paths.write_atomic(folder / MATRIX, json.dumps(matrix, indent=2, sort_keys=True) + "\n")
+        paths.write_atomic(folder / PAGE, page(matrix))
     return said, list(failing.values()), list(fixed.values())
 
 
@@ -234,7 +235,7 @@ def record_main(argv, out, err, **seams) -> int:
             unit = built["playgrounds"].get(uid)
             if kind != "playground" or unit is None or unit.get("catalog") != ns:
                 continue
-            local = uid.split("/", 1)[1] if uid.startswith("@") else uid
+            local = _local(uid)
             path = (folder / "playgrounds" / local / "compose.yml").resolve()
             if folder not in path.parents:
                 continue
@@ -249,7 +250,7 @@ def record_main(argv, out, err, **seams) -> int:
                 left_out += 1
                 continue
             written[path] = text
-            path.write_bytes(changed.encode("utf-8"))
+            paths.write_atomic(path, changed, path.stat().st_mode & 0o777)
             meant[uid] = (unit, tested)
             kept = [one for one in sets if one in tested]
             keys = compat.variables(unit, follow) or sorted(key for one in kept for key in one if compat.VERSION_KEY.fullmatch(key))
@@ -259,7 +260,7 @@ def record_main(argv, out, err, **seams) -> int:
             _check(meant, seams.get("reload") or _reload)
     except RuntimeError as error:
         for path, text in written.items():
-            path.write_bytes(text.encode("utf-8"))
+            paths.write_atomic(path, text, path.stat().st_mode & 0o777)
         err.write(f"{error}\n")
         return 1
     lines, failing, fixed = record_matrix(folder, built, planned, results, err, seams.get("lab", lab_commit()))
@@ -271,8 +272,6 @@ def record_main(argv, out, err, **seams) -> int:
 
 
 def _reload():
-    from ...docker import compose
-    from ...library import project
     compose.CACHE.drop()
     project.forget()
     return _project()
@@ -301,14 +300,19 @@ def release_main(argv, out, err, **seams) -> int:
     file = folder / "catalog.yml"
     if not file.is_file():
         raise Usage(f"{args.path} has no catalog.yml")
-    latest = releases.latest_tag(folder)
-    text = file.read_text(encoding="utf-8")
-    current = catalog_meta(text).get("version")
-    if latest is None or (current and releases.numbers(current) > releases.numbers(latest[1:])):
-        return 0   # no release to make: commit by commit, or a release its maintainers prepared
-    numbers = releases.numbers(latest[1:])
-    version = f"{numbers[0]}.{numbers[1]}.{numbers[2] + 1}"
-    text, _ = releases.edit_version(text, version)
-    file.write_text(releases.with_legacy(folder, text), encoding="utf-8")
+    try:
+        latest = releases.latest_tag(folder)
+        text = file.read_bytes().decode("utf-8")   # as it is: read_text would make CRLF line ends LF unseen
+        current = catalog_meta(text).get("version")
+        if latest is None or (current and releases.numbers(current) > releases.numbers(latest[1:])):
+            return 0   # no release to make: commit by commit, or a release its maintainers prepared
+        numbers = releases.numbers(latest[1:])
+        version = f"{numbers[0]}.{numbers[1]}.{numbers[2] + 1}"
+        text, _ = releases.edit_version(text, version)
+    except releases.ReleaseError as error:
+        raise Usage(str(error)) from None
+    except UnicodeDecodeError:
+        raise Usage("catalog.yml is not UTF-8 text") from None
+    paths.write_atomic(file, releases.with_legacy(folder, text), file.stat().st_mode & 0o777)
     out.write(f"{version}\n")
     return 0

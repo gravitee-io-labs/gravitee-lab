@@ -224,6 +224,9 @@ class Hostile(Fixture):
         self.assertEqual(release.plain("a`b"), "a\\`b")
         self.assertEqual(release.plain("mail me@x.example.test"), "mail `me@x.example.test`")
         self.assertEqual(release.plain("tick`@x"), "`tick'@x`")
+        self.assertEqual(release.plain("Close GH-26"), "Close `GH-26`")
+        self.assertEqual(release.plain("Fix (#12) in web"), "Fix `(#12)` in web")
+        self.assertEqual(release.plain("see acme/hub#3"), "see `acme/hub#3`")
 
 
 class Tags(Fixture):

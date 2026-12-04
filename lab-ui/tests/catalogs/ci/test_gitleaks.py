@@ -307,7 +307,10 @@ class Scan(support.WithGit):
         cases = (("no docker", {"PATH": "/nonexistent-bin"}, None, "Docker is not installed"),
                  ("no daemon", {}, ("version", dict(code=1, stderr="Cannot connect to the Docker daemon at unix:///x.sock")), "Docker is not running"),
                  ("no image", {}, ("pull", dict(code=1, stderr="manifest unknown")), "could not be pulled"),
-                 ("container failed", {}, ("run", dict(code=1, stderr="fatal: bad revision")), "gitleaks did not run (exit 1)"))
+                 ("container failed", {}, ("run", dict(code=1, stderr="fatal: bad revision")), "gitleaks did not run (exit 1)"),
+                 ("git failed in it", {}, ("run", dict(code=0, stderr="ERR [git] fatal: not a git repository: /x/.git/worktrees/wt\n"
+                                                                  'ERR error="stderr is not empty"')),
+                  "gitleaks could not read the history"))
         for name, env, rule, said in cases:
             with self.subTest(name):
                 self.fake.reset()

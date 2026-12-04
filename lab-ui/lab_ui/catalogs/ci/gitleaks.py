@@ -26,7 +26,7 @@ read-only. The report is written to a folder of ours and read from there; findin
 not in what this prints: only the rule, the file and the line (SE03).
 
 Exit 0 nothing found, 1 a finding, 2 the scan could not run (no Docker, an image that is not pinned, a base git does not
-know, a container that failed): a scan that did not run is never a green one.
+know, a container that failed, a git in it that could not read the history): a scan that did not run is never a green one.
 
 Python 3.9 and later, standard library only."""
 
@@ -60,6 +60,8 @@ SCAN_TIMEOUT = 900
 PULL_TIMEOUT = 600
 # What may not be in a path handed to a bind mount: `-v` splits on a colon, and a newline ends the word for some tools
 BAD_PATH = ":\n\r\0,"
+# What gitleaks logs when its `git log` failed, after which it still exits 0 and says it found nothing
+GIT_FAILED = ("[git] ", "stderr is not empty")
 
 
 class Mounts(NamedTuple):
@@ -180,6 +182,8 @@ def scan(root: str, base: str, runner: Optional[Callable] = None, dockerfile: Op
         if code != 0:
             raise Unavailable("gitleaks did not run (exit " + str(code) + "): " +
                               " ".join(report.printable(line) for line in tail(said or out, 3)))
+        if any(mark in (said or "") for mark in GIT_FAILED):
+            raise Unavailable("gitleaks could not read the history: " + " ".join(report.printable(line) for line in tail(said, 3)))
         return read_report(out_dir)
     finally:
         shutil.rmtree(work, ignore_errors=True)

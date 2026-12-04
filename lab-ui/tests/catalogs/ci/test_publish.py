@@ -350,19 +350,21 @@ class Branch(Fixture):
         self.github.ran(self.first)
         sha = self.commit(files_)
         self.github.passed(sha)
-
-        def other(folder, names_):
-            loaded = self.units(names_)
-            out = []
-            for unit in loaded:
-                services = {name: ({**service, "image": "ghcr.io/someone/else/bakery-web:latest"} if name == "bakery-web" else service)
-                            for name, service in unit.config["services"].items()}
-                out.append(unit._replace(config={"services": services}))
-            return ci.Loading(out, [])
-        self.assertEqual(self.plan(loading=other), 1)
-        self.assertIn("IM02", self.out.getvalue())
-        self.assertIn("the image ghcr.io/someone/else/bakery-web:latest is outside ghcr.io/acme/lab-hub", self.out.getvalue())
-        self.assertEqual(self.outputs(), {})
+        for image in ("ghcr.io/someone/else/bakery-web:latest", f"{PREFIX}/_bad:latest"):   # (a name under it that is no name)
+            with self.subTest(image=image):
+                def other(folder, names_):
+                    loaded = self.units(names_)
+                    out = []
+                    for unit in loaded:
+                        services = {name: ({**service, "image": image} if name == "bakery-web" else service)
+                                    for name, service in unit.config["services"].items()}
+                        out.append(unit._replace(config={"services": services}))
+                    return ci.Loading(out, [])
+                self.out = io.StringIO()
+                self.assertEqual(self.plan(loading=other), 1)
+                self.assertIn(f"the image {image} is outside ghcr.io/acme/lab-hub. Fix: name it ghcr.io/acme/lab-hub/bank-web.",
+                              self.out.getvalue())
+                self.assertEqual(self.outputs(), {})
 
     def test_a_catalog_that_names_no_registry_publishes_nothing_and_asks_nothing(self):
         self.commit({"catalog.yml": catalog_yml(images="")})
@@ -565,6 +567,13 @@ class Tag(Fixture):
                 self.assertEqual(self.tagged(ref=tag), 1)
                 self.assertIn("PB01", self.out.getvalue())
 
+    def test_pb01_a_version_the_release_would_refuse_is_refused_even_when_catalog_yml_says_it(self):
+        sha = self.commit({"catalog.yml": catalog_yml("01.4.0")}, "Release 01.4.0")
+        self.tag("v01.4.0")
+        self.github.passed(sha)
+        self.assertEqual(self.tagged(ref="refs/tags/v01.4.0", sha=sha), 1)
+        self.assertIn("PB01", self.out.getvalue())
+
     def test_pb02_the_commit_has_to_be_on_main(self):
         self.git(self.repo, "update-ref", "refs/remotes/origin/main", self.first)   # (the tag's commit is past main)
         self.github.passed(self.sha)
@@ -635,6 +644,12 @@ class Publishing(Fixture):
             return ci.Loading([unit._replace(config={"services": {"bakery-web": {"image": f"{PREFIX}/bakery-web:latest", "build": build}}}, own=("bakery-web",))
                                if unit.name == "bank" else unit for unit in self.units(names_)], [])
         return load
+
+    def test_pb05_publish_refuses_an_images_prefix_that_is_not_ghcr_owner_repository(self):
+        self.commit({"catalog.yml": catalog_yml(images="registry.example.test/acme/lab-hub")})
+        self.assertEqual(self.publish([f"{PREFIX}/bakery-web"]), 1)
+        self.assertIn("PB05", self.out.getvalue())
+        self.assertEqual(self.registry.builds(), [])
 
     def test_a_branch_pushes_sha_and_latest_for_the_platforms_of_the_repository(self):
         sha = self.head()
@@ -715,13 +730,15 @@ class Publishing(Fixture):
         self.assertIn("PB04", self.out.getvalue())
 
     def test_a_registry_that_cannot_be_asked_about_a_version_is_not_taken_for_one_that_has_none(self):
-        def refusing(argv, timeout, cwd):
-            if argv[:4] == ["docker", "buildx", "imagetools", "inspect"]:
-                return 1, "", "ERROR: failed to do request: Head https://ghcr.io/v2/acme/lab-hub/bakery-web/manifests/1.2.0: net/http: TLS handshake timeout"
-            return self.registry(argv, timeout, cwd)
-        self.assertEqual(self.publish([f"{PREFIX}/bakery-web"], ref="refs/tags/v1.2.0", runner=refusing), 2)
-        self.assertIn("the registry could not be asked about", self.err.getvalue())
-        self.assertEqual(self.registry.builds(), [])
+        for version in ("1.2.0", "1.0.404"):  # 404 in the reference the error repeats is no answer of the registry
+            with self.subTest(version=version):
+                def refusing(argv, timeout, cwd):
+                    if argv[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+                        return 1, "", f"ERROR: failed to do request: Head https://ghcr.io/v2/acme/lab-hub/bakery-web/manifests/{version}: net/http: TLS handshake timeout"
+                    return self.registry(argv, timeout, cwd)
+                self.assertEqual(self.publish([f"{PREFIX}/bakery-web"], ref=f"refs/tags/v{version}", runner=refusing), 2)
+                self.assertIn(f"the registry could not be asked about {PREFIX}/bakery-web:{version}", self.err.getvalue())
+                self.assertEqual(self.registry.builds(), [])
 
     def test_a_package_that_does_not_exist_yet_may_be_answered_with_a_refusal_of_access(self):
         def first_time(argv, timeout, cwd):

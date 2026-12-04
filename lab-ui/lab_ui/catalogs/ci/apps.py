@@ -41,11 +41,11 @@ TAIL = 15
 
 
 class Result(NamedTuple):
-    """How one app's tests went: `outcome` is apptests.Outcome, `seconds` how long it took."""
+    """How one app's tests went, and how long they took (`seconds`)."""
     unit: str
     app: str
     path: str
-    outcome: object
+    outcome: apptests.Outcome
     seconds: float
 
 
@@ -107,14 +107,17 @@ def findings(results: Sequence[Result]) -> List[Problem]:
     return found
 
 
+def said(outcome: apptests.Outcome) -> str:
+    return {"passed": "passed", "failed": f"{outcome.failed} failed", "none": "no tests"}[outcome.status]
+
+
 def table(results: Sequence[Result]) -> str:
     """The Markdown table of the summary: each app, what ran, how it ended and how long it took."""
     lines = ["| App | Unit | Python | JavaScript | Result | Time |", "|---|---|---|---|---|---|"]
     for each in results:
         o = each.outcome
-        shown = {"passed": "passed", "failed": f"{o.failed} failed", "none": "no tests"}[o.status]
         lines.append(f"| `{cell(each.app)}` | {each.unit} | {o.python if o.python != 'none' else ''} | {o.js if o.js != 'none' else ''} "
-                     f"| {shown} | {seconds(each.seconds) if o.status != 'none' else ''} |")
+                     f"| {said(o)} | {seconds(each.seconds) if o.status != 'none' else ''} |")
     return "\n".join(lines) + "\n"
 
 
@@ -125,8 +128,7 @@ def lines_of(results: Sequence[Result]) -> List[str]:
     for each in results:
         o = each.outcome
         mark = {"passed": "✓", "failed": "✗", "none": "-"}[o.status]
-        said = {"passed": "passed", "failed": f"{o.failed} failed", "none": "no tests"}[o.status]
-        out.append(f"{mark} {report.printable(each.app)}  {said}")
+        out.append(f"{mark} {report.printable(each.app)}  {said(o)}")
     return out
 
 

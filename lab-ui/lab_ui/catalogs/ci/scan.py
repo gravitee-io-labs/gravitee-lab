@@ -52,7 +52,7 @@ from . import (Unavailable, Usage, conclude, docker_ready, entry, host_platform,
                run_limited, tail)
 from .build import specs_of
 from .gitleaks import BAD_PATH, image as pinned_image
-from .publish import HOST, REPOSITORY, collect
+from .publish import HOST, collect, repository_of
 
 SEVERITIES = "CRITICAL,HIGH"   # what the scanner is asked for: SC01 is the critical ones with a fix, SC02 counts the rest
 NAMED = 5   # the identifiers an SC02 names, the first in order
@@ -65,7 +65,7 @@ SAVE_TIMEOUT = 900
 SCAN_TIMEOUT = 900
 DB_TIMEOUT = 600
 ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,63}")
-NOT_THERE = re.compile(r"not found|manifest unknown|name unknown|no such manifest|404", re.I)
+NOT_THERE = re.compile(r"not found|manifest unknown|name unknown|no such manifest", re.I)
 HARDENED = ["--rm", "--read-only", "--tmpfs", "/tmp:rw,nosuid,nodev,size=2g", "--cap-drop", "ALL", "--security-opt",
             "no-new-privileges", "--pids-limit", "256", "--memory", "6g", "-e", "HOME=/tmp"]
 
@@ -266,7 +266,8 @@ def main(argv, out, err, **seams) -> int:
         out.write("Published images: catalog.yml names no registry in images, so nothing is published and nothing is scanned\n")
         return conclude([], args, out, "catalog.py ci scan-published", [],
                         title="The published images have no flaw to fix")
-    if not prefix.startswith(HOST + "/") or not REPOSITORY.fullmatch(prefix[len(HOST) + 1:]):
+    repository = repository_of(prefix)
+    if repository is None:
         raise Usage(f"catalog.yml images is {report.printable(prefix)[:80]}, which is not {HOST}/<owner>/<repository>")
     scanner = pinned_image(seams.get("dockerfile"), TOOL)
     collected = collect(root, prefix, seams.get("lab"))
@@ -275,7 +276,7 @@ def main(argv, out, err, **seams) -> int:
     skipped: List[str] = list(collected.notes)
     if references:
         docker_ready(seams.get("runner"))
-        user = os.environ.get("GITHUB_ACTOR") or prefix[len(HOST) + 1:].split("/", 1)[0]
+        user = os.environ.get("GITHUB_ACTOR") or repository.split("/", 1)[0]
         flaws, missing = scan_images(references, scanner, token_of(seams.get("environ")), user, seams, out)
         problems += flaws
         skipped += [f"{report.printable(each)} is not in the registry yet, so it was not scanned" for each in missing]

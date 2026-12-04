@@ -37,7 +37,7 @@ import ssl
 import threading
 import time
 from typing import Callable, Dict, List, NamedTuple, Optional, Sequence, Tuple
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 
 from .. import report, tree as trees
 from ..report import Problem
@@ -153,7 +153,8 @@ class Fetcher:
             return 0, None, Answer(0, "no answer: the name does not resolve")
         if not found or not all(is_public(each) for each in found):
             return 0, None, Answer(0, "the address is not on the public network", False)
-        path = (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+        # Encoded as a browser does: http.client refuses a request line that is not ASCII. An escape already there stays
+        path = quote((parts.path or "/") + (f"?{parts.query}" if parts.query else ""), safe="/%:@!$&'()*+,;=?")
         sock = None
         try:
             sock = self.connect((found[0], port), self.timeout)
@@ -314,7 +315,8 @@ def findings(links: Sequence[Link], answers: Dict[str, Optional[Answer]]) -> Lis
 
 
 def counts(links: Sequence[Link], answers: Dict[str, Optional[Answer]]) -> Dict[str, int]:
-    """How many distinct addresses: asked, fine, not on the public network, left (time up), and broken."""
+    """How many distinct addresses: in all (`addresses`), not on the public network (`private`), not asked before the time was
+    up (`left`), and broken (`broken`)."""
     distinct = {link.url for link in links}
     got = {url: answers.get(url) for url in distinct}
     return {"addresses": len(distinct), "private": sum(1 for each in got.values() if each is not None and not each.asked),

@@ -1,4 +1,5 @@
 {
+ "tests.catalogs.ci.test_apptests": 8.5,
  "tests.catalogs.ci.test_build": 9.7,
  "tests.catalogs.ci.test_e2e": 15.8,
  "tests.catalogs.ci.test_gitleaks": 6.7,
@@ -20,7 +21,6 @@
  "tests.catalogs.rules.test_secrets": 3.4,
  "tests.catalogs.rules.test_structure": 0.9,
  "tests.catalogs.rules.test_workflows": 19.2,
- "tests.catalogs.test_apptests": 8.5,
  "tests.catalogs.test_cli": 16.9,
  "tests.catalogs.test_contribute": 176.2,
  "tests.catalogs.test_default_catalogs": 0.3,
