@@ -9,10 +9,12 @@ project (`.lab/catalogs/<ns>/addons/<name>/compose.yml`); `target_of` is the one
 
 import re
 
+from .. import paths
+
 # The geometry of a catalog: the only places a unit file may sit. `local` is the personal catalog, a namespace like
 # the others in this shape; a path in any other place (a stage folder, a nested file, the project root) is no unit.
-TARGET = re.compile(r"\.lab/catalogs/([a-z][a-z0-9-]{0,22}[a-z0-9])/"
-                    r"(?:(addons|playgrounds)/([a-z0-9-]+)/compose\.yml|(setups)/([a-z0-9-]+)\.yml)")
+TARGET = re.compile(rf"{re.escape(paths.CATALOGS_DIR)}/({paths.NS})/"
+                    rf"(?:(addons|playgrounds)/({paths.NAME})/compose\.yml|(setups)/({paths.NAME})\.yml)")
 KIND_OF = {"addons": "addon", "setups": "setup", "playgrounds": "playground"}
 ORDER = {"setup": 0, "addon": 1, "playground": 2}   # what layers.write puts first after the item itself
 AUDIENCE = {"public": 0, "private": 1}   # a unit may depend on a unit of its own rank or a lower one
@@ -217,7 +219,7 @@ def catalog_needs(unit, catalogs, missing):
 def _loose(path):
     """(namespace, kind, name) of a target under .lab/catalogs/<ns>/ that is not a unit file in the shape of the catalogs
     (a missing include can name a file Compose would not find either way), else None."""
-    found = re.match(r"\.lab/catalogs/([a-z][a-z0-9-]{0,22}[a-z0-9])/(?:[a-z]+/)?([a-z0-9-]+)", path) \
+    found = re.match(rf"{re.escape(paths.CATALOGS_DIR)}/({paths.NS})/(?:[a-z]+/)?({paths.NAME})", path) \
         if isinstance(path, str) else None
     return (found.group(1), None, found.group(2)) if found else None
 
