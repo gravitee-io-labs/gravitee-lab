@@ -76,14 +76,12 @@ export function connectAccount(done) {
   openConnect({
     added: done,
     runs: (platform) => !!addonOf(platform),
-    done: (platform, check, made) => {
-      let latest = check;
+    done: (platform, made) => {
       const reread = async () => {
         await store.cloud.read(platform.id, true);
-        latest = store.cloud.checks.get(platform.id);
         done(platform);
       };
-      started(platform, () => latest, made?.gatewayId, reread);
+      started(platform, () => store.cloud.checks.get(platform.id), made?.gatewayId, reread);
     },
   });
 }

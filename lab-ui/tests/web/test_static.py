@@ -121,6 +121,13 @@ class Routes(Case):
             self.assertNotRegex(module.read_text(), r"/api/(?:playgrounds|addons|setups)/\$\{encodeURIComponent\(",
                                 f"{name(module)} writes the id of an item with encodeURIComponent in its path")
 
+    def test_only_the_store_asks_a_platform_for_its_check(self):
+        # store.cloud.read keeps the one record the pages and the dialogs say, and waits for a read that began before an action: a check
+        # asked anywhere else would be said by nothing else, or answer with what the platform held before
+        for module in MODULES:
+            if module != WEB / "js" / "core.js":
+                self.assertNotRegex(module.read_text(), r"/api/platforms/\$\{[^}]*\}/check", f"{name(module)} asks a platform for its check")
+
     def test_every_api_path_is_a_route(self):
         patterns = [pattern for _, pattern, _ in api.ROUTES]
         for module in MODULES:
