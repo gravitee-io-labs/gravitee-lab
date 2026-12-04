@@ -438,7 +438,7 @@ class Upgrade(Case):
 
     def test_the_lab_commit_is_a_full_commit(self):
         github = Github(repos=[listed("acme/lab-hub")])
-        for ref in ("", "latest", "main", "abc123", "A" * 40, "a" * 39, "a" * 41, None, "a" * 40 + "\n"):
+        for ref in ("", "main", "abc123", "A" * 40, "a" * 39, "a" * 41, None, "a" * 40 + "\n"):
             with self.assertRaises(settings.Usage):
                 fleet.upgrade_fleet("acme", github, ref, standard=Standard())
         self.assertEqual([], github.calls)
@@ -475,6 +475,11 @@ class Upgrade(Case):
             out, err = io.StringIO(), io.StringIO()
             self.assertEqual(2, fleet.main(argv, runner=github, stdout=out, stderr=err, **seams), argv)
             self.assertEqual((1, ""), (len(err.getvalue().splitlines()), out.getvalue()), argv)
+        self.lab_answers["tag"] = (0, "")   # a Lab checkout that knows no release
+        out, err = io.StringIO(), io.StringIO()
+        self.assertEqual(2, fleet.main(["--fleet", "acme", "--lab-ref", "latest"], runner=github, stdout=out, stderr=err, **seams))
+        self.assertEqual("--lab-ref latest: the Lab checkout that runs this has no release to name. Fix: git fetch --tags, then run "
+                         "again.\n", err.getvalue())
 
     def test_no_pull_request_is_merged_forced_or_opened_from_a_fork(self):
         github = Github(repos=[listed("acme/lab-hub")])
@@ -627,9 +632,10 @@ class Upgrade(Case):
                              "(catalog.py upgrade --lab-ref latest).", str(raised.exception))
         self.assertEqual(([], []), (github.calls, [call for call in self.gitcalls
                                                    if call[0] not in ("cat-file", "rev-parse", "merge-base", "tag")]))   # nothing else was run
-        # The tip of main, and one before it, are on it. The pull request carries the Lab's own log of lab-ui and .github
-        # between the pins (not the guide: it touches neither), as code, so that a subject names nobody and links nothing
-        results = self.run_fleet(github, Standard(ref=lab["action"]), ref=lab["action"])
+        # `latest` is the release the checkout knows, v1.5.0 on the tip of main. The pull request carries the Lab's own log of
+        # lab-ui and .github between the pins (not the guide: it touches neither), as code, so that a subject names nobody and
+        # links nothing
+        results = self.run_fleet(github, Standard(ref=lab["action"]), ref="latest")
         self.assertEqual("opened", results[0].status)
         body = github.posted[0][1]["body"]
         self.assertIn(f"git log --oneline {lab['first']}..{lab['action']} -- lab-ui .github\n\n    ", body)

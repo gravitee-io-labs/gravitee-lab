@@ -6,7 +6,7 @@ catalog from the template and keep it in step with the Lab's standard. `python3 
                                       every rule that needs no Docker and no network; a folder is read where it is
     explain CODE                      the long form of a rule code
     new DIR --id ID --name NAME --maintainers @A[,@B]   a catalog from the template          (standard.main_new)
-    upgrade [DIR] [--write]  --fleet OWNER --lab-ref COMMIT                  the managed files, at the Lab's level
+    upgrade [DIR] [--write]  --fleet OWNER --lab-ref COMMIT or latest        the managed files, at the Lab's level
                                                                              (standard.main_upgrade, fleet.main)
     release VERSION [--tag] [--pr]    prepare a release, then tag it                         (release.main)
     repo-settings [OWNER/REPO or DIR] audit and apply the repository standard on GitHub      (settings.main)
@@ -1016,8 +1016,8 @@ def parser():
     sub = one("explain", explain_command, "the long form of a rule code")
     sub.add_argument("code", metavar="CODE")
     for name, text in (("new", "a catalog from the template of the standard (catalog.py new DIR --id ID --name NAME --maintainers @A)"),
-                       ("upgrade", "bring the managed files to the level of this Lab; --fleet OWNER --lab-ref COMMIT does it for every "
-                                   "catalog of an owner"),
+                       ("upgrade", "bring the managed files to the level of this Lab; --fleet OWNER --lab-ref COMMIT or latest does it for "
+                                   "every catalog of an owner"),
                        ("release", "prepare a release, then tag it (catalog.py release VERSION [--tag] [--pr])"),
                        ("repo-settings", "audit and apply the repository standard on GitHub (catalog.py repo-settings --help)"),
                        ("ci", "the stages the managed workflows call: plan, gitleaks, manifests, build, test, smoke, run, ...")):
