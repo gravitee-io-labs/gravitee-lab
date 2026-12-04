@@ -28,8 +28,9 @@ function hostToasts() {
 document.addEventListener("close", hostToasts, true);
 
 // Every dialog has its cross at the top right. The large ones have it in their head (.dialog-head); the others get it here, in the corner,
-// when they open, so that no dialog made later is without one. It does what Cancel does (a Cancel that waits, as a form on its way, makes
-// it wait too), else what Escape does: the dialog hears `cancel` and may keep itself open, as the editor does for what was not saved.
+// when they open, so that no dialog made later is without one. It does what Cancel, the button marked `data-cancel`, does (a Cancel
+// that waits, as a form on its way, makes it wait too), else what Escape does: the dialog hears `cancel` and may keep itself open, as
+// the editor does for what was not saved.
 function cross(dialog) {
   if ($(".dialog-head, .dialog-x", dialog)) return;
   const button = document.createElement("button");

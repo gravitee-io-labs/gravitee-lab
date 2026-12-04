@@ -39,25 +39,20 @@ test("a dialog with a head has its own cross and gets no second one", () => {
   dialog.close();
 });
 
-test("the cross does what Cancel does", () => {
-  const dialog = made('<form><h2>New</h2><button type="button" data-cancel>Cancel</button></form>');
-  let cancelled = 0;
-  dialog.querySelector("[data-cancel]").addEventListener("click", () => { cancelled += 1; });
-  dialog.showModal();
-  crossOf(dialog)[0].click();
-  assert.equal(cancelled, 1);
-  dialog.close();
-});
-
-test("the Cancel of the page's own dialogs and of the New dialog is marked data-cancel, which is all the cross looks for", () => {
-  const dialogs = ["choice", "confirm"].map((id) => made(INDEX.match(new RegExp(`<dialog id="${id}"[^>]*>([\\s\\S]*?)</dialog>`))[1]));
-  dialogs.push(page.doc.querySelector("#create-cancel").closest("dialog"));
-  for (const dialog of dialogs) {
+test("the cross does what Cancel does: the button marked data-cancel, as in the dialogs of index.html and the New dialog", () => {
+  const own = (id) => made(INDEX.match(new RegExp(`<dialog id="${id}"[^>]*>([\\s\\S]*?)</dialog>`))[1]);
+  const cases = [
+    [made('<form><h2>New</h2><button type="button" data-cancel>Cancel</button></form>'), "[data-cancel]"],
+    [own("choice"), "#choice-cancel"],
+    [own("confirm"), "#confirm-cancel"],
+    [page.doc.querySelector("#create-cancel").closest("dialog"), "#create-cancel"],
+  ];
+  for (const [dialog, cancel] of cases) {
     let cancelled = 0;
-    dialog.querySelector("[id$=-cancel]").addEventListener("click", () => { cancelled += 1; });
+    dialog.querySelector(cancel).addEventListener("click", () => { cancelled += 1; });
     dialog.showModal();
     crossOf(dialog)[0].click();
-    assert.equal(cancelled, 1, dialog.querySelector("[id$=-cancel]").id);
+    assert.equal(cancelled, 1, cancel);
     dialog.close();
   }
 });
