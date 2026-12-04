@@ -850,6 +850,11 @@ class Audit(Case):
         self.assertEqual({"catalog-main-history", "catalog-tag-history"}, {body["name"] for method, _, body in sent if method == "POST"})
         unset.set("/keys", [{"id": 1, "title": "lab", "read_only": True}])
         self.assertEqual(OK, unset.finding("rules.deploy_key").status, "no key that writes: versions.yml is not set up")
+        # Rulesets that cannot be listed say nothing of what passes them
+        unlisted = scene(with_history=False)
+        unlisted.set("/rulesets", {"message": "Server Error"}, 500)
+        found = unlisted.finding("rules.deploy_key")
+        self.assertEqual((MANUAL, "HTTP 500: Server Error", None), (found.status, found.now, found.fix))
         # A history ruleset of another branch keeps nothing of main
         elsewhere = scene()
         elsewhere.set("/rulesets/1003", {**history, "conditions": {"ref_name": {"include": ["refs/heads/legacy"], "exclude": []}}})

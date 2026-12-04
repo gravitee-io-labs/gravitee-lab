@@ -1109,6 +1109,8 @@ class _Audit:
         the rulesets that no deploy key passes keep main and the tags from being deleted or rewritten, and the repository has
         one deploy key that writes, at most."""
         listing = self.rulesets()
+        if not listing and self.listing_reply.code != 200:
+            return self.refused_or("rules.deploy_key", self.listing_reply, NO_RULES)
         details = {}
         for item in listing:
             if item["enforcement"] == "active" and item["source"] == "Repository":
