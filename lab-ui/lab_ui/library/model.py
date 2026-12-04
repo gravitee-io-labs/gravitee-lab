@@ -480,7 +480,7 @@ def _note(c, unit, state, on, is_up, plan, failure, services, offer=None):
         if unit["kind"] == "playground" and plan["blocked"] == layers.too_old(c["project"], unit):
             return {**_said(NEWER, "warn", plan["blocked"], target={"kind": "image", "id": None}), "note_causes": _needs(c, unit)}
         # An add-on it brings lacks settings: a short label that leads to that add-on's row, its name in the explanation
-        lacking = [aid for aid, addon in c["project"]["addons"].items() if plan["blocked"] == f"{addon['name']} needs settings"]
+        lacking = [aid for aid in c["state"]["missing"] if plan["blocked"] == f"{c['project']['addons'][aid]['name']} needs settings"]
         if lacking:
             return _said(SETTINGS, "warn", plan["blocked"], target={"kind": "addon", "id": lacking[0]})
         # The playground's own: its note names them, and opens its settings

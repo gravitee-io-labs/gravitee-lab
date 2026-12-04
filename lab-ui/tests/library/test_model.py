@@ -460,6 +460,11 @@ class State(Built):
         item = self.item("addon", "kazoo-desk", missing=["kazoo"])
         self.assertEqual((item["note"], item["note_tone"], item["note_title"], item["note_target"]),
                          ("Needs settings", "warn", "Kazoo needs settings", {"kind": "addon", "id": "kazoo"}))
+        # not to a twin of the same name, ahead of it, that lacks none
+        addons = self.project["addons"]
+        self.project["addons"] = {"@acme/kazoo": {**addons["kazoo"], "id": "@acme/kazoo"}, **addons}
+        self.assertEqual(self.item("addon", "kazoo-desk", missing=["kazoo"])["note_target"], {"kind": "addon", "id": "kazoo"})
+        self.project["addons"] = addons
         # A playground's own: its note names them, and its causes open its settings
         self.project["playgrounds"]["welcome"].update(env_file=".lab/catalogs/fixture/playgrounds/welcome/.env",
                                                       settings=[{"key": "WELCOME_API_KEY", "required": True}])
