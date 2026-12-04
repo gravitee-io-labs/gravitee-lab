@@ -651,6 +651,10 @@ def studio_problems(spec):
         aim_proxies.check_category_keys(spec)
     except common.SeedError as e:
         found.append(str(e))
+    try:
+        aim_proxies.check_studio_flows(spec, "MCP studio")
+    except common.SeedError as e:
+        found.append(str(e))
     listed = spec.get("subscriptions")
     if listed is None:   # no `subscriptions`, or `subscriptions:` with nothing under it, which the seed reads as none
         return found
