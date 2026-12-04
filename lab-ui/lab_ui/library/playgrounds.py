@@ -375,12 +375,11 @@ def _host_check(spec):
     address, which it cannot reach."""
     try:
         address = urlsplit(spec["check"])
-        local = address.hostname in ("localhost", "127.0.0.1", "::1")
     except ValueError:   # not an address
         return False, NOT_WEB
     if address.scheme not in ("http", "https"):
         return False, NOT_WEB
-    opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if local else []))
+    opener = urllib.request.build_opener(*([urllib.request.ProxyHandler({})] if trust.local_address(spec["check"]) else []))
     try:
         with opener.open(spec["check"], timeout=3) as response:
             body = response.read(200_000).decode(errors="replace")

@@ -2441,6 +2441,8 @@ class HostChecks(Case):
         asked = self.proxied()
         for host in ("localhost", "127.0.0.1"):
             self.assertEqual(playgrounds._host_check({"check": f"http://{host}:{port}/api/tags"}), (True, "Ready"))
+        # The machine's own name as Docker gives it is this machine too: whether it resolves here or not, no proxy is asked
+        playgrounds._host_check({"check": f"http://host.docker.internal:{port}/api/tags"})
         self.assertEqual(asked, [])
 
     def test_another_machine_is_asked_through_the_proxy_of_the_environment(self):
