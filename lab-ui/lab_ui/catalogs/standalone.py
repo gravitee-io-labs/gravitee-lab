@@ -20,9 +20,9 @@ The guide becomes Markdown any viewer shows (`_guide`): an action link is the na
 the user and its password, a copy field its text, a block to run a plain block. What to have before the start (Docker, the license and its features, what
 the playground asks of the machine) and how to start it come before its first step, and how to stop it after the last.
 
-What comes from a private catalog leaves with the file, and is said before it is made, as for an export (`exports._origins`), the
-person's copy of one of its items too (`exports.copies_of`); the file is made only once the page showed it. An image the folder
-pulls from a registry that asks for a login is said too (`exports._registries`).
+What comes from a private catalog leaves with the file, and is said before it is made, as for an export (`exports._origins`, with
+the person's copy of one of its items too); the file is made only once the page showed it. An image the folder pulls from a
+registry that asks for a login is said too (`exports._registries`).
 
     plan(pid)              what the archive holds and asks: the services, what is left out, the settings, what it needs
     archive(pid, private)  plan(pid) and the file: {"file", "data" (base64)}, made as the person saw it
@@ -38,11 +38,12 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from .. import paths
+from .. import paths, products
 from ..docker import compose
 from ..library import check, plugins
 from ..library import project
 from . import exports, resolve
+from .registry import CatalogError
 
 MARK = "@@{}@@"                     # a setting a person keeps, while Compose reads the files: written back as ${NAME:-default}
 MARKED = re.compile(r"@@([A-Za-z_][A-Za-z0-9_]*)@@")
@@ -50,7 +51,6 @@ FROZEN = re.compile(r"_(VERSION|REGISTRY|PULL_POLICY)$")   # set by the archive:
 CERTS = "certs/mtls"                # the demo certificates of the gateway, made for each archive
 KEYSTORE = "MTLS_KEYSTORE_PASSWORD"  # their password: the default, since they are made with it
 LAB_UI_SCRIPT = "gravitee-lab.js"   # what the core's consoles load for the Lab UI (the Reload of a frame)
-ALERTS = "gravitee_alerts_alertengine"   # the settings of the link to the Alert Engine
 REMOTE = re.compile(r"^(?:[a-z][a-z0-9+.-]*://|git@)")   # a build context that is an address, not a folder of this machine
 LAB_ONLY = ("Save & apply", "Re-seed", "Lab UI")   # words of a setting's comment that only mean something in the Lab
 TROUBLESHOOTING = "https://github.com/gravitee-io-labs/gravitee-lab/blob/main/docs/troubleshooting.md"
@@ -135,7 +135,7 @@ def _resolve(gathered, kept):
         except compose.ComposeError as error:
             refused = [key for key in keys if MARK.format(key) in str(error)]
             if not refused:
-                raise exports._fail("standalone_compose", f"Compose cannot read it: {error}", 409) from None
+                raise CatalogError("standalone_compose", f"Compose cannot read it: {error}", 409) from None
             keys = [key for key in keys if key not in refused]
 
 
@@ -196,7 +196,7 @@ def _place(source, places):
             return to / source.relative_to(root)
         except ValueError:
             continue
-    raise exports._fail("standalone_path", f"It uses {source}, which is not part of it.", 409)
+    raise CatalogError("standalone_path", f"It uses {source}, which is not part of it.", 409)
 
 
 def _ignore(folder: Path):
@@ -252,15 +252,15 @@ def _plugins(unit, product, target: Path):
 
 def _without(services, dropped):
     """A product the archive leaves out is no longer named by those it keeps: the link to the Alert Engine is turned off."""
-    if "alert-engine" not in dropped:
+    if products.ALERT_ENGINE not in dropped:
         return
     for service in services.values():
         env = service.get("environment") or {}
-        gone = [key for key in env if key.startswith(ALERTS)]
+        gone = [key for key in env if key.startswith(products.ALERTS)]
         if gone:
             for key in gone:
                 del env[key]
-            env[f"{ALERTS}_enabled"] = "false"
+            env[f"{products.ALERTS}_enabled"] = "false"
 
 
 def _short_port(port):
@@ -388,7 +388,7 @@ def _certificates(root: Path):
                                                                       KEYSTORE: "gravitee"},
                           stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
     if done.returncode != 0:
-        raise exports._fail("standalone_certs", "The demo certificates could not be made: openssl is needed.", 409)
+        raise CatalogError("standalone_certs", "The demo certificates could not be made: openssl is needed.", 409)
 
 
 # What YAML reads as something else than the text: a word it knows, a number, an empty text
@@ -642,7 +642,7 @@ def _build(pid, root: Path):
     (root / ".env.example").write_text(_env_text(kept, keys, gone), encoding="utf-8")
     seed = unit.get("seed") if unit.get("seed") in services else None
     (root / "README.md").write_text(_readme(gathered, raw, services, consoles, seed, missing), encoding="utf-8")
-    origins, private = exports._origins(gathered["nodes"], gathered["units"], exports.copies_of(gathered["nodes"]))
+    origins, private = exports._origins(gathered["nodes"], gathered["units"])
     return {"name": unit["name"], "file": f"{name}-docker-compose.zip", "services": list(services), "runs": runs, "leaves_out": gone,
             "settings": list(keys), "license": (unit.get("requires") or {}).get("license") or [],
             "host": [host["name"] for host in (unit.get("requires") or {}).get("host") or []], "plugins_missing": missing,
