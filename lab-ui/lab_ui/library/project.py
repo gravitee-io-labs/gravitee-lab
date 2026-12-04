@@ -2029,6 +2029,17 @@ def _screen_units(units):
     return screen, seeds, screened, unreadable
 
 
+def _staged_world(units, screened, unreadable, live, final=None):
+    """(own_bad, bad, clean) of the staged `units` against the catalog files of the live project: the units the screen
+    refused, every file the closure of a unit may not follow, and the files it may. With `final`, the live files under it
+    are left out (an Update judges the new version in their place)."""
+    own_bad = {file for _, _, file in units if screened[file] or file in unreadable}
+    world = {file for file in live["raw"] if _catalog_path(file) and not (final and file.startswith(final))}
+    world_bad = {file for file in {*(live.get("screened") or ()), *(live.get("unreadable") or ())}
+                 if not (final and file.startswith(final))}
+    return own_bad, own_bad | world_bad, ({file for _, _, file in units} - own_bad) | (world - world_bad)
+
+
 def _staged_inputs(ns, meta, row, replacing, renamed=None):
     """The inputs of the project (`gather`'s) as they would be with the staged catalog installed as `ns`: the live ones, with
     the units of the stage read as `gather` reads a catalog's and put under the names they will have, and the catalog's
@@ -2040,11 +2051,7 @@ def _staged_inputs(ns, meta, row, replacing, renamed=None):
     swap, units = _alias(ns), staged_units(ns)
     final = f"{paths.CATALOGS_DIR}/{ns}/"
     screen, seeds, screened, unreadable = _screen_units(units)
-    own_bad = {file for _, _, file in units if screened[file] or file in unreadable}
-    world = {file for file in live["raw"] if _catalog_path(file) and not (replacing and file.startswith(final))}
-    world_bad = {file for file in {*(live.get("screened") or ()), *(live.get("unreadable") or ())}
-                 if not (replacing and file.startswith(final))}
-    bad, clean = own_bad | world_bad, ({file for _, _, file in units} - own_bad) | (world - world_bad)
+    own_bad, bad, clean = _staged_world(units, screened, unreadable, live, final if replacing else None)
     reach = {file: _reach(file, bad, clean) for _, _, file in units if file not in own_bad}
     held_by = {file: lines for file, found in reach.items() for lines in [held_reasons(found, bad)] if lines}
     stubs = own_bad | set(held_by)
@@ -2061,10 +2068,10 @@ def _staged_inputs(ns, meta, row, replacing, renamed=None):
         merged["includes"] = {file: [moved.get(target, target) for target in targets] if renames.follows(file, moved) else targets
                               for file, targets in merged["includes"].items()}
     problems, seed_folders = [], {}
-    for kind, name, file in units:
+    for kind, _, file in units:
         ours = swap(file)
         if kind == "playground":   # its seed is the stage's, not the one the catalog may have installed
-            seed_folders[ours] = ROOT / paths.CATALOGS_DIR / f".stage-{ns}" / "playgrounds" / name
+            seed_folders[ours] = (ROOT / file).parent
         found = read.get(file)
         if found is None:
             continue
@@ -2111,22 +2118,19 @@ def staged_unknown(ns):
     units = staged_units(ns)
     screen, _, screened, unreadable = _screen_units(units)
     live = loaded()[1]
-    bad = {file for _, _, file in units if screened[file] or file in unreadable}
-    world = {file for file in live["raw"] if _catalog_path(file)}
-    world_bad = {*(live.get("screened") or ()), *(live.get("unreadable") or ())}
-    clean = ({file for _, _, file in units} - bad) | (world - world_bad)
+    own_bad, bad, clean = _staged_world(units, screened, unreadable, live)
 
     def read(unit):
-        kind, name, file = unit
-        if file in bad:
+        kind, _, file = unit
+        if file in own_bad:
             return []
-        reach = _reach(file, bad | world_bad, clean)
-        if held_reasons(reach, bad | world_bad):
+        reach = _reach(file, bad, clean)
+        if held_reasons(reach, bad):
             return []
         config, problem = _raw(file, skip=reach["missing"], timeout=UNIT_TIMEOUT)
         if config is None and not _answered({"problem": problem}):
             return None   # Docker did not answer: nothing is known of the unit, which is not a unit that cannot be read
-        folder = ROOT / paths.CATALOGS_DIR / f".stage-{ns}" / "playgrounds" / name if kind == "playground" else None
+        folder = (ROOT / file).parent if kind == "playground" else None
         return understood.of_unit(config, folder, kind, held, ROOT, bool(reach["missing"])) if isinstance(config, dict) else []
     with ThreadPoolExecutor(max_workers=8) as pool:
         found = list(pool.map(read, units))
