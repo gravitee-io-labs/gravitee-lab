@@ -224,6 +224,8 @@ class Machine(Case):
                     "wsl.exe -d Ubuntu --cd /home/me/gravitee-lab -- followed by the command."})
         machine.agent()
         self.assertEqual(sum(1 for cmd in self.ran if cmd[0] == "wslpath"), 1, "asked once while the Lab UI runs")
+        self.patch(machine.paths, "ROOT", Path("/home/me/my lab"))
+        self.assertIn('wsl.exe -d Ubuntu --cd "/home/me/my lab" -- followed', machine.agent()["note"])
 
     def test_in_wsl_the_disk_is_the_one_of_windows_and_a_lab_on_it_is_a_warning(self):
         seen = []

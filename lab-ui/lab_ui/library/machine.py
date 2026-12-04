@@ -434,7 +434,8 @@ def agent():
     if root not in _agents:   # the state asks every few seconds, and the answer stays while the Lab UI runs
         rc, out, _ = compose.run(["wslpath", "-w", root], timeout=10)
         distro = os.environ.get("WSL_DISTRO_NAME") or "Ubuntu"
+        cd = f'"{root}"' if " " in root else root   # double quotes, which PowerShell, cmd and Git Bash all read as quotes
         _agents[root] = {"folder": out.strip() if rc == 0 and out.strip() else root,
                          "note": f"The lab runs in WSL: run its commands (make, git, python3) in {distro}, as "
-                                 f"wsl.exe -d {distro} --cd {root} -- followed by the command."}
+                                 f"wsl.exe -d {distro} --cd {cd} -- followed by the command."}
     return _agents[root]
