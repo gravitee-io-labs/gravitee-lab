@@ -1667,8 +1667,8 @@ def _cannot_run(unit) -> str:
 
 
 def use_catalog_version(project: dict, kind: str, uid: str) -> dict:
-    """"Use the catalog version": the personal item `uid` and the unit of a catalog that is the same item (its `twin`,
-    6.5) are one item twice, and this keeps the catalog's. What the personal folder holds besides the item is set aside in
+    """"Use the catalog version": the personal item `uid` and the unit of a catalog that is the same item (its `twin`)
+    are one item twice, and this keeps the catalog's. What the personal folder holds besides the item is set aside in
     `.lab/migration/kept/`, `moved` takes the settings to the catalog's item and re-keys the star and the tested set, and the
     personal copy is deleted. Answers {"id": the catalog's id}. `held` (409) while either is on or runs. ValueError when the
     personal item has no twin or its file is gone, when the twin cannot run here (the personal copy is the one that works),
