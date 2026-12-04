@@ -132,7 +132,7 @@ def answer(url, headers, opener):
     except urllib.error.HTTPError as error:
         error.close()   # its socket, which nothing else closes
         return error.code, error.headers
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):   # an answer that is no HTTP, which urllib does not wrap
         return 0, {}
 
 
@@ -149,7 +149,7 @@ def token(challenge, opener):
     try:
         with opener(request, timeout=TIMEOUT) as response:
             body = json.loads(response.read())
-    except (OSError, ValueError):
+    except (OSError, ValueError, http.client.HTTPException):
         return None
     return body.get("token") or body.get("access_token") if isinstance(body, dict) else None
 
