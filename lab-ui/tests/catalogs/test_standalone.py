@@ -348,7 +348,7 @@ class Folder(Case):
         compose_file.write_text(compose_file.read_text().replace(
             "      - ./.state:/state   # What the seed created, to remove it later",
             "      - ./.state:/state   # What the seed created, to remove it later\n      - ./.state/certs:/certs\n      - ./secrets:/output\n"
-            "      - ./config/app.yml:/etc/app.yml:ro"), encoding="utf-8")
+            "      - ./config/app.yml:/etc/app.yml:ro,z"), encoding="utf-8")
         for rel, body in ((".state/certs/server.key", "KEY"), ("secrets/kubeconfig.yaml", "KUBE"), ("config/app.yml", "port: 1\n"),
                           ("apps/web/.env.production", "SECRET"), ("apps/web/.git/config", "x"), ("apps/web/.env.example", "A=1\n")):
             (shop / rel).parent.mkdir(parents=True, exist_ok=True)
@@ -362,6 +362,7 @@ class Folder(Case):
                      "shop/shop/apps/web/.git/config", "shop/shop/apps/web/link.txt"):
             self.assertNotIn(gone, names)
         self.assertIn("shop/shop/config/app.yml", names, "a file mounted read only is what the service reads: it travels")
+        self.assertIn("selinux: z", (folder / "docker-compose.yml").read_text(), "the options of a bind travel with it")
         self.assertIn("shop/shop/apps/web/.env.example", names)
         # The folders a container writes to hold nothing in the archive: Compose makes them at the first start, as on a new Lab
         self.assertEqual([name for name in names if "/.state/" in name or "/secrets/" in name], [])

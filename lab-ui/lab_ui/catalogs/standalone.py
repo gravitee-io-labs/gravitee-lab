@@ -342,7 +342,7 @@ def _services(config, keep, gathered, root: Path):
                     (root / to).mkdir(parents=True, exist_ok=True)
                 else:
                     _copy(source, root / to)
-                volume = {**{key: value for key, value in volume.items() if key != "bind"}, "source": f"./{to.as_posix()}"}
+                volume = {**volume, "source": f"./{to.as_posix()}"}   # its options too (an SELinux label, a propagation)
             volumes.append(volume)
         service["volumes"] = volumes or None
         build = service.get("build")
