@@ -275,9 +275,10 @@ const leadOf = (platform) => (platform.state.key === "stopped" && platform.start
 // add-on alone too (`restart.needed`, `update.needed`). The primary is Start while the platform is stopped, which
 // makes again what runs behind on its way, else Apply. A button that shows its action stays in view, in the look it
 // had, until it has said how it went (showing): Stop is still there to say it once everything is stopped. A lean head offers
-// the one that leads, else Stop while something runs, else Start, and nothing beside a button that is still at work. With API
-// Management in the Cloud, the lean head's Start all and Stop all follow it (state.core): its gateway here, the rest of the platform and
-// what is on, without the local API Management; Start all leads while none of that runs, and says why it cannot start when it cannot.
+// the Start that leads, else Stop while something runs, else Start (never Apply: the banner has it), and nothing beside a button
+// that is still at work. With API Management in the Cloud, the lean head's Start all and Stop all follow it (state.core): its
+// gateway here, the rest of the platform and what is on, without the local API Management; Start all leads while none of that
+// runs, and says why it cannot start when it cannot.
 export function paintHead(root, { platform }) {
   const lean = !!$("[data-lean]", root), cloud = lean && onCloud(), core = coreOf();
   const runs = cloud ? core.stop.needed : platform.restart.needed, starts = cloud ? core.start.needed : platform.start.needed;
@@ -381,15 +382,10 @@ function edit(button) {
   else openFile(button.dataset.file);
 }
 
-function toggle(key) {
-  folds[key] = !folds[key];
-  remember("expanded", JSON.stringify(folds));
-  store.notify();
-}
-
-function foldBand(key) {
-  shut[key] = !shut[key];
-  remember("shut", JSON.stringify(shut));
+// A group or a band opens or folds: the browser keeps it under the map's name
+function flip(map, name, key) {
+  map[key] = !map[key];
+  remember(name, JSON.stringify(map));
   store.notify();
 }
 
@@ -412,7 +408,7 @@ function init(section) {
     // A band folds the same way: from its toggle, or a click on its line but its controls
     const band = on(".core-sep.opens");
     if (band && (!on("button") || on("[data-fold]"))) {
-      foldBand(band.dataset.key);
+      flip(shut, "shut", band.dataset.key);
       if (on("[data-fold]")) $(`.core-sep[data-key="${CSS.escape(band.dataset.key)}"] [data-fold]`, section)?.focus();
       return;
     }
@@ -420,7 +416,7 @@ function init(section) {
     const row = on(".group-row.opens");
     if (row && (!on("button") || on("[data-toggle]"))) {
       const key = row.parentElement.dataset.key;
-      toggle(key);
+      flip(folds, "expanded", key);
       if (on("[data-toggle]")) $(`.group[data-key="${CSS.escape(key)}"] [data-toggle]`, section)?.focus();
     }
   });

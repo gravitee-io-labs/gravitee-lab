@@ -11,9 +11,8 @@ import { runJob, busy, showOutput, cancelJob, jobTitle } from "../activity/jobs.
 import { openFile, openSettings } from "../dialogs/editor.js";
 import { share, home } from "../dialogs/create.js";
 import { addCatalog, tryAgain } from "../dialogs/catalog.js";
-import { openCreateGateway, openCloudToken } from "../dialogs/platform.js";
 import { MACHINE, THIS_MACHINE, registered, goes, whyNot, entry, keepPlace, chosenPlace, chosenId, holding, barred, placesOf,
-  recordName, deployTo, startPlayground } from "../platform/places.js";
+  recordName, deployTo, startPlayground, fixPlace } from "../platform/places.js";
 import { License } from "../dialogs/license.js";
 import { markdownHtml } from "../components/markdown.js";
 import { Combo } from "../components/combo.js";
@@ -65,7 +64,7 @@ function held(why) {
   const wait = store.wait(), offline = store.offline ? wait : "";
   return { disabled: !!(offline || why), reason: offline || why };
 }
-export const shareEntry = (x) => ({ label: "Share", ...held(""), onSelect: () => share(x) });
+const shareEntry = (x) => ({ label: "Share", ...held(""), onSelect: () => share(x) });
 
 // A flow of a menu: asks the server what it would do (`check`), says it (`ask` answers the body of the request that does it, nothing to
 // stop there), then does it. Both requests show on the item's button, and what they refuse is said in a toast.
@@ -96,8 +95,8 @@ function saveExport(made) {
 
 // A playground in a file, which another Lab imports from its Playgrounds page: one of this machine, or of a catalog that not every Lab
 // has. One of the default catalog (a bare id) comes with every Lab, and has nothing to export.
-export const exportable = (x) => x?.kind === "playground" && /[/@]/.test(String(x.id));
-export const exportEntry = (x) => ({ label: "Export", ...held(""), onSelect: () => exportPlayground(x) });
+const exportable = (x) => x?.kind === "playground" && /[/@]/.test(String(x.id));
+const exportEntry = (x) => ({ label: "Export", ...held(""), onSelect: () => exportPlayground(x) });
 
 // What the export carries, what it needs of the other Lab, and what that Lab will make of it, as the server judges the file it would
 // make with the rules of that Lab; then the file, saved where the browser saves downloads. What would be blocked there is said, and
@@ -123,7 +122,7 @@ const exportPlayground = (x) => planned(x, "export", `/api/playgrounds/${x.id}/e
 // The same playground for Docker Compose alone, with no Lab: a folder with one docker-compose.yml, its .env.example and the guide as its
 // README. Any playground, those of the default catalog too. What it runs and leaves out, what it needs, and what leaves with it from a
 // private catalog are said first, as the server makes the folder.
-export const standaloneEntry = (x) => ({ label: "Export for Docker Compose", ...held(""), onSelect: () => exportStandalone(x) });
+const standaloneEntry = (x) => ({ label: "Export for Docker Compose", ...held(""), onSelect: () => exportStandalone(x) });
 
 const exportStandalone = (x) => planned(x, "export", `/api/playgrounds/${x.id}/standalone`, (plan) => {
   // The features of the license by name while they fit a line, else how many: the README of the folder names each
@@ -140,10 +139,20 @@ const exportStandalone = (x) => planned(x, "export", `/api/playgrounds/${x.id}/s
   return askExport(plan, `Export ${x.name} for Docker Compose`, { rows });
 }, saveExport);
 
+// One choice of a Move or Copy to Personal: what it does, as rows, held when the server says so
+const optionOf = (rows, p, value, label, sub) => ({ value, label, sub, rows: rows(p), disabled: !!p.held, reason: p.held });
+
+// Once moved or copied, the page of the item in Personal takes the place of this one in the history (an imported one is gone)
+const landed = (x, word) => async (made) => {
+  toast(made.warning ? `${word}. ${made.warning}` : word, !!made.warning);
+  await store.refresh();
+  router.replace(hrefOf({ kind: x.kind, id: made.id }));
+};
+
 // An item imported from a file and kept as a catalog of its own becomes the person's own: alone, or with what it brings from the file that
 // nothing else uses. What it moves, what stays and why, and what it replaces in Personal are said first, as the server plans them.
-export const movable = (x) => x?.origin?.id === "imported";
-export const moveEntry = (x) => ({ label: "Move to Personal", ...held(""), onSelect: () => moveToPersonal(x) });
+const imported = (x) => x?.origin?.id === "imported";
+const moveEntry = (x) => ({ label: "Move to Personal", ...held(""), onSelect: () => moveToPersonal(x) });
 
 const moveToPersonal = (x) => planned(x, "move", `/api/${x.kind}s/${x.id}/move`, async (plan) => {
   if (plan.used_by) return void toast(`Used by ${plan.used_by}: move that one to Personal instead`, true);
@@ -153,44 +162,36 @@ const moveToPersonal = (x) => planned(x, "move", `/api/${x.kind}s/${x.id}/move`,
     { label: "Stays", items: p.stays.map((one) => `${one.name}: ${one.why}`), note: true }];
   const planOf = (value) => (value === "together" ? plan.together : plan.alone) || plan.alone;
   const allows = (value) => (planOf(value).uses_machine || []).length > 0;
-  const option = (p, value, label, sub) => ({ value, label, sub, rows: rows(p), disabled: !!p.held, reason: p.held });
   const options = plan.together
-    ? [option(plan.together, "together", "With its setups and add-ons", "What nothing else uses"), option(plan.alone, "alone", `Only the ${x.kind === "playground" ? "playground" : "item"}`, "Its setups and add-ons stay in Imported")]
-    : [option(plan.alone, "alone", "")];
+    ? [optionOf(rows, plan.together, "together", "With its setups and add-ons", "What nothing else uses"), optionOf(rows, plan.alone, "alone", `Only the ${x.kind === "playground" ? "playground" : "item"}`, "Its setups and add-ons stay in Imported")]
+    : [optionOf(rows, plan.alone, "alone", "")];
   const chosen = await effectsDialog({ title: `Move ${x.name} to Personal`, options, action: (value) => (allows(value) ? "Allow and move" : "Move") });
   return chosen && { together: chosen === "together", ...(allows(chosen) ? { allow: true } : {}) };
-}, async (moved) => {
-  toast(moved.warning ? `Moved. ${moved.warning}` : "Moved", !!moved.warning);
-  await store.refresh();
-  // The page of what was imported is gone: the one of the item in Personal takes its place in the history
-  router.replace(x.kind === "playground" ? `#/playgrounds/${moved.id}` : `#/${x.kind}s/${moved.id}`);
-});
+}, landed(x, "Moved"));
 
 // The person's own version of an item of a catalog, to change as they like: alone, or with what uses it in the catalogs, which is then
 // copied too and uses the copy. What it copies, what of Personal then uses the copy, and what takes more of this machine are said first.
-export const copyable = (x) => !!x && !x.personal && !movable(x) && !x.twin;
-export const copyEntry = (x) => ({ label: "Copy to Personal", ...held(""), onSelect: () => copyToPersonal(x) });
+const copyable = (x) => !!x && !x.personal && !imported(x) && !x.twin;
+const copyEntry = (x) => ({ label: "Copy to Personal", ...held(""), onSelect: () => copyToPersonal(x) });
 
 const copyToPersonal = (x) => planned(x, "copy", `/api/${x.kind}s/${x.id}/copy`, async (plan) => {
   const rows = (p) => [{ label: "Copies", items: p.copies }, { label: "Uses the copy", items: p.switches, note: true },
     { label: "Uses this machine", items: p.uses_machine || [], note: true }];
-  const option = (p, value, label, sub) => ({ value, label, sub, rows: rows(p), disabled: !!p.held, reason: p.held });
   const options = plan.with_users
-    ? [option(plan.alone, "alone", `Only ${x.name}`, "What uses it keeps the original"), option(plan.with_users, "users", `${x.name} and what uses it`, "Copied too, so that it uses your copy")]
-    : [option(plan.alone, "alone", "")];
+    ? [optionOf(rows, plan.alone, "alone", `Only ${x.name}`, "What uses it keeps the original"), optionOf(rows, plan.with_users, "users", `${x.name} and what uses it`, "Copied too, so that it uses your copy")]
+    : [optionOf(rows, plan.alone, "alone", "")];
   const allows = (value) => (((value === "users" ? plan.with_users : plan.alone) || plan.alone).uses_machine || []).length > 0;
   const chosen = await effectsDialog({ title: `Copy ${x.name} to Personal`, options, action: (value) => (allows(value) ? "Allow and copy" : "Copy") });
   return chosen && { users: chosen === "users", ...(allows(chosen) ? { allow: true } : {}) };
-}, async (copied) => {
-  toast(copied.warning ? `Copied. ${copied.warning}` : "Copied", !!copied.warning);
-  await store.refresh();
-  router.replace(x.kind === "playground" ? `#/playgrounds/${copied.id}` : `#/${x.kind}s/${copied.id}`);
-});
+}, landed(x, "Copied"));
 
-// The menu of a playground's head: Export when it can be, Export for Docker Compose, Move to Personal for an imported one, Copy to Personal for one of a catalog,
-// Share and Delete for one of this machine
-const menuOf = (x) => [exportable(x) && exportEntry(x), x.kind === "playground" && standaloneEntry(x), movable(x) && moveEntry(x), copyable(x) && copyEntry(x), x.personal && shareEntry(x),
-  ...(x.personal ? [{ separator: true }, deleteEntry(x)] : [])].filter(Boolean);
+// What an item offers to share or take as its own, on its page and on its row: Export when it can be, Export for Docker Compose for a
+// playground, Move to Personal for an imported one, Copy to Personal for one of a catalog, Share for one of this machine
+export const itemEntries = (x) => [exportable(x) && exportEntry(x), x.kind === "playground" && standaloneEntry(x), imported(x) && moveEntry(x),
+  copyable(x) && copyEntry(x), x.personal && shareEntry(x)];
+
+// The menu of a playground's head: those, then Delete for one of this machine
+const menuOf = (x) => [...itemEntries(x), ...(x.personal ? [{ separator: true }, deleteEntry(x)] : [])].filter(Boolean);
 
 // A file the server made, as base64, saved where the browser saves downloads
 function save(name, data) {
@@ -275,9 +276,9 @@ const startStop = (apart, verb) => (apart ? verb : ["stop", "start"]);
 // containers, is the page's primary with its icon; Turn on, for a playground that already runs (started outside the Lab UI), only
 // keeps it with the platform: a plain button, no icon.
 const startButton = (item, apart, cls = "primary") => {
-  const why = barred(item), turn = item.action.label !== "Start";
-  return actionButton({ key: keyOf(item), verb: startStop(apart, "start"), label: item.action.label, icon: turn ? "" : "play",
-    cls: turn ? cls.replace("primary", "").trim() : cls,
+  const why = barred(item), notStart = item.action.label !== "Start";
+  return actionButton({ key: keyOf(item), verb: startStop(apart, "start"), label: item.action.label, icon: notStart ? "" : "play",
+    cls: notStart ? cls.replace("primary", "").trim() : cls,
     attrs: `data-act="start" data-busy ${lock(why ? { enabled: false, reason: why } : item.action, TURNS[item.action.label])}` });
 };
 
@@ -351,7 +352,7 @@ function readPlaces() {
 // The checks, and what its Start says first, for the place the picker is on. While they are read again, and when they cannot
 // be read, its Start says what the state says. The places are read with them.
 async function loadChecks() {
-  const turn = ++asked, item = store.item("playground", shown), place = item && chosenPlace(item);
+  const ask = ++asked, item = store.item("playground", shown), place = item && chosenPlace(item);
   let lines, dialog;
   said = undefined;
   read = place?.id || MACHINE;
@@ -362,7 +363,7 @@ async function loadChecks() {
   } catch (err) {
     lines = [{ name: "Requirements", state: "warn", detail: err.message }];
   }
-  if (turn !== asked) return;   // read again since: after a job, or for another playground
+  if (ask !== asked) return;   // read again since: after a job, or for another playground
   checks = lines;
   said = dialog;
   if (!root.hidden) render(store.state);
@@ -483,6 +484,8 @@ async function renderGuide(item, el) {
   try {
     if (item.guide) markdown = guides[item.guide] ??= (await api(`/api/playgrounds/${item.id}/guide`)).markdown;
   } catch (err) {
+    if (el.dataset.shown !== key) return;   // another page was asked for meanwhile
+    delete el.dataset.shown;                // read again at the next render
     el.innerHTML = `<p class="err-text">${esc(err.message)}</p>`;
     return;
   }
@@ -744,8 +747,8 @@ function session(item, job, state) {
   Workspace.attach(root, item, { attention: attention.length ? ATTENTION : "" });
   renderGuide(item, $("#pg-guide", root));
   setHTML($("#pg-progress", root), job ? progress(item, job) : "");
-  const said = $(".pg-phase-detail", root);
-  if (said && job.done) said.textContent = job.error || "";   // while it runs, its latest line is the job's measure (paintProgress)
+  const detailEl = $(".pg-phase-detail", root);
+  if (detailEl && job.done) detailEl.textContent = job.error || "";   // while it runs, its latest line is the job's measure (paintProgress)
   tick();
 
   // Everything it runs: its apps and its seed, then what its add-ons bring. What to open is the server's list: its
@@ -829,14 +832,14 @@ function render(state) {
 // that cannot be reached. What else it starts, stops, turns off, keeps or restarts is said first. The list of playgrounds
 // stops one the same way.
 // The choice of what a playground created in Gravitee when it stops (its own Stop, or the start of another that stops it): kept,
-// or deleted from This machine and from every place that holds a record. `shown` is the dialog of the action, whose steps it
+// or deleted from This machine and from every place that holds a record. `dialog` is the dialog of the action, whose steps it
 // shares between the two. Null when there is nothing to choose: nothing was created, or the seed cannot delete it.
-function keepOrDelete(item, shown) {
+function keepOrDelete(item, dialog) {
   const found = records(item), remove = item.stop.delete, remote = found.some((r) => r.id !== MACHINE);
   if (!found.length || !remove) return null;
   const why = found.map((r) => (r.id === MACHINE ? !remove.enabled && remove.reason : unreachable(item, r))).find(Boolean) || "";
   const rows = (word, tone) => (remote ? found.map((r) => ({ label: word, items: [at(r)], tone })) : [{ label: word, items: found[0].what, tone }]);
-  return { steps: planRows({ ...shown, keeps: (shown.keeps || []).filter((row) => row.kind !== "data") }),
+  return { steps: planRows({ ...dialog, keeps: (dialog.keeps || []).filter((row) => row.kind !== "data") }),
     options: [{ value: false, label: "Keep what it created", rows: remote ? rows("Stays") : [] },
       { value: true, label: "Delete what it created", disabled: !!why, reason: why, rows: rows("Deletes", "danger") }] };
 }
@@ -860,21 +863,21 @@ export async function stopPlayground(item) {
 // one's Stop asks. Resolves with {accept, remove, switch?} once confirmed, null when canceled, and undefined when there is nothing to
 // ask beyond the plan's own dialog.
 export async function confirmStart(item, label, dialog, { offer } = {}) {
-  let shown = dialog, more = {};
+  let plan = dialog, more = {};
   if (offer) {
     const switching = await effectsDialog({ title: `${label} ${item.name}`, options: [{ value: true, rows: planRows(offer) }],
       action: () => `Switch and ${label.toLowerCase()}`, danger: () => !!offer.goes_back?.length,
       other: { label: `${label} without switching`, value: false } });
     if (switching === null) return null;
-    if (switching) [shown, more] = [offer, { switch: true }];
+    if (switching) [plan, more] = [offer, { switch: true }];
   }
-  const leaving = (shown?.keeps || []).find((row) => row.kind === "data");
+  const leaving = (plan?.keeps || []).find((row) => row.kind === "data");
   const gone = leaving && store.item("playground", leaving.id);
-  const choice = gone && keepOrDelete(gone, shown);
-  if (!choice) return offer ? { accept: accepted(shown || {}), remove: false, ...more } : undefined;
+  const choice = gone && keepOrDelete(gone, plan);
+  if (!choice) return offer ? { accept: accepted(plan || {}), remove: false, ...more } : undefined;
   const deletes = await effectsDialog({ title: `${label} ${item.name}`, steps: choice.steps, options: choice.options,
     action: (chosen) => (chosen ? `${label} and delete` : label), danger: (chosen) => chosen });
-  return deletes === null ? null : { accept: accepted(shown), remove: deletes, ...more };
+  return deletes === null ? null : { accept: accepted(plan), remove: deletes, ...more };
 }
 
 // Re-seed, or Deploy: the same job on a remote place, which holds nothing yet for a Deploy
@@ -891,16 +894,6 @@ async function deletePlace(item, id) {
   const rows = [{ label: "Deletes", items: [at(record)], tone: "danger" }];
   if ((await effectsDialog({ title: "Delete", options: [{ rows }], action: () => "Delete", danger: () => true })) === null) return;
   runJob(() => api(`/api/playgrounds/${item.id}/delete`, { place: id }), { key: keyOf(item), verb: "delete" });
-}
-
-// The form that answers a line of a remote place's checks, in the environment of the place; the checks and the places
-// are read again once it is done
-function answer(item, fix) {
-  const place = chosenPlace(item);
-  if (!place?.environment) return;   // a platform that cannot be used has none to answer for
-  const form = { platform: place.platform, environmentId: place.environment.id, done: loadChecks,
-    environments: store.places.filter((p) => p.platform.id === place.platform.id).map((p) => p.environment) };
-  return fix === "gateway" ? openCreateGateway(form) : openCloudToken({ ...form, replacing: place.token?.state !== "unset" });
 }
 
 // The buttons of the page
@@ -969,7 +962,8 @@ export const playgroundPage = {
       const where = on("[data-place]");
       if (where) return choosePlace(item, where);
       const fix = on("[data-fix]");
-      if (fix) return answer(item, fix.dataset.fix);
+      // The form that answers a line of a remote place's checks; the checks and the places are read again once it is done
+      if (fix) return fixPlace(chosenPlace(item), fix.dataset.fix, loadChecks);
       const drop = on("[data-delete-place]");
       if (drop && !drop.disabled) return deletePlace(item, drop.dataset.deletePlace);
       // Its own settings, or those of an add-on that a line of the checks names

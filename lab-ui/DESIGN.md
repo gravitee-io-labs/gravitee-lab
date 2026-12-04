@@ -15,8 +15,9 @@ parts after it say how each page uses them.
 - **One component for one kind of thing.** A status is a pill; a state is a dot and a word; an explanation is a popover; a
   fact about the whole lab is a notice. The same thing never has two looks on two pages.
 - **One place per fact.** A fact is said once where it is used: the platform's state is the sidebar's chip, on every page, and
-  no head repeats it; the Dashboard's head has the Apply badge and button, so the banner leaves them out there; a group of
-  Containers says Apply needed, its containers say their version; a notice's summary is not repeated as its popover's title.
+  no head repeats it; the Dashboard's head has Start all, so the banner leaves the Start out there, and the Apply of what runs
+  behind is the banner's on every page but Containers; a group of Containers says Apply needed, its containers say their
+  version; a notice's summary is not repeated as its popover's title.
 - **Explanations are opened, not printed.** No helper sentence on the page: a popover may explain, and the badge or the word
   that opens it carries an information mark.
 - **Measured, not judged by eye.** Heights, paddings, alignment and contrast are measured in the DOM (below).
@@ -120,7 +121,7 @@ primary, as they are in the heads that have them. 44 px with its 32 px button, 1
 the line of its tone; its icon, its words and its button stand on the line of its headline, however many lines the words take.
 Under 520 px the words take the whole width and the button goes on its own line, at its right, at its size. Do: a count in the
 summary ("12 services differ from what is saved"), the detail in its popover. Don't: names as underlined links in a row, a notice
-for what a page's head already says (the Apply notice is not drawn on Containers, the Dashboard, Images and Plugins: a page has one
+for what a page's head already says (the Apply notice is not drawn on Containers, whose head and table say it: a page has one
 Apply).
 
 **Table** (`.list-head`, `.stack-head`, `.dash-heads`, `.plat-heads`, `.table th`; `.stack-sep`; rows of each page). The card
@@ -787,18 +788,16 @@ its catalog have the Start or Stop of their item, as the lists' rows have.
   change as the state does, the rows one by one (`keyed`), so that what did not change keeps its hover and its focus. The
   page reads for itself only the latest versions, Docker's data, the load and the Cloud (below).
 - **The head is the Containers' head, leaner** (`platformHead(title, {lean: true})`, `paintHead` and `onHeadClick` of
-  `stack.js`: one implementation): its title and beside it, while something runs behind what is saved, the badge "Apply needed"
-  in amber, in whatever state the platform is (`applyBadge`, its popover a row for each product, add-on or playground that runs
-  behind with its causes: [Behind what is saved](#behind-what-is-saved), `behindWhy`). The platform's state is not in a head: it is
+  `stack.js`: one implementation): its title, with no badge: what runs behind what is saved is the banner's notice, with its
+  popover and its Apply ([Behind what is saved](#behind-what-is-saved), `behindWhy`). The platform's state is not in a head: it is
   the sidebar's chip, on every page ("Platform running", "Platform stopped", "Platform issue", "Docker is not reachable"), whose
   popover says, for an issue, a line for each group that says what is wrong ("API Management: Gateway exited (1)",
-  `store.health().why`); Docker not reachable has none, as the banner above says the cause. Then at most one button, on the key `platform` with its progress, its dialogs and its refusals: Start all while the platform is stopped, Apply when
-  something runs behind what is saved (the
-  primary then), else Stop all, on the line of the title at every width (its badge wraps under the title on a phone). Restart, Update
-  and the menu with Remove containers and Reset are not drawn; they are the Containers page's. A button that is still saying how
-  its action went stays alone: nothing is offered beside it. Because the head has them, the global banner leaves the Start of a
-  stopped platform and the Apply it names to it on this page, as on the Containers page (`PLATFORM_HEAD` in `sidebar.js`): no
-  button twice.
+  `store.health().why`); Docker not reachable has none, as the banner above says the cause. Then at most one button, on the key `platform` with its progress, its dialogs and its refusals: Start all while the platform is
+  stopped (the primary then), else Stop all while something runs, else Start all, on the line of the title at every width. Restart,
+  Update and the menu with Remove containers and Reset are not drawn; they are the Containers page's. A button that is still saying how
+  its action went stays alone: nothing is offered beside it. Because the head has it, the global banner leaves the Start of a
+  stopped platform to it on this page, as on the Containers page (`PLATFORM_HEAD` in `sidebar.js`); its Apply notice stays, the one
+  Apply of the page: no button twice.
 - **Gravitee Platform.** The head of the card has the license pill after its title, the one of Containers' core line
   (`License.pill`: *Community Edition*, *Enterprise Edition* and its tier, *License not saved* with what the next Apply does), so
   that the edition and what an Apply does to it are said where Apply is pressed; then two buttons with their words at every width,
@@ -1007,9 +1006,8 @@ The Containers page acts on containers and keeps what is on (`stack.py`).
     for the groups (one level, one badge). The license chip of the core, the license dialog, the editor's license line and a playground's License check show it of a license saved that
     what runs does not read yet; with no license saved, while one still runs, it says that none is saved.
   - The banner's notice says how many services differ from what is saved, its popover which and why, with Apply, on every page but
-    Containers and the Dashboard, whose heads have the badge and Apply, Images, whose head's Apply (or Save & apply) is the
-    one action, and Plugins, whose head's Apply is the platform's while no plugin is chosen, with the badge beside its title
-    (`PLATFORM_HEAD` in `sidebar.js`): there it is not drawn, so that the page says it once and has one Apply. The second button of the editor and of Images reads Apply while nothing is unsaved.
+    Containers, whose head and table say it, so that the page says it once and has one Apply. The second button of the editor and of
+    Images reads Apply while nothing is unsaved.
   - These Applies show only while something of what is on runs (`platform.apply.needed`): stopped, an apply would do
     nothing, and its Start makes them again.
 - An apply (`stack._apply`) runs `up -d --no-deps` of what runs behind what is saved and of what failed whose
@@ -1526,12 +1524,11 @@ dark, at 1440 and 900 px wide.
    1260 px of page once unfolded. No text is underlined at rest,
    and a state is the same dot and word on every row. Run the measure of the page's rules, if you have one, at 1966, 1440, 1100, 900
    and 375 px: heights, cells centered, columns lined up, nothing cut that carries a version or a reason.
-   - *The head*: its title, no state (the sidebar's chip says it, on every page), the badge "Apply needed", in amber, while
-     something runs behind what is saved (hover it, Tab to it, tap it, and the popover says why), and one button at most: Start all with the platform stopped
-     (the one primary, and the banner has no Start line), Apply with changes to apply (the primary, and the banner has no
-     Apply line), else Stop all, which shows its progress here and on the Containers page. No Restart, no Update and no menu: they
-     are the Containers page's. On any other page the banner has its lines. Start the platform from here: the same dialog as
-     Containers.
+   - *The head*: its title, no state (the sidebar's chip says it, on every page) and no badge, and one button at most: Start all
+     with the platform stopped (the one primary, and the banner has no Start line), else Stop all, which shows its progress here and
+     on the Containers page. What runs behind what is saved is the banner's notice, with its Apply, here as on every page but
+     Containers. No Restart, no Update and no menu: they are the Containers page's. On any other page the banner has its lines.
+     Start the platform from here: the same dialog as Containers.
       - *Gravitee Platform*: the license pill after its title, then *Containers 12* and *Change versions*, two buttons in its head; the
      first leads to Containers and follows a container stopped there. One row per product (API Management, Access Management, Alert Engine; no databases), 56 px: the
      product's dot (a ring and a muted version while it does not run) and its name, the version that runs, "Up to date" (muted, a
@@ -1626,7 +1623,7 @@ dark, at 1440 and 900 px wide.
       folds its own groups, the browser keeping both in `shut`; each stays open, with no toggle, while a group under it is in an issue; its license pill in words, *Enterprise Edition* and the tier, *Community Edition*, or
       *License not saved* in amber while what runs still reads one, whose popover says where and what the next Apply does; a button
       to the License dialog; its file and key buttons), a group (its ports and uptime, its toggle opening it), a container, the Consoles card (a link's port and path:
-      *:8085/next* and *:8085* read apart). The head has no state chip; the badge "Apply needed" is on the head and on a group that differs from what is saved, not
+      *:8085/next* and *:8085* read apart). The head has no state chip and no badge; the badge "Apply needed" is on a group that differs from what is saved, not
       on its containers, and the group's version is the tag that runs, without its system, in the color of every version.
     - A group stopped, then an add-on started: its dialog says the group starts too. Restart and Update leave that group
       stopped.
@@ -1656,8 +1653,8 @@ dark, at 1440 and 900 px wide.
       field with *Same as API Management* after it, the registry too, at 900 px both lines of the cell fields. The image of an add-on
       that runs a gateway of a group is after that group's.
     - Plugins: a category, install one, remove it; a version that cannot be chosen starts where the pickers' versions do, in their
-      type. With something to apply and no plugin chosen, the head has the badge
-      "Apply needed" and its one Apply is the platform's; the banner has no Apply line there. Search *auth*: every plugin that says
+      type. With something to apply and no plugin chosen, the head's Apply is gray
+      ("No changes") and the banner's notice has the platform's Apply, as on every page but Containers. Search *auth*: every plugin that says
       *Needs a license* has the *EE* tag (the authz plugins of Gamma too); *Enterprise* and *Community* together hold every plugin
       once.
     - Every dropdown (a filter, a version, the services of Logs, a *More* menu, the Category of New add-on) at 1440 by 900, 1440

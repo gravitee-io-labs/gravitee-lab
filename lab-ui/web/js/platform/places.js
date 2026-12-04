@@ -10,6 +10,7 @@
 import { api, store, recall, remember } from "../core.js";
 import { toast, confirmPlan } from "../components/ui.js";
 import { busy, runAction, runJob } from "../activity/jobs.js";
+import { openCreateGateway, openCloudToken } from "../dialogs/platform.js";
 import { confirmStart } from "../pages/playground.js";
 
 export const MACHINE = "machine";
@@ -95,6 +96,15 @@ export function recordName({ place, environment }) {
   if (found) return found.name;
   const id = place.split("/")[0];
   return `${environment} (${store.platforms.find((p) => p.id === id)?.name ?? id})`;
+}
+
+// The form that takes what a place lacks (`what`: gateway or token), in its environment, among the environments of its platform as
+// the places list them (none is asked of the platform); `done` runs once it is kept
+export function fixPlace(place, what, done) {
+  if (!place?.environment) return;   // a platform that cannot be used has none to answer for
+  const form = { platform: place.platform, environmentId: place.environment.id, done,
+    environments: store.places.filter((p) => p.platform.id === place.platform.id).map((p) => p.environment) };
+  return what === "gateway" ? openCreateGateway(form) : openCloudToken({ ...form, replacing: place.token?.state !== "unset" });
 }
 
 // --- Start on a place -----------------------------------------------------------------------

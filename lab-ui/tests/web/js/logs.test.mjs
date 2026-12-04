@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { flush, installDom, text } from "./dom-stub.mjs";
+import { flush, installDom, reply, text } from "./dom-stub.mjs";
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const page = installDom();
@@ -99,6 +99,25 @@ test("the section of the gateway says whom it serves, the account and the enviro
   store.cloud.checks.set("cloud-eu", { state: "ok", environments: [], gateways: [{ id: "g1", name: "lab", environmentId: "e1", here: false }] });
   assert.equal((await sections())[0][1][2], "# Hybrid gateway");
   store.cloud.checks.delete("cloud-eu");
+  // An account not checked yet: the picker opens at once and says it is loading, until the account answers
+  const asked = [], fetched = globalThis.fetch;
+  let answer;
+  globalThis.fetch = (path) => { asked.push(path); return new Promise((resolve) => { answer = resolve; }); };
+  section.querySelector("#log-services").click();
+  await flush();
+  assert.equal(text(page.doc.querySelector("#combo-list")), "Loading");
+  answer(reply({ state: "ok", environments: [{ id: "e1", name: "Development" }], gateways: [{ id: "g1", name: "lab", environmentId: "e1", here: true }] }));
+  await flush();
+  assert.ok(page.doc.querySelectorAll("#combo-list .combo-subgroup").map(text).includes("Hybrid gateway (Acme Cloud, Development)"));
+  Combo.close();
+  assert.deepEqual(asked, ["/api/platforms/cloud-eu/check"]);
+  // With no gateway to list, no account is asked: the services are listed at once
+  store.cloud.checks.delete("cloud-eu");
+  state([addon("jade", "Jade", ["jade"])]);
+  store.state.platforms = [{ id: "cloud-eu", name: "Acme Cloud", kind: "cloud", url: "https://eu.cloud.gravitee.io" }];
+  assert.deepEqual((await sections()).at(-1), ["Jade", ["jade"]]);
+  assert.deepEqual(asked, ["/api/platforms/cloud-eu/check"], "nothing more was asked");
+  globalThis.fetch = fetched;
 });
 
 test("a gateway whose image no group runs keeps the add-on's own section", async () => {
