@@ -70,6 +70,9 @@ SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}")
 TAG = re.compile(r"refs/tags/(v[^\s]{1,100})")
 NAME = re.compile(r"[a-z0-9][a-z0-9._-]{0,127}")
+# What a record holds, which release-notes reads back
+DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+IMAGE = re.compile(r"[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+")
 LICENSE = re.compile(r"[A-Za-z0-9][A-Za-z0-9.+-]{0,63}")
 HOST = "ghcr.io"
 SOURCE = "org.opencontainers.image.source"
@@ -516,7 +519,7 @@ def inspect(reference: str, runner: Optional[Callable]) -> Optional[Info]:
     except (ValueError, RecursionError):
         raise Unavailable(f"the registry's answer about {report.printable(reference)} is not JSON") from None
     digest = dig(data, "manifest", "digest")
-    if not isinstance(digest, str) or not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
         raise Unavailable(f"the registry's answer about {report.printable(reference)} holds no digest")
     return Info(digest, revision_in(data))
 
@@ -650,7 +653,7 @@ def named(text: str) -> List[str]:
     if not isinstance(items, list) or len(items) > MAX_IMAGES or not all(isinstance(each, str) for each in items):
         raise Usage("--images must be a JSON list of image names")
     for each in items:
-        if not re.fullmatch(r"[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+", each) or len(each) > 255:
+        if not IMAGE.fullmatch(each) or len(each) > 255:
             raise Usage(f"--images names {report.printable(each)[:60]}, which is not an image name without a tag")
     return list(dict.fromkeys(items))
 

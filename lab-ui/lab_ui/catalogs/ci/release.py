@@ -39,10 +39,9 @@ from ... import paths
 from .. import gitx, release as releases, report, store, tree as trees
 from ..rules import catalog_meta
 from . import Unavailable, Usage, entry, parsed, parser, plan as planning, write_summary
+from .publish import DIGEST, IMAGE
 
 SUBJECTS = 5
-DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
-IMAGE = re.compile(r"[a-z0-9.-]+(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)+")
 WORD = re.compile(r"[^\s]+")
 SPECIAL = re.compile(r"([\\`*_{}\[\]<>()#+!|~])")
 LINKISH = re.compile(r"@|://|www\.|#\d|\bGH-\d", re.I)
