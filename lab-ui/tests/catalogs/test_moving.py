@@ -318,6 +318,8 @@ class Moving(Base):
         job = jobs.Job("Start Acme", [["true"]], key="addon:x", verb="start")
         jobs.JOBS.jobs.append(job)
         jobs.JOBS.current = job
+        self.assertEqual(moving.plan("playground", "@sandbox/sandbox")["alone"]["held"], "Wait for Start Acme",
+                         "the dialog says it first")
         self.refusal(lambda: moving.move("playground", "@sandbox/sandbox", True), "job_running")
         self.assertFalse(self.local("playgrounds/sandbox").exists(), "nothing moved")
         self.assertIsNotNone(registry.entry("sandbox"))

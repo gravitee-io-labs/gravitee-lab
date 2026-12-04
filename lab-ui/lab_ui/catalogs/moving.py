@@ -153,9 +153,9 @@ def _judged(units, moving):
 
 
 def _held(found, moving):
-    """Why the move waits: an item that is on (Turn off X first), the item of Personal it replaces that is on, or one that cannot
-    run for more than what it takes of this machine."""
-    reason = _judged(_units(found), moving)[1]
+    """Why the move waits: a job that runs (`move` refuses it), an item that is on (Turn off X first), the item of Personal it
+    replaces that is on, or one that cannot run for more than what it takes of this machine."""
+    reason = service._waiting() or _judged(_units(found), moving)[1]
     if reason:
         return reason
     for kind, uid in moving:
