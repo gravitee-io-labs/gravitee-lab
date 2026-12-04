@@ -297,7 +297,8 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (!anchor) return;
-  if (e.key === "Escape") {
+  if (e.key === "Escape" || (e.key === "Tab" && document.activeElement?.closest("#menu"))) {
+    // Escape closes it; Tab leaves it: the focus goes back to its button, then on as Tab takes it
     const button = anchor;
     closeMenu();
     button.focus();
@@ -307,11 +308,6 @@ document.addEventListener("keydown", (e) => {
     const next = e.key === "Home" ? 0 : e.key === "End" ? items.length - 1 : at + (e.key === "ArrowDown" ? 1 : -1);
     e.preventDefault();
     items[Math.max(0, Math.min(items.length - 1, next))]?.focus();
-  } else if (e.key === "Tab" && document.activeElement?.closest("#menu")) {
-    // Tab leaves it: the focus goes back to its button, then on as Tab takes it
-    const button = anchor;
-    closeMenu();
-    button.focus();
   }
 });
 // A scroll or a resize moves it with its button (popup.js), which closes it once the button leaves the window

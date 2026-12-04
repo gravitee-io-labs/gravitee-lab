@@ -548,6 +548,23 @@ test("the menu offers what the row needs: Repair when damaged, the allowance for
   assert.ok(menuOf("Acme Hub").some(([label]) => label === "Stop allowing use of this machine"));
 });
 
+test("Escape closes the menu of a row, and so does Tab from one of its entries: the keyboard goes back to its button", () => {
+  show([FIRST()]);
+  const more = cells(row("Gravitee public")).more, key = (name) => page.doc.dispatchEvent(new Ev("keydown", { key: name }));
+  click(more);
+  key("Escape");
+  assert.deepEqual([menu().hidden, page.doc.activeElement === more], [true, true]);
+  click(more);
+  menu().querySelector(".menu-item").focus();
+  key("Tab");
+  assert.deepEqual([menu().hidden, page.doc.activeElement === more], [true, true]);
+  click(more);
+  more.focus();
+  key("Tab");
+  assert.equal(menu().hidden, false, "Tab from outside it is no key of the menu");
+  closeMenu();
+});
+
 test("a catalog with no copy offers Try again in the place of Check again, and waits while it downloads", () => {
   show([GIT("unreachable", { commit: "" })]);
   assert.deepEqual(menuOf("Acme Hub").slice(0, 2), [["Try again", ""], ["Stop checking automatically", ""]]);
