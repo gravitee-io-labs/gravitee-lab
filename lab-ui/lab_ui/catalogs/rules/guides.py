@@ -22,7 +22,7 @@ from urllib.parse import unquote
 
 from ..report import ERROR, Problem
 from ..tree import REGULAR
-from . import OTHER_LIMIT, PER_FILE, TEXT_LIMIT, basename, line_of, newlines, problem, read_limit, table, text_of
+from . import OTHER_LIMIT, PER_FILE, TEXT_LIMIT, basename, clip, line_of, newlines, problem, read_limit, table, text_of
 
 RULES = table([
     ("GD01", ERROR, "A relative link that does not resolve inside the catalog",
@@ -40,7 +40,6 @@ RULES = table([
      "{path} is an SVG with active content ({what}). Fix: export it as a plain image, or remove the element."),
 ])
 
-SHOWN = 80                                       # characters of a target a message shows
 _FENCE = re.compile(r"( {0,3})(`{3,}|~{3,})(.*)\Z")
 _BLOCK = re.compile(r" {0,3}<(?:[A-Za-z][A-Za-z0-9-]{0,30}(?=[\s/>]|\Z)|/[A-Za-z]|!--|\?|![A-Z])")
 # The HTML blocks that CommonMark ends at a closing line, not at a blank line (types 1 to 5): `<pre>`, `<script>`, `<style>`
@@ -148,11 +147,6 @@ def _blank_spans(line: str) -> str:
             index += 1
     pieces.append(line[done:])
     return "".join(pieces)
-
-
-def _clip(text: str) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= SHOWN else text[:SHOWN - 1] + "…"
 
 
 def normalized(target: str, limit: int = 2000) -> str:
@@ -317,24 +311,24 @@ def svg_active(text: str) -> Optional[str]:
 def _judge(kind: str, target: str, base: str, files: Set[str], folders: Set[str]) -> List[Tuple[str, dict]]:
     """[(code, fields)] that a link or an image source earns, from GD01 to GD05 (the one that is about a file, GD05, has no line)."""
     target = target.strip()
-    scheme = scheme_of(target)
+    shown, scheme = clip(" ".join(target.split())), scheme_of(target)
     out: List[Tuple[str, dict]] = []
     if scheme in ("javascript", "vbscript") or (scheme == "data" and kind == "link"):
         return [("GD02", {"scheme": scheme})]
     if kind == "image":
         if scheme and scheme != "https":
-            out.append(("GD04", {"src": _clip(target)}))
+            out.append(("GD04", {"src": shown}))
             if scheme == "data" and normalized(target).startswith("data:image/svg"):
                 what = svg_active(_svg_text(target) or "")
                 if what:
                     out.append(("GD05", {"what": what}))
             return out
         if not scheme and not is_relative(target):
-            return [("GD04", {"src": _clip(target)})]
+            return [("GD04", {"src": shown})]
     if scheme or not is_relative(target) or "${" in target or "{{" in target:
         return out
     if resolves(base, target, files, folders) is False:
-        out.append(("GD01", {"target": _clip(target)}))
+        out.append(("GD01", {"target": shown}))
     return out
 
 

@@ -86,6 +86,9 @@ class Rules(unittest.TestCase):
             with self.subTest(image=image):
                 out = found(("playgrounds/shop/compose.yml", compose(service(name, image, "./apps/web"))))
                 self.assertEqual([("IM02", "playgrounds/shop/compose.yml", message.format(name, image, fixed))], tuples(out), out)
+        image = "ghcr.io/other/" + "x" * 100
+        out = found(("playgrounds/shop/compose.yml", compose(service("shop-web", image, "./apps/web"))))
+        self.assertEqual([message.format("shop-web", image[:79] + "…", "shop-web")], [each.message for each in out], "a long value is cut")
 
     def test_im02_what_is_under_the_prefix_passes(self):
         for image in (f"{PREFIX}/shop-web:1", f"{PREFIX}/shop-web", f"{PREFIX}/shop-web@sha256:{'0' * 64}", f"{PREFIX.upper()}/shop-web:1",

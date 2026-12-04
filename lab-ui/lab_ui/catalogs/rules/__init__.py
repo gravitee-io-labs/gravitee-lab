@@ -7,7 +7,7 @@ reads and takes no longer than a second for a line of a megabyte. Each module al
 
 This file holds what the families share:
 
-- `Rule`, `say` and `problem`: the table row and how a message is made of it. Only a lower-case `{field}` that the rule names
+- `Rule`, `say`, `problem` and `clip`: the table row, how a message is made of it and how it shows a value of a file. Only a lower-case `{field}` that the rule names
   is replaced, so a message can hold `${NAME:-}` or `${PREFIX_NAME}` as they are.
 - `Context` and `context(tree)`: what a rule knows besides the tree (the catalog's `catalog.yml`, the commits of the change, the
   Lab's seeder), read once.
@@ -60,6 +60,14 @@ def problem(rules: Dict[str, Rule], code: str, path: str, line: int = 0, severit
     rule = rules[code]
     return Problem(code, severity or rule.severity, path, int(line or 0),
                    say(template or rule.message, path=path, line=line, **fields))
+
+
+SHOWN = 80   # characters of a value from a file that a message shows
+
+
+def clip(text: str) -> str:
+    """A value from a file as a message shows it: at most SHOWN characters, the last an ellipsis when it was longer."""
+    return text if len(text) <= SHOWN else text[:SHOWN - 1] + "…"
 
 
 # ---------------------------------------------------------------------------------------------------------------------
