@@ -1013,6 +1013,12 @@ class Published(Seam):
         self.assertEqual(contribute._pull_request(gitlab, "lab/bank-20261016"),
                          "https://gitlab.com/acme/lab-hub/-/merge_requests/new?merge_request[source_branch]=lab%2Fbank-20261016")
         self.assertIsNone(contribute._pull_request(other, "lab/bank-20261016"))
+        # A catalog that follows another branch than the default one: the pull request goes into that branch
+        self.assertEqual(contribute._pull_request(github, "lab/bank-20261016", "develop"),
+                         "https://github.com/acme/lab-hub/compare/develop...lab/bank-20261016?expand=1")
+        self.assertEqual(contribute._pull_request(gitlab, "lab/bank-20261016", "release/2.x"),
+                         "https://gitlab.com/acme/lab-hub/-/merge_requests/new?merge_request[source_branch]=lab%2Fbank-20261016"
+                         "&merge_request[target_branch]=release%2F2.x")
 
     def test_a_host_that_refuses_the_branch_is_push_rejected_and_nothing_is_left(self):
         remote = self.remote("fixture")

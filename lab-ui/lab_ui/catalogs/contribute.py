@@ -853,16 +853,17 @@ def _push(address, store, commit, branch, name):
     raise error
 
 
-def _pull_request(address, branch) -> Optional[str]:
-    """The address that opens a pull request for the branch, built from the catalog's own address; None for a host the Lab does
-    not know (the dialog then gives the branch only)."""
+def _pull_request(address, branch, base=None) -> Optional[str]:
+    """The address that opens a pull request for the branch into the branch the catalog follows (`base`, None for the default
+    one), built from the catalog's own address; None for a host the Lab does not know (the dialog then gives the branch only)."""
     if address.kind != "git" or not address.repo:
         return None
     if address.host == "github.com":
-        return f"https://github.com/{address.repo}/compare/{branch}?expand=1"
+        return f"https://github.com/{address.repo}/compare/{quote(base) + '...' if base else ''}{branch}?expand=1"
     if address.host == "gitlab.com":
+        target = f"&merge_request[target_branch]={quote(base, safe='')}" if base else ""
         return (f"https://gitlab.com/{address.repo}/-/merge_requests/new?merge_request[source_branch]="
-                f"{quote(branch, safe='')}")
+                f"{quote(branch, safe='')}{target}")
     return None
 
 
@@ -954,7 +955,7 @@ def _publish(ns, catalog, name, kind, slug, address, branch, who, copy, also=(),
             _PROBES[(address.url, branch)] = (_clock(), "no")
         raise
     return {"branch": where, "commit": commit[:7], "repository": address.repo or address.display,
-            "pull_request": _pull_request(address, where)}
+            "pull_request": _pull_request(address, where, branch)}
 
 
 # ---------------------------------------------------------------------------------------------------------------------
