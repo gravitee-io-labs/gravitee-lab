@@ -595,6 +595,8 @@ class Drift(Case):
         self.assertEqual([each.message for each in found if each.code == "SD09"], [".github/dependabot.yml has no cooldown. Fix: add it."])
         good = withactions + "    cooldown:\n      default-days: 7\n"
         self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": good.encode()}) if each.code == "SD09"], [])
+        crlf = good.replace("\n", "\r\n")
+        self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": crlf.encode()}) if each.code == "SD09"], [])
         quoted = good.replace("package-ecosystem: github-actions", "package-ecosystem: 'github-actions' # actions")
         self.assertEqual([each for each in self.check({**render(), ".github/dependabot.yml": quoted.encode()}) if each.code == "SD09"], [])
         cooldown_for_pip_only = mine + "    cooldown:\n      default-days: 7\n" + "  - package-ecosystem: github-actions\n    directory: /\n"

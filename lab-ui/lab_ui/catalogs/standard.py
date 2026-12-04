@@ -588,6 +588,7 @@ def _owned_checks(tree) -> List[Problem]:
     found: List[Problem] = []
     kind, text = _file(tree, ".github/dependabot.yml")
     if kind == "file" and marker_level(text, ".github/dependabot.yml") is None:
+        text = text.replace("\r\n", "\n")
         starts = [found_.end() for found_ in _ECOSYSTEM.finditer(text)]
         blocks = [text[start:(starts[i + 1] if i + 1 < len(starts) else len(text))] for i, start in enumerate(starts)]
         mine = [block for block in blocks if _ACTIONS.match(block)]
