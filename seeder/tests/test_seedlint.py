@@ -136,7 +136,7 @@ class Problems(Made):
 
     def test_the_names_the_engine_gives_are_set_for_the_files_of_an_environment_only(self):
         files = {"seed/environments/newt/environment.yaml": "id: ${ENV_ID}\nname: Newt\n", "seed/environments/newt/settings.yaml": "name: ${ENV_NAME}\n",
-                 "seed/apim/a.yaml": "id: ${ENV_ID}\n"}
+                 "seed/apim/a.yaml": "id: ${ENV_ID}\n", "seed/apim/portal/api-overview.md": "Welcome to ${ENV_NAME}\n"}
         self.assertEqual(self.found(self.playground(files)), [("variable", "seed/apim/a.yaml", 1)])
 
     def test_a_file_that_does_not_parse_is_found_with_its_line(self):
@@ -148,6 +148,13 @@ class Problems(Made):
 
     def test_a_file_whose_variable_is_unset_is_not_also_said_not_to_parse(self):
         self.assertEqual(self.found(self.playground({"seed/a.yaml": "a: ${NOBODY}\n"})), [("variable", "seed/a.yaml", 1)])
+
+    def test_a_variable_in_a_comment_needs_a_value_only_where_the_seed_reads_the_file_as_text(self):
+        comment = "a: 1   # set ${NOBODY} to change it\nb: |\n  x\n  ${NOR}\n"
+        files = {"seed/apim/a.yaml": comment, "seed/apim/portal/api-docs/feed.yaml": comment}
+        self.assertEqual(self.found(self.playground(files)), [("variable", "seed/apim/a.yaml", 4),
+                                                              ("variable", "seed/apim/portal/api-docs/feed.yaml", 1),
+                                                              ("variable", "seed/apim/portal/api-docs/feed.yaml", 4)])
 
     def test_a_text_that_is_not_yaml_is_not_parsed(self):
         self.assertEqual(seedlint.problems(self.playground({"seed/aim/page.md": "# a: [1, 2\n", "seed/x.txt": "{"})), [])
@@ -687,11 +694,13 @@ class Hostile(Made):
 
     def test_the_front_matter_of_a_skill_that_asks_for_millions_of_pairs_is_named_and_not_loaded(self):
         """The seeder of the skills loads the front matter of a SKILL.md (aim_catalog.skill_files): it is YAML of a stranger like
-        the rest, and a bomb in it hangs the seed container. Another Markdown file has no front matter to load."""
+        the rest, and a bomb in it hangs the seed container. Another Markdown file has no front matter to load, and the rest of
+        a skill is uploaded as it is: its variables and its JSON or YAML are no finding."""
         bomb = "---\n" + doubling(22) + "---\nA skill.\n"
-        good = "---\nname: y\ndescription: d\nbase: &b {k: 1}\nuse: {<<: *b}\n---\nbody\n"
+        good = "---\nname: y\ndescription: d\nbase: &b {k: 1}\nuse: {<<: *b}\n---\ncurl -H \"Authorization: ${API_TOKEN}\"\n"
         folder = self.playground({"seed/aim/skills/x/SKILL.md": bomb, "seed/aim/skills/y/SKILL.md": good, "seed/aim/notes.md": bomb,
-                                  "seed/aim/skills/z/SKILL.md": "no front matter, " + "<<: " * 10 + "\n"})
+                                  "seed/aim/skills/z/SKILL.md": "no front matter, " + "<<: " * 10 + "\n",
+                                  "seed/aim/skills/y/schema.json": '{"$id": "${BASE}/x"}', "seed/aim/skills/y/bad.yaml": "a: [\n"})
         construct = yaml.SafeLoader.construct_document
 
         def building(loader, node):
@@ -812,7 +821,7 @@ def probe():
 
     for name, text in SHAPES.items():
         as_json = json.dumps({"k": text})
-        rules[name] = {"_first_uses": seconds(lambda: seedlint._first_uses(seedlint._variables(text), {"KEY": "k"})),
+        rules[name] = {"_first_uses": seconds(lambda: seedlint._first_uses(seedlint._uses(Path("a.yaml"), text), {"KEY": "k"})),
                        "compose_value": seconds(lambda: seedlint.compose_value(text)),
                        "_slow": seconds(lambda: seedlint._slow("a.yaml", text)),
                        "_slow of JSON": seconds(lambda: seedlint._slow("a.json", as_json))}
@@ -948,7 +957,7 @@ class Patterns(unittest.TestCase):
 
         for text in self.texts(5_000):
             for environment in ({}, {"A": "x", "x": ""}):
-                self.assertEqual({name for name, _ in seedlint._first_uses(seedlint._variables(text), environment, ("ENV_ID",))},
+                self.assertEqual({name for name, _ in seedlint._first_uses(seedlint._uses(Path("a.md"), text), environment, ("ENV_ID",))},
                                  before(text, environment, ("ENV_ID",)), repr(text))
 
     def test_a_value_is_what_compose_gives_it(self):

@@ -50,7 +50,7 @@ def log(section, message):
 # --- Running in parallel ------------------------------------------------------------------
 # What the seed does at the same time is bounded in one place: at most WORKERS requests are in flight at any moment, whatever
 # the number of threads that wait for their answers, so the load on the platform is the same for a seed that is sequential
-# in one place and parallel in another. SEED_WORKERS=1 runs everything in order, as a seed used to. A step that fails stops
+# in one place and parallel in another. SEED_WORKERS=1 runs everything in order. A step that fails stops
 # the others at their next request or pause, and the seed reports that first failure alone.
 
 WORKERS = 1
@@ -202,11 +202,16 @@ def is_json_text(value):
 def render_json(text, path, provided=None):
     """A JSON file read as a document, with the variables replaced in each of its strings. A string that is itself JSON text
     gets the values escaped for that text, so that a password with a quote or a backslash arrives as it was set. A file that
-    is no document until its variables are replaced (a bare ${PORT}) is replaced as text."""
+    is no document until its variables are replaced (a bare ${PORT}) is replaced as text, and a file that is no JSON says at
+    which line, never what it holds."""
     try:
         document = json.loads(text)
     except ValueError:
-        return json.loads(render(text, path, json_escape=True, provided=provided))
+        try:
+            return json.loads(render(text, path, json_escape=True, provided=provided))
+        except ValueError as e:   # never its text: what the parser quotes of a file is where a password would be
+            line = getattr(e, "lineno", None)
+            raise SeedError(f"{path}: it is not valid JSON once its variables are replaced" + (f" (line {line})" if line else "")) from e
     missing = set()
 
     def walk(node):
@@ -328,30 +333,40 @@ def parse_yaml(text, path="the text", fill=None):
 
 
 STR = "tag:yaml.org,2002:str"
+# What a plain value may be read as besides a string: the tags the safe loader builds from a plain scalar
+SCALARS = {f"tag:yaml.org,2002:{kind}" for kind in ("null", "bool", "int", "float", "timestamp")}
+
+
+def scalars(root):
+    """The scalar nodes of a composed YAML document (`root`, a node or None), keys included, once each however many aliases
+    name them."""
+    seen, pending = set(), [root]
+    while pending:
+        node = pending.pop()
+        if node is None or id(node) in seen:
+            continue
+        seen.add(id(node))
+        if isinstance(node, yaml.MappingNode):
+            for key, value in node.value:
+                pending.extend((key, value))
+        elif isinstance(node, yaml.SequenceNode):
+            pending.extend(node.value)
+        else:
+            yield node
 
 
 def _filler(missing, provided):
-    """What replaces the variables in each string of a composed YAML document, its keys too, once each however many aliases
-    name it. A string that is itself JSON text gets the values escaped for that text, as in a JSON file. A plain scalar (no
-    quotes, no tag) is then read as YAML reads its text, so that `port: ${PORT}` is the number it is in a file written out, and
-    `!!str ${PORT}` the string; its value never becomes a mapping, a list or a merge key, whatever it holds."""
+    """What replaces the variables in each string of a composed YAML document, its keys too (`scalars`). A string that is
+    itself JSON text gets the values escaped for that text, as in a JSON file. A plain scalar (no quotes, no tag) is then read
+    as YAML reads its text, so that `port: ${PORT}` is the number it is in a file written out, and `!!str ${PORT}` the
+    string; its value never becomes a mapping, a list or a merge key, whatever it holds."""
     def fill(root, loader):
-        seen, pending = set(), [root]
-        while pending:
-            node = pending.pop()
-            if node is None or id(node) in seen:
-                continue
-            seen.add(id(node))
-            if isinstance(node, yaml.MappingNode):
-                for key, value in node.value:
-                    pending.extend((key, value))
-            elif isinstance(node, yaml.SequenceNode):
-                pending.extend(node.value)
-            elif "$" in node.value:
+        for node in scalars(root):
+            if "$" in node.value:
                 value = replace_variables(node.value, missing, is_json_text(node.value), provided)
                 if node.style is None and node.implicit and node.tag == STR and value != node.value:
                     tag = loader.resolve(yaml.ScalarNode, value, (True, False))
-                    node.tag = STR if tag == MERGE else tag
+                    node.tag = tag if tag in SCALARS else STR
                 node.value = value
     return fill
 

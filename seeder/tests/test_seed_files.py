@@ -94,6 +94,9 @@ class EnvironmentChecks(unittest.TestCase):
     def test_two_applications_of_one_name_are_found(self):
         self.assertEqual(self.check(**{"applications/again.yaml": "name: ERP\n"}),
                          ["applications/erp.yaml: two applications are named ERP: the seed would write each over the other on every run"])   # the second one in name order is the one named
+        self.assertEqual(self.check(**{"applications/again.json": {"name": "ERP"}}),
+                         ["applications/erp.yaml: two applications are named ERP: the seed would write each over the other on every run"])
+        self.assertEqual(self.check(**{"applications/.erp-old.yaml": "name: ERP\n"}), [], "the seed reads no file whose name starts with a dot")
 
     def test_a_member_of_a_group_is_a_user_or_is_flagged_external(self):
         group = "hrid: newt\nname: N\nmembers:\n  - {source: memory, sourceId: nobody}\n"
@@ -126,6 +129,8 @@ class EnvironmentChecks(unittest.TestCase):
                          ["subscriptions/newt.yaml: ERP → Ghost (Standard): no such API in the folder"])
         self.assertEqual(self.check(**{"subscriptions/newt.yaml": sub(plan="Ghost")}),
                          ["subscriptions/newt.yaml: ERP → Batch status (Ghost): no such plan on that API"])
+        self.assertEqual(self.check(**{"applications/erp.yaml": None, "applications/erp.json": {"name": "ERP", "groups": ["newt"]}}), [],
+                         "an application of the folder may be written in JSON")
 
     def test_what_the_platform_refuses_of_a_subscription_is_found(self):
         def sub(**fields):

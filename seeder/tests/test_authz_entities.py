@@ -720,6 +720,18 @@ class Catalog(Case):
         self.assertEqual(next(x["ids"] for x in self.records() if x["name"] == "gravitee-catalog"), ["desk", "desk.get_customer"])
         self.assertEqual(common.notes(authz.SECTION, "entities"), [])
 
+    def test_the_import_leaves_the_note_of_the_entities_of_the_file_for_them_to_take(self):
+        def made(call):
+            self.world.bulk(call)
+            raise requests.ReadTimeout("slow")
+        self.platform.add({("POST", BULK): made})
+        with self.assertRaises(common.SeedError):
+            authz.seed()
+        self.platform.add({("POST", BULK): self.world.bulk})
+        authz.seed()
+        self.assertIn("quick", authz.made_entities())
+        self.assertEqual(common.notes(authz.SECTION, "entities"), [])
+
     def test_a_removal_deletes_a_tool_before_its_server(self):
         self.seeded()
         authz.remove(common.created())
@@ -785,6 +797,7 @@ class Policies(Case):
                                   "(HTTP 400): line 1:20 missing ')' at the end the statement is not complete")
         self.assertNotIn("\n", message)
         self.assertEqual(self.world.policies, {})
+        self.assertEqual(common.notes("authz", "policy"), [], "a 4xx takes the note back: nothing was made")
 
     def test_the_same_when_an_edited_file_is_put_over_a_policy_that_was_good(self):
         self.seed_files({"authz/policies/01-reads.yaml": POLICY})
@@ -809,6 +822,8 @@ class Policies(Case):
         self.seed_files({"authz/policies/01-reads.yaml": POLICY})
         with self.assertRaisesRegex(common.SeedError, r"\(HTTP 503\)"):
             authz.seed()
+        self.assertEqual([x["name"] for x in common.notes("authz", "policy")], ["Support reads customers of their own region"],
+                         "the platform may have made it: the note stays")
 
     def test_the_text_of_the_policies_is_not_changed_but_by_its_placeholders(self):
         self.seed_files({"authz/policies/01-reads.yaml": POLICY})

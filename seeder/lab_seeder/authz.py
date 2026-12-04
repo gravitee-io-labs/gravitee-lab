@@ -73,6 +73,7 @@ SYNC_FAILED = ("ERROR", "TIMEOUT")
 # The kinds the platform gives a policy, and its types (AuthzPolicyType): the type is the page of the console that lists it
 POLICY_KINDS = ("RESOURCE", "GLOBAL")
 POLICY_TYPES = ("MCP", "MODEL", "API", "AGENT", "CUSTOM")
+POLICY_STATUSES = ("DEPLOYED", "DRAFT")
 # What `catalog` may name, as the tabs of "Import from AI Catalog" do: the kind of the catalog's items and the entity type
 # the console makes of each. The tools of an MCP server come with it
 IMPORTS = {"mcp-servers": ("mcp-server", "MCPServer"), "models": ("model", "Model"), "agents": ("agent", "Agent")}
@@ -284,9 +285,8 @@ def entities(spec, slug):
 
 
 def as_wanted(current, wanted):
-    parents = {(p["entityType"], p["entityId"]) for p in current["parents"]}
     return (current["entityType"] == wanted["entityType"] and current["attributes"] == wanted["attributes"]
-            and parents == {(p["entityType"], p["entityId"]) for p in wanted["parents"]} and current.get("active", True))
+            and parents_of(current) == parents_of(wanted) and current.get("active", True))
 
 
 def entity(api, wanted):
@@ -379,9 +379,7 @@ def data_entities(spec):
             raise SeedError(f"{where}: kind is {' or '.join(KINDS)}")
         parents = [pair(parent, f"{where}, parent") for parent in item.get("parents") or []]
         attributes = reference(attributes, where)
-        bodies[entity_id] = {"entityId": entity_id, "kind": kind, "entityType": entity_type, "attributes": attributes,
-                             "parents": [{"entityType": t, "entityId": i} for t, i in parents],
-                             "source": source, "targets": []}
+        bodies[entity_id] = {**entity_body(entity_id, entity_type, kind, attributes, parents), "source": source}
         points[entity_id] = [*parents, *pointed_at(attributes)]
     return source, in_dependency_order(bodies, points)
 
@@ -453,7 +451,8 @@ def save_entities(api, source, bodies, each=False):
     """Saves the entities of a source that are missing or differ: in one request, or `each` in a request of its own, as
     the console's import does. What an earlier run saved and lost the answer of is the seed's first."""
     mine = made_entities()
-    noted = {entity_id for x in notes(SECTION, "entities") for entity_id in x.get("ids", [])}
+    own = [x for x in notes(SECTION, "entities") if x["name"] == source]   # another source's note is that source's to settle
+    noted = {entity_id for x in own for entity_id in x.get("ids", [])}
     present = {held["entityId"]: held for held in api.rows("/entities", LISTS, source=source)} if bodies else {}
     present.update(elsewhere(api, [body["entityId"] for body in bodies if body["entityId"] not in present]))
     changed, lost, theirs = [], [], []
@@ -476,7 +475,7 @@ def save_entities(api, source, bodies, each=False):
         remember(source, lost)
         log(SECTION, f"! {len(lost)} entities of '{source}': saved by an earlier seed that lost the platform's answer, "
                      "now known as the seed's")
-    for x in notes(SECTION, "entities"):   # what it names is recorded now, or was never saved
+    for x in own:   # what it names is recorded now, or was never saved
         unmade(SECTION, "entities", x["name"])
     if not changed:
         if bodies:
@@ -629,9 +628,12 @@ def policy(api, spec, slug, policies, groups=None):
     policy_type = spec.get("type", "MCP")
     if policy_type not in POLICY_TYPES:
         raise SeedError(f"Policy '{name}': type is one of {', '.join(POLICY_TYPES)}, not '{policy_type}'")
+    status = spec.get("status", "DEPLOYED")
+    if status not in POLICY_STATUSES:
+        raise SeedError(f"Policy '{name}': status is {' or '.join(POLICY_STATUSES)}, not '{status}'")
     text = fill(spec["policy"], slug, f"Policy '{name}'", groups)
     found = controls.of("policy", name)
-    status = controls.status(found, spec.get("status", "DEPLOYED"))
+    status = controls.status(found, status)
     current = policies.get("policy." + slugify(name))
     if current and not recorded(SECTION, "policy", current["id"]) and not adopted(SECTION, "policy", name, current["id"]):
         raise SeedError(f"Policy '{name}' exists in Authorization Management and the seed did not create it: it is left alone")
@@ -645,15 +647,13 @@ def policy(api, spec, slug, policies, groups=None):
         current = None
     # The platform reads a policy when it is saved: one it cannot read comes back with the line and the reason
     if not current:
-        with making(SECTION, "policy", "access rules", name, missing=True):
-            try:
+        try:
+            with making(SECTION, "policy", "access rules", name, missing=True):
                 current = api.post("/policies", json={"name": name, "kind": kind, "policyType": policy_type,
                                                       "policyText": text, "targets": []}).json()
-            except HttpError as e:
-                if e.status < 500:
-                    unmade(SECTION, "policy", name)
-                raise explain(f"Policy '{name}'", e) from e
-            record(SECTION, "policy", "access rules", name, current["id"])
+                record(SECTION, "policy", "access rules", name, current["id"])
+        except HttpError as e:
+            raise explain(f"Policy '{name}'", e) from e
         log(SECTION, f"✓ Policy '{name}' created")
     elif current["name"] != name or current["policyText"].strip() != text.strip():
         try:
@@ -755,10 +755,11 @@ def remove(records):
     gamma.connect(SECTION, lambda: api.get("/policies", params={"page": 1, "perPage": 1}), "Authorization Management")
     for x in mine:
         if x["kind"] == "entities":
-            for entity_id in reversed(x.get("ids", [])):   # a child before its parent
+            ids = x.get("ids", [])
+            for entity_id in reversed(ids):   # a child before its parent
                 api.delete(PATHS["entity"].format(quote(entity_id, safe="")))
             forget(x)
-            log(SECTION, f"✓ Deleted {len(x.get('ids', []))} {x['label']} of '{x.get('source', x['name'])}'")
+            log(SECTION, f"✓ Deleted {len(ids)} {x['label']} of '{x['name']}'")
             continue
         api.delete(PATHS[x["kind"]].format(quote(x["id"], safe="")))
         forget(x)

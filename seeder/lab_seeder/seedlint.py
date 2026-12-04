@@ -2,7 +2,8 @@
 service sets (or one the engine gives the files of an environment), each file parses once its variables are replaced, the
 folders of seed/environments agree with themselves, so do the users and groups of seed/apim, and the subscriptions of a studio
 (seed/aim/studios) name a plan of it that takes them, with an apiKey that is text. Agent files (seed/aim/agents) have valid
-identity and access fields.
+identity and access fields. The files of a skill (seed/aim/skills) are uploaded as they are, so only the front matter of its
+SKILL.md is read.
 
     python seedlint.py FOLDER... [--format text|github]
 
@@ -45,6 +46,8 @@ import sys
 from collections import namedtuple
 from pathlib import Path
 
+import yaml
+
 try:
     from . import aim_agents, aim_proxies, apim, common
 except ImportError as e:
@@ -66,6 +69,8 @@ SHOWN = 500                # the problems the command prints, the others are cou
 MESSAGE = 400              # the characters of a message that are kept: a message may quote a stranger's file
 UNCLOSED = ("opens defaults, ${NAME:- , that nothing closes: the seed would read on to the end of the file for each. "
             "Fix: close each with }")
+# The folders of a portal whose files apim_portal reads as text (common.text): a comment there is rendered too
+TEXTS = ("api-docs", "content")
 # The front matter of a SKILL.md, as the seeder of the skills (aim_catalog.skill_files) reads it
 FRONT_MATTER = re.compile(r"---\n(.*?)\n---", re.S)
 # What a program that prints a line takes for a command of the runner: GitHub's workflow commands, the new and the old one
@@ -194,8 +199,8 @@ def _variables(text):
 
 def _cost(text):
     """How many characters the seeder's patterns would read for the defaults of a text that nothing closes."""
-    cut = text.rfind("}") + 1
-    return len(OPENING.findall(text, cut)) * (len(text) - cut)
+    tail = _closed(text)[1]
+    return len(OPENING.findall(tail)) * len(tail)
 
 
 def _number(text):
@@ -235,24 +240,42 @@ def _slow(path, text):
     return cost if cost > SLOW else 0
 
 
-def _first_uses(matches, environment, provided=()):
-    """[(name, offset)] of the variables of a text that nothing sets, at their first use without a default, in the order
+def _uses(path, text):
+    """[(match, offset)] of the variables the seeder replaces in a file: in each string of a YAML document it loads, keys
+    included (common._filler), so that a comment needs no value; in the whole text of any other file (JSON, a page, the
+    api-docs/ and content/ of a portal, YAML that is none until its variables are replaced). The offset is where the variable
+    is written in the string, else, when an escape wrote it, where the string starts."""
+    if path.suffix in (".yaml", ".yml") and not any(a == "portal" and b in TEXTS for a, b in zip(path.parts, path.parts[1:])):
+        try:
+            root = yaml.compose(text, Loader=yaml.SafeLoader)
+        except Exception:  # noqa: BLE001 - a text that does not compose is replaced as text by the seeder
+            pass
+        else:
+            found = [(m, max(text.find(m.group(0), node.start_mark.index, node.end_mark.index), node.start_mark.index))
+                     for node in common.scalars(root) if "$" in node.value for m in _variables(node.value)]
+            return sorted(found, key=lambda use: use[1])
+    return [(m, m.start()) for m in _variables(text)]
+
+
+def _first_uses(uses, environment, provided=()):
+    """[(name, offset)] of the variables (`_uses`) that nothing sets, at their first use without a default, in the order
     they appear."""
     seen, found = set(), []
-    for m in matches:
+    for m, offset in uses:
         name = m.group(2)
         if m.group(1) or m.group(3) is not None or name in seen:
             continue
         seen.add(name)
         if name not in provided and not environment.get(name):
-            found.append((name, m.start()))
+            found.append((name, offset))
     return found
 
 
 def provided_to(path, folder):
-    """The names the engine gives a file of the seed: those of an environment for the files under seed/environments, none for
-    the others."""
-    return common.PROVIDED if path.relative_to(folder / "seed").parts[:1] == ("environments",) else ()
+    """The names the engine gives a file of the seed: those of an environment for the files under seed/environments and for
+    the portal of the platform's own environment (seed/apim/portal), none for the others."""
+    parts = path.relative_to(folder / "seed").parts
+    return common.PROVIDED if parts[:1] == ("environments",) or parts[:2] == ("apim", "portal") else ()
 
 
 # --- The seed service of a playground ---------------------------------------------------
@@ -352,8 +375,9 @@ def _flat(error):
 
 def _line_of(error):
     """The line of a parse error, when it says one, or the error of the parser behind it says one."""
-    mark = getattr(error, "problem_mark", None) or getattr(error.__cause__, "problem_mark", None)
-    return mark.line + 1 if mark is not None else int(getattr(error, "lineno", 0) or 0)
+    cause = error.__cause__
+    mark = getattr(error, "problem_mark", None) or getattr(cause, "problem_mark", None)
+    return mark.line + 1 if mark is not None else int(getattr(error, "lineno", 0) or getattr(cause, "lineno", 0) or 0)
 
 
 def _present(path):
@@ -363,25 +387,25 @@ def _present(path):
 
 def _referred(folder, base, name):
     """(file, why) a file of `base` names with `name`: the file, when it is a regular file of `folder` that no link leads
-    to, else why not ("outside", "link" or "missing")."""
+    to, else (None, "is outside the folder") or (None, "does not exist"), a link counting as no file."""
     if not isinstance(name, str) or not name or "\0" in name:
-        return None, "missing"
+        return None, "does not exist"
     root = Path(os.path.normpath(folder))
     try:
         parts = Path(os.path.normpath(os.path.join(base, name))).relative_to(root).parts
     except ValueError:
-        return None, "outside"
+        return None, "is outside the folder"
     if ".." in parts:
-        return None, "outside"
+        return None, "is outside the folder"
     here = root
     for part in parts:
         here = here / part
         try:
             if stat.S_ISLNK(os.lstat(here).st_mode):
-                return None, "link"
+                return None, "does not exist"
         except OSError:
-            return None, "missing"
-    return (here, None) if here.is_file() else (None, "missing")
+            return None, "does not exist"
+    return (here, None) if here.is_file() else (None, "does not exist")
 
 
 def _loaded(path, provided=None):
@@ -409,7 +433,7 @@ def _load(path, provided=None):
 def _reader(folder, variables, found):
     """(rendered, says, specs) for one folder of the seed: a file of it read as the seed reads it, with these variables and
     the names the engine gives; a problem of a file added to `found`, by its path under the folder; the files of a folder of
-    it, in name order."""
+    it, as common.files lists them, in name order."""
 
     def rendered(path, given):
         try:
@@ -422,12 +446,12 @@ def _reader(folder, variables, found):
     def says(path, text):
         found.append((str(path.relative_to(folder)), text))
 
-    def specs(*parts, suffixes=(".yaml", ".yml")):
+    def specs(*parts, suffixes=(".yaml", ".yml", ".json")):
         folders = folder.joinpath(*parts)
         if folders.is_symlink():
             says(folders, "is a link. Fix: a seed holds files, not links: copy the folder")
             return []
-        return sorted(p for p in folders.iterdir() if p.name.endswith(suffixes)) if folders.is_dir() else []
+        return sorted(p for p in folders.iterdir() if p.suffix in suffixes and not p.name.startswith(".")) if folders.is_dir() else []
 
     return rendered, says, specs
 
@@ -557,18 +581,14 @@ def _environment_findings(folder, variables, found=None):
         page = rendered(path, given)
         if page.get("file"):
             _, why = _referred(folder, path.parent, page["file"])
-            if why == "outside":
-                says(path, f"file {_brief(page['file'])} is outside the folder")
-            elif why:
-                says(path, f"file {_brief(page['file'])} does not exist")
+            if why:
+                says(path, f"file {_brief(page['file'])} {why}")
     theme = folder / "portal" / "theme.yaml"
     if _present(theme):
         for what, asset in (rendered(theme, given).get("assets") or {}).items():
             image, why = _referred(folder, theme.parent, asset)
-            if why == "outside":
-                says(theme, f"assets.{_brief(what)} {_brief(asset)} is outside the folder")
-            elif why:
-                says(theme, f"assets.{_brief(what)} {_brief(asset)} does not exist")
+            if why:
+                says(theme, f"assets.{_brief(what)} {_brief(asset)} {why}")
             elif image.stat().st_size > SMALL:
                 says(theme, f"assets.{_brief(what)} {_brief(asset)} weighs more than {SMALL // 1024} KB")
     for path in specs("portal", "listings"):
@@ -670,20 +690,20 @@ def studio_problems(spec):
 # --- One playground, and a folder of them -----------------------------------------------
 
 def _parse(path, text, matches, environment, provided):
-    """(check, message, line) when a seed file does not parse once its variables are replaced, or would take the loader
-    minutes to, else None."""
+    """(None, document) of a seed file read as the seed reads it once its variables are replaced, the names the engine
+    gives (`provided`) standing for a placeholder; else (Problem, None) when it does not parse, or would take the loader
+    minutes to."""
     longest = max((len(value) for value in environment.values()), default=0)
     if len(text) + len(matches) * longest > RENDERED:
-        return ("parse", f"would weigh more than {RENDERED // 1048576} MB once its variables are replaced. Fix: use fewer, "
-                         "or shorter values", 0)
+        return Problem("parse", str(path), 0, f"would weigh more than {RENDERED // 1048576} MB once its variables are replaced. "
+                                              "Fix: use fewer, or shorter values"), None
     try:
         with _with_environment(environment):
-            _loaded(path, dict.fromkeys(provided, "x"))
+            return None, _loaded(path, dict.fromkeys(provided, "x"))
     except Unreadable as e:
-        return "read", e.why, 0
+        return Problem("read", str(path), 0, e.why), None
     except Exception as e:  # noqa: BLE001 - whatever a stranger's file makes the loader do is a finding, never a crash
-        return "parse", "does not parse once its variables are replaced: " + _short(_flat(e)), _line_of(e)
-    return None
+        return Problem("parse", str(path), _line_of(e), "does not parse once its variables are replaced: " + _short(_flat(e))), None
 
 
 def _front_matter(text):
@@ -699,6 +719,7 @@ def _lint(folder):
         return Report(out, 0, 0)
     found, odd = _walk(folder / "seed")
     unread, read = set(), 0
+    skills = folder / "seed" / "aim" / "skills"
     for path, why in odd:
         out.append(Problem("read", str(path), 0, why))
         unread.add(path)
@@ -709,6 +730,10 @@ def _lint(folder):
             unread.add(path)
             continue
         read += 1
+        if skills in path.parents:   # zipped as it is (aim_catalog.skill_files): only the front matter of its SKILL.md is loaded
+            if path.name == "SKILL.md" and path.parent.parent == skills and common.merged_pairs(_front_matter(text)) > common.COPIED:
+                out.append(Problem("read", str(path), 0, common.MERGES))
+            continue
         matches = _variables(text)
         provided = provided_to(path, folder)
         blocked = False
@@ -716,7 +741,7 @@ def _lint(folder):
             out.append(Problem("read", str(path), 0, UNCLOSED))
             blocked = True
         else:
-            unset = _first_uses(matches, environment, provided)
+            unset = _first_uses(_uses(path, text), environment, provided)
             for name, offset in unset[:MANY]:
                 out.append(Problem("variable", str(path), text.count("\n", 0, offset) + 1,
                                    f"{name} has no value: the seed service sets none. Fix: set it, with a value, in the seed "
@@ -724,30 +749,19 @@ def _lint(folder):
             if len(unset) > MANY:
                 out.append(Problem("variable", str(path), 0, f"{len(unset) - MANY} more variables have no value."))
             blocked = bool(unset)
-        if path.name == "SKILL.md" and common.merged_pairs(_front_matter(text)) > common.COPIED:
-            out.append(Problem("read", str(path), 0, common.MERGES))
+        spec = None
         if not blocked and path.suffix in (".yaml", ".yml", ".json"):
-            failure = _parse(path, text, matches, environment, provided)
+            failure, spec = _parse(path, text, matches, environment, provided)
             if failure:
-                out.append(Problem(failure[0], str(path), failure[2], failure[1]))
+                out.append(failure)
                 blocked = True
         if blocked:
             unread.add(path)
         elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "studios":
+            out.extend(Problem("studio", str(path), 0, _short(said)) for said in studio_problems(spec))
+        elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "agents" and isinstance(spec, dict):
             try:
-                with _with_environment(environment):
-                    spec = _load(path)
-            except Exception as e:  # noqa: BLE001 - a stranger's file of any shape is a finding, never a crash
-                spec, told = None, ["cannot be checked: " + f"{type(e).__name__}: {_flat(e)}"]
-            else:
-                told = studio_problems(spec)
-            out.extend(Problem("studio", str(path), 0, _short(text)) for text in told)
-        elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "agents":
-            try:
-                with _with_environment(environment):
-                    spec = _load(path)
-                if isinstance(spec, dict):
-                    aim_agents.agent_fields(spec, path.name)
+                aim_agents.agent_fields(spec, path.name)
             except common.SeedError as e:
                 out.append(Problem("agent", str(path), 0, _short(_flat(e))))
     # The files of an environment agree with one another only once each of them can be read: the platform's own, then the others
