@@ -720,6 +720,18 @@ class Catalog(Case):
         self.assertEqual(next(x["ids"] for x in self.records() if x["name"] == "gravitee-catalog"), ["desk", "desk.get_customer"])
         self.assertEqual(common.notes(authz.SECTION, "entities"), [])
 
+    def test_the_import_leaves_the_note_of_the_entities_of_the_file_for_them_to_take(self):
+        def made(call):
+            self.world.bulk(call)
+            raise requests.ReadTimeout("slow")
+        self.platform.add({("POST", BULK): made})
+        with self.assertRaises(common.SeedError):
+            authz.seed()
+        self.platform.add({("POST", BULK): self.world.bulk})
+        authz.seed()
+        self.assertIn("quick", authz.made_entities())
+        self.assertEqual(common.notes(authz.SECTION, "entities"), [])
+
     def test_a_removal_deletes_a_tool_before_its_server(self):
         self.seeded()
         authz.remove(common.created())

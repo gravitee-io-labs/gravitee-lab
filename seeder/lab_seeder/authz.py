@@ -453,7 +453,8 @@ def save_entities(api, source, bodies, each=False):
     """Saves the entities of a source that are missing or differ: in one request, or `each` in a request of its own, as
     the console's import does. What an earlier run saved and lost the answer of is the seed's first."""
     mine = made_entities()
-    noted = {entity_id for x in notes(SECTION, "entities") for entity_id in x.get("ids", [])}
+    own = [x for x in notes(SECTION, "entities") if x["name"] == source]   # another source's note is that source's to settle
+    noted = {entity_id for x in own for entity_id in x.get("ids", [])}
     present = {held["entityId"]: held for held in api.rows("/entities", LISTS, source=source)} if bodies else {}
     present.update(elsewhere(api, [body["entityId"] for body in bodies if body["entityId"] not in present]))
     changed, lost, theirs = [], [], []
@@ -476,7 +477,7 @@ def save_entities(api, source, bodies, each=False):
         remember(source, lost)
         log(SECTION, f"! {len(lost)} entities of '{source}': saved by an earlier seed that lost the platform's answer, "
                      "now known as the seed's")
-    for x in notes(SECTION, "entities"):   # what it names is recorded now, or was never saved
+    for x in own:   # what it names is recorded now, or was never saved
         unmade(SECTION, "entities", x["name"])
     if not changed:
         if bodies:
