@@ -545,8 +545,8 @@ class McpProxies:
         def waits(group):
             return ((group.get("sharedConfiguration") or {}).get("http") or {}).get("readTimeout") == timeout
 
-        waiting = not all(waits(g) for g in api["endpointGroups"])
-        if not any([with_templates(api, templates), with_analytics(api, analytics), waiting]):   # a list: each one writes
+        timed = all(waits(g) for g in api["endpointGroups"])
+        if not any([with_templates(api, templates), with_analytics(api, analytics), not timed]):   # a list: each one writes
             return False
         for group in api["endpointGroups"]:
             group["sharedConfiguration"] = group.get("sharedConfiguration") or {}

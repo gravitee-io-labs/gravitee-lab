@@ -904,8 +904,8 @@ def skill_files(folder):
     """The files of a skill folder, as bytes by their path in it, and the name SKILL.md gives the skill. A skill may carry
     scripts and images; what is hidden, and the __pycache__ that running a script locally leaves, stays out."""
     contents = {path.relative_to(folder).as_posix(): path.read_bytes() for path in sorted(folder.rglob("*"))
-             if path.is_file() and not any(part.startswith(".") or part == "__pycache__"
-                                           for part in path.relative_to(folder).parts)}
+                if path.is_file() and not any(part.startswith(".") or part == "__pycache__"
+                                              for part in path.relative_to(folder).parts)}
     try:
         skill = contents.get("SKILL.md", b"").decode("utf-8").replace("\r\n", "\n")
     except UnicodeDecodeError:
@@ -1197,8 +1197,9 @@ def connect():
 
 
 def check():
-    """The files of the model sources, the models and the LLM proxies, read before any module changes anything: what Gamma
-    would refuse of them comes after the objects they need were written."""
+    """The files of the model sources, the models, the knowledge and the LLM proxies, read before any module changes
+    anything: what Gamma would refuse of them comes after the objects they need were written, and two models or documents
+    of one name would share one record."""
     if not has_seed(*FOLDERS):
         return
     agents = [agent_spec(spec) for spec in specs("agents", "entityId", quiet=True)]
