@@ -376,6 +376,8 @@ class Rendering(unittest.TestCase):
         for text in ("  my-shop-hello:\n", "container_name: gio-my-shop-hello", "${MY_SHOP_HELLO_VERSION:-v1.12.0}"):
             self.assertIn(text, files["addons/hello/compose.yml"].decode())
         self.assertIn("MY_SHOP_HELLO_VERSION", files["addons/hello/README.md"].decode())
+        self.assertIn("${MY_SHOP_HELLO_VERSION:-v1.12.0}", render(id="my--shop")["addons/hello/compose.yml"].decode(),
+                      "the prefix T20 reads: dashes are one underscore")
 
     def test_the_makefile_includes_the_standard_and_the_standard_has_the_targets(self):
         self.assertTrue(render()["Makefile"].decode().startswith("include .catalog/standard.mk\n"))

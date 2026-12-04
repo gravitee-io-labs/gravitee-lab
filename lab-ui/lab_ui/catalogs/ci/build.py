@@ -138,7 +138,7 @@ def one(unit: Loaded, name: str, service: dict, platform: str, root: str, seeder
     if os.path.isabs(context) and os.path.realpath(context) == seeder_dir \
             and ((isinstance(image, str) and repository(image) in seeder_images) or (local and nameless)):
         return None, [], Row(unit.key, name, image if isinstance(image, str) else "", "skipped", note=SEEDER)   # the Lab's own code
-    found: List[Problem] = [problem("BD02", where, 0, service=name, key=key) for key in sorted(build) if key not in trust.BUILD_KEYS]
+    found: List[Problem] = [problem("BD02", where, 0, service=name, key=key) for key in trust.build_extras(build)]
     if found:
         return None, found, Row(unit.key, name, str(image or ""), "refused", note="a build key that is not accepted")
     if local and nameless:

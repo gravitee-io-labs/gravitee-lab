@@ -1418,7 +1418,7 @@ def _blocked(reason, codes, ns, file):
     if not found or len({fixes.get(code, "") for code, _ in found}) > 1:
         return "", reason
     code, fields = found[0]
-    fields = {"NS": ns.upper().replace("-", "_"), "file": file, **fields}
+    fields = {"NS": trust.env_name(ns), "file": file, **fields}
     fix = re.sub(r"\{(\w+)\}", lambda blank: str(fields.get(blank.group(1), blank.group(0))), fixes.get(code, ""))
     return code, f"{reason}. Fix: {fix}" if fix and "{" not in fix else reason
 

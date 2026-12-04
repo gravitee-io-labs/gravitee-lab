@@ -1248,7 +1248,8 @@ class Settings(Golden):
         self.assertEqual(trust.judge(**arguments)["reasons"], [line("T20", names="KAZOO_X, OTHER_X, T20_DEMO_X")])
 
     def test_t20_a_namespace_prefix_writes_dashes_as_underscores(self):
-        for ns, name, ok in (("acme-hub", "ACME_HUB_X", True), ("acme-hub", "ACME_X", False), ("hostile", "HOSTILE_X", True)):
+        for ns, name, ok in (("acme-hub", "ACME_HUB_X", True), ("acme-hub", "ACME_X", False), ("hostile", "HOSTILE_X", True),
+                             ("my--cat", "MY_CAT_X", True), ("my--cat", "MY__CAT_X", False)):
             def edit(arguments, ns=ns, name=name):
                 arguments["unit"]["references"] = [name]
                 arguments["context"]["ns"] = ns
@@ -1498,7 +1499,7 @@ class Notes(Golden):
             service = arguments["unit_config"]["services"]["hostile-clean-seed"]
             del service["build"]
             service["image"] = "example.invalid/other/seeder:1"
-        self.assertEqual(self.changed(PLAYGROUND, other)["notes"], [trust.SEED_OWN])
+        self.assertEqual(self.changed(PLAYGROUND, other)["notes"], [line("N01")])
 
     def test_n01_a_build_of_its_own_under_the_name_of_the_seeder_is_still_its_own(self):
         def edit(arguments):
@@ -1506,7 +1507,7 @@ class Notes(Golden):
             service["build"] = {"context": arguments["roots"]["unit"] + "/seed-image"}
             service["image"] = "example.invalid/hostile/seeder"
         verdict = self.changed(PLAYGROUND, edit)
-        self.assertEqual((verdict["notes"], verdict["surface"]["seed"]), ([trust.SEED_OWN], "custom"))
+        self.assertEqual((verdict["notes"], verdict["surface"]["seed"]), ([line("N01")], "custom"))
 
     def seed(self, edit):
         """The clean playground with `edit(seed service, arguments)` applied: the verdict."""
@@ -1538,18 +1539,18 @@ class Notes(Golden):
         ):
             with self.subTest(override=label):
                 verdict = self.seed(edit)
-                self.assertEqual((verdict["notes"], verdict["surface"]["seed"]), ([trust.SEED_OWN], "custom"))
+                self.assertEqual((verdict["notes"], verdict["surface"]["seed"]), ([line("N01")], "custom"))
 
     def test_n01_the_variables_that_make_an_interpreter_load_code_from_a_folder(self):
         for name in ("PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PYTHONUSERBASE", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES",
                      "PATH", "HOME", "OPENSSL_CONF", "GCONV_PATH", "LOCPATH"):
             with self.subTest(name=name):
                 verdict = self.seed(lambda service, arguments, name=name: service["environment"].update({name: "/seed"}))
-                self.assertEqual(verdict["notes"], [trust.SEED_OWN])
+                self.assertEqual(verdict["notes"], [line("N01")])
                 as_list = self.seed(lambda service, arguments, name=name: service.update(environment=[f"{name}=/seed", "A=b"]))
-                self.assertIn(trust.SEED_OWN, as_list["notes"])
+                self.assertIn(line("N01"), as_list["notes"])
                 bare = self.seed(lambda service, arguments, name=name: service.update(environment=[name]))
-                self.assertIn(trust.SEED_OWN, bare["notes"])
+                self.assertIn(line("N01"), bare["notes"])
 
     def test_n01_a_seed_may_set_what_it_likes_that_is_not_one_of_those(self):
         def edit(service, arguments):
@@ -1563,7 +1564,7 @@ class Notes(Golden):
         def edit(service, arguments):
             del service["build"]
             service.update(image="example.invalid/hostile/seeder:1", entrypoint=["sh"])
-        self.assertEqual(self.seed(edit)["notes"], [trust.SEED_OWN])
+        self.assertEqual(self.seed(edit)["notes"], [line("N01")])
 
     def test_n01_every_seed_service_of_the_unit_is_held_to_it(self):
         def two(arguments):
@@ -1571,7 +1572,7 @@ class Notes(Golden):
             seed["entrypoint"] = ["sh"]
             arguments["unit_config"]["services"]["hostile-second-seed"] = seed
             arguments["own"] = [*arguments["own"], "hostile-second-seed"]
-        self.assertEqual(self.changed(PLAYGROUND, two)["notes"], [trust.SEED_OWN])
+        self.assertEqual(self.changed(PLAYGROUND, two)["notes"], [line("N01")])
 
     def test_the_seeder_function_holds_a_seed_to_the_same(self):
         arguments = self.args(PLAYGROUND)
@@ -1597,7 +1598,7 @@ class Notes(Golden):
         def token(arguments):
             arguments["unit"]["seed_references"] = ["APIM_TOKEN"]
             arguments["unit_config"]["services"]["hostile-clean-seed"]["environment"]["APIM_TOKEN"] = "x"
-        self.assertEqual(self.changed(PLAYGROUND, token)["notes"], [trust.SEED_TOKEN])
+        self.assertEqual(self.changed(PLAYGROUND, token)["notes"], [line("N02")])
 
     def test_n02_the_names_that_are_not_secrets_do_not(self):
         for name in ("APIM_GATEWAY_URL", "AM_TOKEN_URL", "KAFKA_TLS_TYPE", "SECRET_MANAGER_HOST", "TOKEN_TIMEOUT", "REDIS_PASSWORD_FILE"):
@@ -1606,7 +1607,7 @@ class Notes(Golden):
                 arguments["unit_config"]["services"]["hostile-clean-seed"]["environment"][name] = "x"
                 arguments["unit_config"]["services"]["hostile-clean-seed"]["environment"].pop(name)
             with self.subTest(name=name):
-                self.assertNotIn(trust.SEED_TOKEN, self.changed(PLAYGROUND, edit, core_variables=[name])["notes"])
+                self.assertNotIn(line("N02"), self.changed(PLAYGROUND, edit, core_variables=[name])["notes"])
 
 
     def test_n03_a_host_check_is_held_to_the_same(self):
@@ -1657,7 +1658,7 @@ class Notes(Golden):
                 self.assertEqual(self.changed(PLAYGROUND, edit)["notes"], notes)
 
     def test_the_notes_of_a_unit_of_this_machine_stay_but_its_gateway_is_its_own(self):
-        self.assertEqual(self.judge("n01-own-seed-code", local=True)["notes"], [trust.SEED_OWN])
+        self.assertEqual(self.judge("n01-own-seed-code", local=True)["notes"], [line("N01")])
         self.assertEqual(self.judge("n03-external-console", local=True)["notes"], [line("N03")])
         self.assertEqual(self.judge("n05-foreign-terminal", local=True)["notes"], [line("N05")])
         self.assertEqual(self.judge("n04-foreign-gateway", local=True)["notes"], [])
@@ -1770,9 +1771,6 @@ class Vocabulary(Case):
         for code, rule in trust.RULES.items():
             self.assertIn(rule["class"], "PHN")
             self.assertEqual(rule["class"] == "H", code in {f"T{n:02d}" for n in range(3, 12)})
-
-    def test_the_words_other_modules_use_are_the_words_of_the_notes(self):
-        self.assertEqual((trust.SEED_OWN, trust.SEED_TOKEN), (line("N01"), line("N02")))
 
     def test_no_line_says_a_machine_made_thing(self):
         for rule in trust.RULES.values():

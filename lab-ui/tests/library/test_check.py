@@ -1390,6 +1390,10 @@ class Problems(Case):
         self.assertEqual(out[0].message, "Runs with full privileges. Fix: Remove `privileged`: a demo that needs it is a personal item.")
         self.assertTrue(out[1].message.startswith("Reads settings that are not its own: X, Y. Fix: Prefix the setting with `HUB_`, or "))
         self.assertEqual(out[2].message, "publishes port 80, like docker-compose.yml")
+        dashes = {"addons": {"@my--hub/a": {**project_["addons"]["@hub/a"], "catalog": "my--hub", "id": "@my--hub/a",
+                                            "file": ".lab/catalogs/my--hub/addons/a/compose.yml"}}, "setups": {}, "playgrounds": {}}
+        self.assertIn("Prefix the setting with `MY_HUB_`", check.as_problems(found[1:2], dashes, "my--hub")[0].message,
+                      "the prefix T20 reads: dashes are one underscore")
 
     def test_the_places_of_this_machine_are_taken_out_of_every_line(self):
         project_ = {"addons": {}, "setups": {}, "playgrounds": {}}

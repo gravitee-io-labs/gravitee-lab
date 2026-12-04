@@ -37,7 +37,7 @@ from pathlib import Path
 from typing import Dict, Iterable, List, NamedTuple, Optional, Tuple
 
 from .. import paths
-from . import defaults, gitx, registry
+from . import defaults, gitx, registry, trust
 from .manifest import NAME_LIMIT, RESERVED_NAMES, with_legacy
 from .report import ERROR, INFO, WARNING, Problem, printable
 from .rules import catalog_meta, say, table
@@ -290,7 +290,7 @@ def values(params: dict) -> dict:
         raise TemplateError(f"{printable(str(ident))[:SHOWN]} is not a catalog id: 2 to 24 letters, digits and dashes, the first a "
                             "letter, and not a word the Lab keeps.")
     out["id"] = ident
-    out["env"] = ident.upper().replace("-", "_")
+    out["env"] = trust.env_name(ident)   # the prefix of its own settings, as T20 reads it
     out["name"] = _words(params["name"], 40, "The name")
     if _name_taken(out["name"], ident):
         raise TemplateError(f"{printable(out['name'])[:SHOWN]} cannot be the name of a catalog: the Lab keeps it for itself or for "

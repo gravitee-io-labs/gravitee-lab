@@ -839,22 +839,12 @@ def _own(path, config, others, core_names):
     return sorted(names, key=lambda name: written.index(name) if name in written else len(written))
 
 
-def _added(value, theirs):
-    """Whether a definition holds something that none of these, the ones merged into it, holds: key by key in a
-    mapping, item by item in a list."""
-    if isinstance(value, dict):
-        return any(_added(v, [t[k] for t in theirs if isinstance(t, dict) and k in t]) for k, v in value.items())
-    if isinstance(value, list):
-        return any(not any(isinstance(t, list) and item in t for t in theirs) for item in value)
-    return value not in theirs
-
-
 def _restarts(config, others, core_names):
     """The core services a file changes itself: Compose recreates them when the file comes or goes. What an add-on
     it includes sets is that add-on's change, also when two of them change the same service."""
     mine = _services_of(config)
     return [name for name in sorted(core_names & set(mine))
-            if _added(mine[name], [_services_of(other)[name] for other in others if name in _services_of(other)])]
+            if trust.added(mine[name], [_services_of(other)[name] for other in others if name in _services_of(other)])]
 
 
 def _image_variables(config):
@@ -1580,11 +1570,6 @@ def _unknown(kind, uid, file, raw, row, inputs, held):
     return [understood.name(item) for item in understood.of_unit(raw[file], folder, kind, held, ROOT, partial)] if held else []
 
 
-def _sound(name=""):
-    """The verdict of a unit that nothing is against, or that is not judged: ok, with nothing to say."""
-    return {"state": "ok", "reasons": [], "notes": [], "surface": trust.empty_surface(), "codes": [], "name": name}
-
-
 def _with_stubs(inputs, default):
     """The inputs with the units that were not read (a text the screen refused, a closure that reaches one) loaded as empty
     files, so that they are listed with their reasons and bring no service; and with the default namespace the project is
@@ -1696,7 +1681,7 @@ def _judge_units(inputs, raw, core, addons, setups, playgrounds):
         elif (config or own_configs.get(file)) is None and (tier == "local" or unit["needs_catalogs"]):
             # Not judged: the person's own that Compose did not read alone (a setup is not asked), or the unit was not
             # resolved for want of a catalog, and is judged when the catalog arrives
-            verdicts[key] = _sound(unit["name"])
+            verdicts[key] = trust.verdict(name=unit["name"])
         else:
             config = config or own_configs.get(file)   # a unit of this machine: read alone, for its notes
             if core_config is None:   # nothing to compare it with, so nothing is let through: it cannot be read until the core can
