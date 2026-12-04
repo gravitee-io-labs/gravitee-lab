@@ -825,10 +825,10 @@ def _unsafe_notes(file, reach, shown):
 # ---------------------------------------------------------------------------------------------------------------------
 
 def _lock():
-    """(contract, contract_min, {(kind, name): since}) of contract.lock, or None when the file is not there or not the
-    engine's: one line for each item with the level it appeared at (`understood.lock`)."""
-    found = understood.lock(ROOT)
-    return (found.contract, found.contract_min, found.rows) if found else None
+    """contract.lock as `understood.lock` reads it (its levels, and the level each item appeared at), or None when the file
+    is not there or not the engine's. Its own function, so that a test gives the check a lock without giving it to the
+    project too."""
+    return understood.lock(ROOT)
 
 
 def _used(units, raw, inputs, rows):
@@ -840,8 +840,8 @@ def _used(units, raw, inputs, rows):
     for kind, uid, unit in units:
         folder = ROOT / paths.unit_folder(kind, uid) if kind == "playground" else None
         found |= understood.items(raw.get(unit["file"]) or {}, folder, kind, ROOT)
-        found |= {("core.variable", name) for name in (inputs.get("references") or {}).get(unit["file"], ())}
-        found |= {("core.image_variable", name) for name in (inputs.get("references") or {}).get(unit["file"], ())}
+        found |= {(what, name) for name in (inputs.get("references") or {}).get(unit["file"], ())
+                  for what in ("core.variable", "core.image_variable")}
         if kind == "playground" and RUN_BLOCK.search((inputs.get("guides") or {}).get(uid) or ""):
             found.add(("guide.block", "run"))
     return {item: rows[item] for item in found if item in rows}
@@ -860,6 +860,12 @@ def _catalog_keys(meta, rows):
         found.add(("catalog.key", f"{manifest.BLOCK}.{key}"))
         found |= {("catalog.key", f"{manifest.BLOCK}.{key}.{part}") for part in parts}
     return {item: rows[item] for item in found if item in rows}
+
+
+def _levels(units, raw, inputs, meta, rows):
+    """{item: the level it appeared at} of what these units use (`_used`) and the keys of their catalog.yml
+    (`_catalog_keys`): what `lab` must be the highest of."""
+    return {**_used(units, raw, inputs, rows), **_catalog_keys(meta, rows)}
 
 
 def _not_understood(kind, uid, config, partial=False):
@@ -883,7 +889,7 @@ def needed_lab(units, raw, inputs, meta=None):
     locked = _lock()
     if locked is None:
         return None
-    return max({**_used(units, raw, inputs, locked[2]), **_catalog_keys(meta, locked[2])}.values(), default=1)
+    return max(_levels(units, raw, inputs, meta, locked.rows).values(), default=1)
 
 
 def folder_lab(folder):
@@ -926,11 +932,10 @@ def _lab_lines(meta, units, raw, inputs):
     if locked is None:
         yield f"{LOCK_FILE} is not there or cannot be read, so `lab` cannot be verified"
         return
-    contract, _, rows = locked
-    used = {**_used(units, raw, inputs, rows), **_catalog_keys(meta, rows)}
+    used = _levels(units, raw, inputs, meta, locked.rows)
     needed = max(used.values(), default=1)
     fix = "older Gravitee Labs read it. Fix: run catalog.py upgrade --write, which writes it"
-    if type(level) is int and level > contract:
+    if type(level) is int and level > locked.contract:
         yield f"lab is {level}, more than any Gravitee Lab reads: {fix}"
     elif level != needed:
         at = [item for item, since in used.items() if since == needed]

@@ -25,7 +25,7 @@ from lab_ui.library import check, project
 from lab_ui.docker import compose, envfiles
 from lab_ui.gravitee import license, platforms
 from lab_ui import paths
-from lab_ui.catalogs import manifest, registry
+from lab_ui.catalogs import manifest, registry, understood
 
 from .. import Case, fixtures, gitfixture
 from ..catalogs.test_cli import snapshot
@@ -799,7 +799,7 @@ class Contract(Machine):
 
     def setUp(self):
         super().setUp()
-        self.lock = self.patch(check, "_lock", return_value=(3, 1, self.ROWS))
+        self.lock = self.patch(check, "_lock", return_value=understood.Lock(3, 1, self.ROWS))
 
     def units(self, *units, **more):
         self.machine(list(units), **more)
@@ -865,7 +865,7 @@ class Contract(Machine):
         rows = {**self.ROWS, ("catalog.key", "x-gravitee-catalog.lab"): 1, ("catalog.key", "x-gravitee-catalog.canary"): 1,
                 ("catalog.key", "x-gravitee-catalog.renamed"): 3, ("catalog.key", "x-gravitee-catalog.renamed.items"): 3,
                 ("catalog.key", "x-gravitee-catalog.renamed.settings"): 3}
-        self.lock.return_value = (3, 1, rows)
+        self.lock.return_value = understood.Lock(3, 1, rows)
         empty = {"items": {}, "settings": {}}
         self.assertEqual(check._catalog_keys({"lab": 1, "canary": [], "renamed": None}, rows),
                          {("catalog.key", "x-gravitee-catalog.lab"): 1}, "an empty list or no renamed uses nothing")
