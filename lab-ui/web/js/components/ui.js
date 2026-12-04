@@ -1538,10 +1538,9 @@ document.addEventListener("click", async (e) => {
 // --- Stars ------------------------------------------------------------------------
 
 // The star of an add-on, a setup or a playground, next to its name: what is starred is kept at hand on this machine,
-// and a list can show only that. It turns at the click; the server's word follows with the next state. On a row of a
-// list (`row`) it is no stop of Tab: S on the row turns it (the list's keys), and Tab goes on to the row's buttons.
-// It is one control with one name ("Star Acme Bakery") whose pressed state says whether it is starred; the keyboard reaches it, and S on a
-// row's toggle turns it too.
+// and a list can show only that. It turns at the click; the server's word follows with the next state. It is one
+// control with one name ("Star Acme Bakery") whose pressed state says whether it is starred. On a row of a list (`row`)
+// its tooltip names the S key, which turns it from the row's toggle (the list's keys).
 export const starButton = (x, row = false) => `<button class="icon-btn star" data-star aria-pressed="${!!x.starred}"
     data-tip="${row ? `${x.starred ? "Unstar" : "Star"} (S)` : x.starred ? "Unstar" : "Star"}" aria-label="${esc(`Star ${x.name}`)}">${icon("star")}</button>`;
 
