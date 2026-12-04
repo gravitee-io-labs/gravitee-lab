@@ -359,10 +359,10 @@ const listens = (url, origin = new URL(url).origin) => page.fire("window", "mess
   { source: frameOf(url).contentWindow, origin, data: { type: "gravitee-lab:ready" } });
 const got = (url) => sent(url).map(({ message, origin }) => `${message.id}@${origin}`);
 
-// The guide as the markdown renderer writes it: its action links are buttons, disabled until the page says they can be used
+// The guide as the markdown renderer writes it: its action links are buttons, aria-disabled until the page says they can be used
 function drawActions(tabs = [BANK, GAMMA], { id = "actions", live = true, width = 1400 } = {}) {
   const item = draw(tabs, true, id, width);
-  guideOf().innerHTML = `<p>Click ${ACTIONS.map((action) => `<button type="button" class="btn guide-action" data-action="${action}" disabled title="Not available here">${action}</button>`).join(" then ")}</p>`;
+  guideOf().innerHTML = `<p>Click ${ACTIONS.map((action) => `<button type="button" class="btn guide-action" data-action="${action}" aria-disabled="true" data-why="Not available here">${action}</button>`).join(" then ")}</p>`;
   Workspace.actions(guideOf(), "Acme Bakery", live);
   return item;
 }

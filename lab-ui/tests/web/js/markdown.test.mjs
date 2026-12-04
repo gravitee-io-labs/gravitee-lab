@@ -56,8 +56,9 @@ test("an action link becomes a button with its play icon and the text of the lin
   assert.equal(button.dataset.action, "leak-a-token");
   assert.equal(button.type, "button", "it submits nothing");
   assert.equal(button.className, "guide-action", "in a sentence, drawn as a link of the text");
-  assert.equal(button.disabled, true);
-  assert.ok(button.title, "and it says why: here nothing runs");
+  assert.equal(button.getAttribute("aria-disabled"), "true", "it stays reachable, to say why");
+  assert.equal(button.dataset.why, "Not available here", "and it says why: here nothing runs");
+  assert.equal(button.hasAttribute("title"), false, "never the browser's title");
   assert.ok(button.firstChild.matches("svg"), "its icon, then its text");
   assert.equal(button.querySelector("svg use").getAttribute("href"), "#i-play");
   assert.equal(button.querySelector("span").innerHTML, "Leak <strong>a</strong> token", "the text of the link as it was written, its emphasis too");
@@ -321,8 +322,9 @@ test("a block to run becomes a block with a Run button, disabled until a page en
   assert.equal(out.querySelectorAll("button").length, 1, "one button: the plain block has none");
   assert.equal(button.className, "btn guide-run");
   assert.equal(button.type, "button");
-  assert.equal(button.disabled, true);
-  assert.ok(button.title, "and it says why: here nothing runs");
+  assert.equal(button.getAttribute("aria-disabled"), "true", "it stays reachable, to say why");
+  assert.equal(button.dataset.why, "Not available here", "and it says why: here nothing runs");
+  assert.equal(button.hasAttribute("title"), false, "never the browser's title");
   assert.equal(button.querySelector("svg use").getAttribute("href"), "#i-play");
   assert.equal(button.textContent, "Run");
   const wrap = button.closest(".guide-code");

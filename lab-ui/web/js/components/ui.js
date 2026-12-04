@@ -1011,15 +1011,13 @@ export function paintMenuDot(state = store.state) {
 // rather than disabled, its reason the shared bubble's (data-tip, on hover, focus and tap, and its description for a screen reader), and
 // a click on it does nothing (below). It is drawn `aria-disabled="true" data-why="<reason>"`, its own tooltip (`data-tip`, the name of an
 // icon) beside it, which comes back once it can be used; the first time it is set (setOff, paintBusy, paintActions) or hovered or
-// focused it is taken over (adopt). Nothing of the Lab UI has the browser's `title`; one drawn so is taken over the same way.
+// focused it is taken over (adopt). Nothing of the Lab UI has the browser's `title`.
 function adopt(b) {
   if (b._adopted) return;
   b._adopted = true;
-  const why = b.dataset.why ?? b.title;
   b._off = b.disabled || b.getAttribute("aria-disabled") === "true";
-  b._tip = b.dataset.tip || (b._off ? "" : b.title);
-  b._why = b._off ? why : "";
-  b.removeAttribute("title");
+  b._tip = b.dataset.tip || "";
+  b._why = b._off ? b.dataset.why || "" : "";
   b.removeAttribute("data-why");
   b.disabled = false;
   showOff(b);
