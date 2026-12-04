@@ -158,6 +158,7 @@ test("the imported playgrounds are one row, Imported, in Local: it counts them a
   assert.deepEqual(pairs(imports).map(([name]) => name), ["Contoso demo", "Contoso Rail"]);
   imports.querySelector('[data-member="contoso"] [data-member-more]').click();
   assert.deepEqual(names(menu()).filter(Boolean), ["Remove"], "an import has no address to copy");
+  assert.deepEqual(menu().children.map((el) => el.className.trim()), ["menu-item danger"], "no separator before its only entry");
   assert.deepEqual(pairs(holds), [["Playgrounds", "2"], ["Setups", "1"], ["Add-ons", "5"]]);
   page.doc.dispatchEvent(new Ev("keydown", { key: "Escape" }));
 });
