@@ -51,7 +51,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, NamedTuple, Optional, Sequence, Tuple
 
-from ...library import check
+from ...library import check, layers
 from ...docker import compose
 from ... import paths
 from .. import explain, report, standard, store, tree as trees, trust
@@ -440,7 +440,8 @@ class Loaded(NamedTuple):
     variables    the variables the images of the project are written with (the only ones a set of versions may set)
     resolve      `f(variables) -> config`: the same JSON with these variables set for Compose (a set of `x-gravitee.tested`),
                  read the same way
-    needs_credentials   its file says `requires.license` or `gateway`: it works only with a license or a platform's token
+    needs_credentials   its file says `requires.license` or `gateway`, or it has a required setting (`${NAME}` with no default)
+                        left unset: it works only with a license, a platform's token or a setting
     """
     kind: str
     name: str
@@ -663,7 +664,8 @@ def lab_loader(folder: str, names: List[Tuple[str, str]], hidden: Iterable[Tuple
                                     tuple(sorted(unit.get("services") or ())), tuple(unit.get("tested") or ()),
                                     frozenset(e2e.image_variables(built)), _resolver(folder, ns, needs, unit["file"], scrubbed),
                                     bool((unit.get("requires") or {}).get("license")
-                                         or check._meta(inputs["raw"][unit["file"]]).get("gateway"))))
+                                         or check._meta(inputs["raw"][unit["file"]]).get("gateway")
+                                         or layers.unset_settings(unit))))
     except check.ComposeGone:
         raise Unavailable("Docker Compose 5 was not found: " + compose.NO_COMPOSE) from None
     return Loading(found, refused)

@@ -11,9 +11,9 @@ For each unit the trust policy judged OK (`ci.load`, the same reading the build 
    of another unit (also `links`, `volumes_from` and `service:` modes), then a service that runs once for services that are all left
    out (they wait for it with `service_completed_successfully`): alone it would only exit. That is standard Compose and no new label:
    in a bank, the MCP server with no dependency is started and the agent that needs both gateways is left to the end-to-end run.
-2. A unit that needs settings (Compose cannot read it without a setting that has no default), a license
-   (`x-gravitee.requires.license`) or a remote platform (`x-gravitee.gateway`: it runs the gateway of a platform, and works only
-   with that platform's token) is **not tried**: said (SM03, a warning) and never taken for a pass, the convention of the
+2. A unit that needs settings (Compose cannot read it without a setting that has no default, or a `${NAME}` it requires is left
+   unset), a license (`x-gravitee.requires.license`) or a remote platform (`x-gravitee.gateway`: it runs the gateway of a platform,
+   and works only with that platform's token) is **not tried**: said (SM03, a warning) and never taken for a pass, the convention of the
    engine's `e2e.py`, whose exit code 2 is "not tried".
 3. The bind directories the unit keeps its state in (`.state/` inside its own folder) are made, mode 777, as the Lab's `make init`
    did, then `docker compose -p catalog-smoke-<unit> -f docker-compose.yml -f on.yml up -d --wait --wait-timeout 240 --no-build
