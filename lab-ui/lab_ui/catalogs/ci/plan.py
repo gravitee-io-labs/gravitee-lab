@@ -34,11 +34,12 @@ import posixpath
 import re
 from typing import Dict, List, NamedTuple, Optional, Sequence, Set, Tuple
 
+from ... import paths
 from .. import gitx, report, tree as trees, trust
 from ..report import Problem
 from . import PLATFORMS, Unavailable, Usage, entry, json_line, parsed, parser, problem, write_outputs
 
-NAME = re.compile(r"[a-z0-9-]+")
+NAME = re.compile(paths.NAME)   # (the name --units reads back: ci.UNIT)
 EVENT = re.compile(r"[a-z_]{1,40}")
 ZEROS = re.compile(r"0{40}")
 LIMIT = 20   # apps a pull request may change (BD06)
