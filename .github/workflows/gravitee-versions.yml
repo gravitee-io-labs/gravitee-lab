@@ -38,7 +38,7 @@ jobs:
         run: |
           gh label create gravitee-versions --repo "$GITHUB_REPOSITORY" --color 0E8A16 --description "A newer Gravitee release is out" 2>/dev/null || true
           open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label gravitee-versions --state open --json number --jq '.[0].number // empty')
-          text=$(printf 'Gravitee published releases newer than the defaults of the core:\n\n%s\n\nRaise them in docker-compose.yml and docs/configuration.md, then the tested sets of the catalogs.' "$BODY")
+          text=$(printf 'Gravitee published releases newer than the defaults of the core:\n\n%s\n\nRaise them in docker-compose.yml, then the tested sets of the catalogs (docs/maintaining.md).' "$BODY")
           if [ -n "$BODY" ] && [ -n "$open" ]; then
             gh issue edit "$open" --repo "$GITHUB_REPOSITORY" --body "$text"
           elif [ -n "$BODY" ]; then

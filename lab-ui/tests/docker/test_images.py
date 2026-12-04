@@ -279,22 +279,57 @@ class Images(Case):
     def test_tags_are_listed_where_the_image_is(self):
         compose.CACHE.drop("tags:")
         self.addCleanup(compose.CACHE.drop, "tags:")
+        listed = []
         for name in ("_hub_tags", "_oci_tags", "_azure_tags"):
-            self.patch(images, name, side_effect=lambda *where, name=name: [name, *where])
-        asked = {(cid, registry): images.tags(self.project, cid, registry) for cid, registry in (
+            self.patch(images, name, side_effect=lambda *where, name=name: listed.append([name, *where]) or [{"name": "1.0.0"}])
+
+        def asked(cid, registry):
+            listed.clear()
+            images.tags(self.project, cid, registry)
+            return sorted(listed)   # the lists are read at the same time
+        # A Gravitee component is listed for each image its version starts: gamma-ui shares APIM_VERSION, and the gateway's
+        # default is ${APIM_VERSION}-debian. Another component is listed in one place
+        self.assertEqual({(cid, registry): asked(cid, registry) for cid, registry in (
             ("APIM_VERSION", None), ("APIM_VERSION", "graviteeio"), ("APIM_VERSION", "registry.example.com/team"),
-            ("ELASTICSEARCH_VERSION", None), ("MALT_LENS_VERSION", "ignored"))}
-        self.assertEqual(asked, {
-            ("APIM_VERSION", None): ["_azure_tags", "graviteeio.azurecr.io", "apim-management-api"],
-            ("APIM_VERSION", "graviteeio"): ["_hub_tags", "graviteeio/apim-management-api"],
-            ("APIM_VERSION", "registry.example.com/team"): ["_oci_tags", "registry.example.com",
-                                                            "team/apim-management-api"],
-            ("ELASTICSEARCH_VERSION", None): ["_hub_tags", "library/elasticsearch"],
-            ("MALT_LENS_VERSION", "ignored"): ["_oci_tags", "ghcr.io", "malt/inspector"]})
+            ("ELASTICSEARCH_VERSION", None), ("MALT_LENS_VERSION", "ignored"))}, {
+            ("APIM_VERSION", None): [["_azure_tags", "graviteeio.azurecr.io", "apim-gateway"],
+                                     ["_azure_tags", "graviteeio.azurecr.io", "apim-management-api"],
+                                     ["_azure_tags", "graviteeio.azurecr.io", "gamma-ui"]],
+            ("APIM_VERSION", "graviteeio"): [["_hub_tags", "graviteeio/apim-gateway"], ["_hub_tags", "graviteeio/apim-management-api"],
+                                             ["_hub_tags", "graviteeio/gamma-ui"]],
+            ("APIM_VERSION", "registry.example.com/team"): [["_oci_tags", "registry.example.com", "team/apim-gateway"],
+                                                            ["_oci_tags", "registry.example.com", "team/apim-management-api"],
+                                                            ["_oci_tags", "registry.example.com", "team/gamma-ui"]],
+            ("ELASTICSEARCH_VERSION", None): [["_hub_tags", "library/elasticsearch"]],
+            ("MALT_LENS_VERSION", "ignored"): [["_oci_tags", "ghcr.io", "malt/inspector"]]})
         with self.assertRaises(ValueError):
             images.tags(self.project, "APIM_VERSION", "bad registry")
         with self.assertRaises(paths.NotFound):
             images.tags(self.project, "NOPE_VERSION")
+
+    def test_a_gravitee_component_offers_a_tag_only_once_each_of_its_images_has_it(self):
+        """Gravitee publishes the images of a release one after the other: am-gateway:4.14.1 was out while
+        am-management-ui:4.14.1 was not, and a start on it could not pull. The gateway's -debian comes minutes after the
+        management API's tag."""
+        compose.CACHE.drop("tags:")
+        self.addCleanup(compose.CACHE.drop, "tags:")
+        self.project["services"]["relay"] = {**self.project["services"]["gamma-ui"], "label": "Relay",
+                                             "raw_image": "graviteeio/relay:${APIM_VERSION:-4.12.20}"}
+        hub = {"graviteeio/apim-management-api": ["4.14.1", "4.14.0", "4.13.9", "4.13.8", "4.13.8-debian", "4.13.7"],
+               "graviteeio/gamma-ui": ["4.14.0", "4.13.9", "4.13.8", "4.13.7"],
+               "graviteeio/relay": ["4.14.1", "4.14.0", "4.13.8", "4.13.7"],   # its registry is written: listed where it is pulled from
+               "graviteeio/apim-gateway": ["4.14.0-debian", "4.13.9-debian", "4.13.8", "4.13.7-debian"]}   # it runs X-debian
+        self.patch(images, "_hub_tags", side_effect=lambda repository: [{"name": name, "updated": f"{repository} {name}"}
+                                                                        for name in hub[repository]])
+        self.assertEqual(images.tags(self.project, "APIM_VERSION", "graviteeio"),
+                         [{"name": "4.14.0", "updated": "graviteeio/apim-management-api 4.14.0"},
+                          {"name": "4.13.7", "updated": "graviteeio/apim-management-api 4.13.7"}],
+                         "in the order and with the dates of the first image")
+        self.assertEqual([tag["name"] for tag in images.tags(self.project, "APIM_GATEWAY_VERSION", "graviteeio")],
+                         hub["graviteeio/apim-gateway"], "the gateway's own tags, as they are")
+        self.assertEqual(images.unwrapped([{"name": "4.14.0-debian"}, {"name": "4.14.0"}, {"name": "-debian"}], after="-debian"),
+                         [{"name": "4.14.0"}], "a tag with nothing but the suffix is no version")
+        self.assertEqual(images.shared([[{"name": "1"}, {"name": "2"}]]), [{"name": "1"}, {"name": "2"}], "one image: all its tags")
 
     def test_the_azure_cli_is_found_once_and_every_command_runs_it(self):
         self.patch(images, "AZ", "/opt/az/bin/az")

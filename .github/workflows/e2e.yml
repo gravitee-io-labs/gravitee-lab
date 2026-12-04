@@ -304,25 +304,31 @@ jobs:
             esac
           done
 
-  # A night that fails opens an issue, or adds to the one that is open
+  # A night that fails opens an issue, or adds to the one that is open; a night that tried the canary and passed closes it, so that an
+  # open issue is a failure of now. A cancelled night, or one with no catalog to try, says nothing either way
   nightly:
-    name: Report the failed night
-    needs: result
-    if: always() && github.event_name == 'schedule' && needs.result.result == 'failure'
+    name: Report the night
+    needs: [prepare, result]
+    if: >-
+      always() && github.event_name == 'schedule' &&
+      (needs.result.result == 'failure' || (needs.result.result == 'success' && needs.prepare.outputs.skip != 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       issues: write
     steps:
-      - name: Open or update the issue
+      - name: Open, update or close the issue
         env:
           GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.result.result }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           gh label create e2e-nightly --repo "$GITHUB_REPOSITORY" --color B60205 --description "The nightly end-to-end run failed" 2>/dev/null || true
           open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label e2e-nightly --state open --json number --jq '.[0].number // empty')
           body="The nightly end-to-end run failed on $(date -u +%F): $RUN"
-          if [ -n "$open" ]; then
+          if [ "$RESULT" = success ]; then
+            [ -z "$open" ] || gh issue close "$open" --repo "$GITHUB_REPOSITORY" --comment "The nightly end-to-end run passed on $(date -u +%F): $RUN"
+          elif [ -n "$open" ]; then
             gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
           else
             gh issue create --repo "$GITHUB_REPOSITORY" --label e2e-nightly --title "The nightly end-to-end run fails" --body "$body"

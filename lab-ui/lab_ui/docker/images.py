@@ -434,18 +434,61 @@ def _azure_tags(host, repository):
 
 def tags(project, component, registry=None):
     """The tags a component can run: [{name, updated}], newest first when the registry tells. A Gravitee component
-    is listed on `registry`, the one it runs from when none is given. A registry that does not answer says why in
-    plain words (web_error)."""
-    c = next((found for found in components(project) if found["id"] == component), None)
+    is listed on `registry`, the one it runs from when none is given, and runs a tag only when each image its version
+    starts has it (`shared`): its own, and those of a Gravitee component whose default is that version with a suffix (the
+    gateway's ${APIM_VERSION}-debian). Gravitee publishes the images of a release one after the other. A registry that does
+    not answer says why in plain words (web_error)."""
+    found = components(project)
+    c = next((other for other in found if other["id"] == component), None)
     if c is None:
         raise paths.NotFound(f"No such component: {component}")
-    host, repository = c["host"], c["repository"]
-    if c["registry_key"]:
-        registry = registry or project["services"][c["services"][0]]["registry"] or ""
-        if not REGISTRY.fullmatch(registry):
-            raise ValueError("Invalid registry")
-        host, repository = _locate(f"{registry}/{repository}")
+    if not c["registry_key"]:   # another image is listed in one place, where it is pulled from or where a label says
+        return _listed(c["host"], c["repository"])
+    registry = _registry(project, c, registry)
+    places = dict.fromkeys((*where, "", "") for where in _places(project, c, registry))
+    for other in found:
+        for follow in other["follows"]:
+            before, mark, after = follow["version"].partition("${%s}" % component)
+            if follow["id"] == component and other["registry_key"] and mark and "$" not in before + after:
+                theirs = registry if "registry" in follow else _registry(project, other)
+                places.update(dict.fromkeys((*where, before, after) for where in _places(project, other, theirs)))
+    with ThreadPoolExecutor(max_workers=8) as pool:   # one registry's list after the other would keep the page waiting
+        return shared(list(pool.map(lambda place: unwrapped(_listed(*place[:2]), *place[2:]), places)))
 
+
+def _registry(project, c, registry=None):
+    """The registry a Gravitee component's tags are listed on: `registry`, else the one it runs from."""
+    registry = registry or project["services"][c["services"][0]]["registry"] or ""
+    if not REGISTRY.fullmatch(registry):
+        raise ValueError("Invalid registry")
+    return registry
+
+
+def _places(project, c, registry):
+    """Where each image of a Gravitee component is listed on `registry`: (host, repository). An image whose registry no
+    variable chooses is listed where it is pulled from."""
+    for name in c["services"]:
+        chosen, repository, _ = _parts(project["services"][name]["raw_image"])
+        yield _locate(f"{registry}/{repository}" if chosen else repository)
+
+
+def unwrapped(listing, before="", after=""):
+    """The tags of a listing that are a version with this text around it, named by that version: 4.14.3-debian is 4.14.3
+    after "-debian"."""
+    return [{**tag, "name": tag["name"][len(before):len(tag["name"]) - len(after)]} for tag in listing
+            if len(tag["name"]) > len(before) + len(after) and tag["name"].startswith(before) and tag["name"].endswith(after)]
+
+
+def shared(listings):
+    """The tags of the first listing that every other one has too, in its order: the versions that each image of a
+    component can run. Also what .github/scripts/gravitee_versions.py takes the newest release of."""
+    first, *others = listings
+    every = set.intersection(*({tag["name"] for tag in listing} for listing in others)) if others else None
+    return [tag for tag in first if every is None or tag["name"] in every]
+
+
+def _listed(host, repository):
+    """The tags of one repository, kept ten minutes."""
     def ask():
         try:
             if host is None:

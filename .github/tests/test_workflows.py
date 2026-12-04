@@ -145,6 +145,13 @@ class E2ETest(unittest.TestCase):
     def test_an_engine_without_a_catalog_to_try_says_so_and_runs_nothing(self):
         self.assertIn("if: needs.prepare.outputs.skip != 'true'", self.jobs["plan"])
 
+    def test_the_night_is_reported_when_it_failed_or_passed_with_something_tried(self):
+        body = self.jobs["nightly"]
+        self.assertIn("needs: [prepare, result]", body)
+        self.assertIn("github.event_name == 'schedule'", body)
+        self.assertIn("(needs.result.result == 'failure' || (needs.result.result == 'success' && needs.prepare.outputs.skip != 'true'))",
+                      " ".join(body.split()), "a cancelled night says nothing, and one with no catalog closes nothing")
+
     def test_the_check_to_require_is_named_as_it_always_was_and_waits_for_everything(self):
         """The name that the documentation, a ruleset and the audit of the settings ask for, which always reports."""
         body = self.jobs["result"]
@@ -317,6 +324,31 @@ class StepsShellTest(ShellTest):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual((self.folder / "lab" / ".env").read_text(encoding="utf-8"), "\nGRAVITEE_LICENSE=s3cr3t-value\n")
         self.assertNotIn("s3cr3t-value", done.stdout + done.stderr)
+
+    def test_a_night_that_fails_opens_or_adds_to_the_issue_and_one_that_passes_closes_it_with_its_run(self):
+        text = self.step("nightly", "Open, update or close the issue")
+        gh = self.bin / "gh"   # says how it was called; `issue list` answers the open issue it is given
+        gh.write_text('#!/bin/sh\nprintf "%s|" "$@" >> "$GH_LOG"; echo >> "$GH_LOG"\n'
+                      '[ "$1 $2" != "issue list" ] || printf "%s" "$GH_OPEN"\n', encoding="utf-8")
+        gh.chmod(0o755)
+        run = "https://github.com/acme/lab/actions/runs/7"
+        for result, open_issue, wanted in (("failure", "", "issue|create|"), ("failure", "103", "issue|comment|103|"),
+                                           ("success", "103", "issue|close|103|"), ("success", "", None)):
+            with self.subTest(result=result, open=open_issue):
+                log = self.folder / f"gh-{result}-{open_issue}"
+                done = self.execute(text, {"RESULT": result, "RUN": run, "GH_OPEN": open_issue, "GH_LOG": str(log),
+                                           "GITHUB_REPOSITORY": "acme/lab"})
+                self.assertEqual(done.returncode, 0, done.stderr)
+                calls = log.read_text(encoding="utf-8").splitlines()
+                self.assertEqual([call.split("|")[:2] for call in calls[:2]], [["label", "create"], ["issue", "list"]])
+                acted = calls[2:]
+                if wanted is None:
+                    self.assertEqual(acted, [], "a night that passes with no issue open writes nothing")
+                    continue
+                self.assertEqual(len(acted), 1)
+                self.assertTrue(acted[0].startswith(wanted), acted[0])
+                self.assertIn(run, acted[0], "the issue links the run")
+                self.assertIn("passed" if result == "success" else "failed", acted[0])
 
     def test_the_result_passes_when_nothing_had_to_run_and_fails_when_a_job_that_had_to_run_did_not(self):
         text = self.step("result", "needs.plan.result")

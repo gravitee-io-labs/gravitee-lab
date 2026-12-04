@@ -84,8 +84,9 @@ it there and leave the number empty. *Items* is `canary`, or items as `kind:id` 
 
 The page of a job lists what was tried and how long each step took, and under a failure the log of each container that was not up. An item
 that cannot be tried in CI (it needs a setting only a person gives, a token for instance) says *not tried*, with a warning: try it by hand.
-A night that fails opens an issue with the label `e2e-nightly`, or adds to the one that is open. The usual causes are a moving tag that
-changed (`latest`, `amp-demo-latest`), a product release that changed an API a seed calls, and a registry that was down: the log says which.
+A night that fails opens an issue with the label `e2e-nightly`, or adds to the one that is open; the next night that passes closes it,
+with a link to its run. The usual causes are a moving tag that changed (`latest`, `amp-demo-latest`), a product release that changed an
+API a seed calls, and a registry that was down: the log says which.
 
 ## Publishing a version
 
@@ -136,8 +137,9 @@ images follow its releases as soon as they are out. The defaults of the core's d
 reviewed by hand ([Pins to review by hand](#pins-to-review-by-hand)). The images of the Dockerfiles, the actions and the Python
 requirements wait a week (Dependabot's `cooldown`), the usual time a release published to do harm is withdrawn.
 
-Every morning, the workflow *Gravitee versions* compares the defaults of `docker-compose.yml` with the releases on Docker Hub. A
-newer one opens an issue with the label `gravitee-versions`, or updates the one that is open; the issue closes by itself once the
+Every morning, the workflow *Gravitee versions* compares the defaults of `docker-compose.yml` with the releases on Docker Hub
+that every image of a default's variable has (the gateway's `-debian` image too), as the Images page offers them. A newer one
+opens an issue with the label `gravitee-versions`, or updates the one that is open; the issue closes by itself once the
 defaults are the latest. To follow a release:
 
 1. Raise the default in `docker-compose.yml`.
