@@ -426,6 +426,11 @@ def plain(value):
     return value if value is None or isinstance(value, (str, int, float, bool)) else _canon(value)
 
 
+def _actor(value) -> tuple:
+    """(actor type, actor id, bypass mode) of an entry of a ruleset's bypass list."""
+    return tuple(plain(as_dict(value).get(key)) for key in ("actor_type", "actor_id", "bypass_mode"))
+
+
 def _unmet(kind: str, want: dict, instances: List[dict]) -> List[str]:
     """What of `want` the live parameters of a rule do not meet, as `key=value`. A rule can be in several rulesets and all
     of them apply, so the strictest value of each key counts."""
@@ -539,9 +544,9 @@ class _Audit:
 
     def ruleset_fix(self, key: str):
         """The request that makes the template's ruleset `key` the one in force: the replacement of the ruleset of its name
-        when there is one, else its creation. The rulesets of main and of the tags come with their history (COMPANIONS): a deploy
+        when there is one (with a sole maintainer's bypass of main kept), else its creation. The rulesets of main and of the tags come with their history (COMPANIONS): a deploy
         key passes the first, never the second."""
-        found = [self._ruleset_request(self.templates[key])]
+        found = [self._ruleset_request(key)]
         if key in COMPANIONS:
             found += self._companion(key)
         return found
@@ -551,13 +556,23 @@ class _Audit:
         body = self.templates[COMPANIONS[key]]
         have = any(item["name"] == body["name"] and item["target"] == body["target"] and item["source"] == "Repository"
                    for item in self.rulesets())
-        return [] if have else [self._ruleset_request(body)]
+        return [] if have else [self._ruleset_request(COMPANIONS[key])]
 
-    def _ruleset_request(self, body):
+    def _ruleset_request(self, key: str):
+        body = self.templates[key]
         for item in self.rulesets():
             if item["name"] == body["name"] and item["target"] == body["target"] and item["source"] == "Repository":
+                if key == "main" and self._sole_maintainer(item["id"]):
+                    sole = dict(zip(("actor_type", "actor_id", "bypass_mode"), SOLE_MAINTAINER))
+                    body = {**body, "bypass_actors": [*body["bypass_actors"], sole]}
                 return request("PUT", f"repos/{self.repo}/rulesets/{item['id']}", body, ruleset=body["name"])
         return request("POST", f"repos/{self.repo}/rulesets", body, ruleset=body["name"])
+
+    def _sole_maintainer(self, number: int) -> bool:
+        """Whether the bypass of a ruleset is a sole maintainer's (rules.bypass warns): the one way they have to merge, which a
+        replacement keeps."""
+        live = {_actor(a) for a in as_list(as_dict(self.detail(number).body).get("bypass_actors"))}
+        return live - {DEPLOY_TUPLE} == {SOLE_MAINTAINER}
 
     def rulesets(self) -> list:
         """[{id, name, target, enforcement, source}] of the rulesets that apply to the repository, the organization's
@@ -1047,8 +1062,7 @@ class _Audit:
             if reply.code != 200 or "bypass_actors" not in body:
                 hidden = hidden or (HIDDEN_BYPASS if reply.code == 200 else refusal(reply))
                 continue
-            actors += [tuple(plain(as_dict(a).get(key)) for key in ("actor_type", "actor_id", "bypass_mode"))
-                       for a in as_list(body["bypass_actors"])]
+            actors += [_actor(a) for a in as_list(body["bypass_actors"])]
         if hidden or not ids:
             return self.add("rules.bypass", MANUAL, now=hidden or "GitHub did not say which ruleset the rules come from")
         actors = sorted(set(actors) - {DEPLOY_TUPLE}, key=repr)   # a deploy key pushes what versions.yml recorded

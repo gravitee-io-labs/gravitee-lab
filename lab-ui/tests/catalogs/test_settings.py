@@ -778,12 +778,14 @@ class Audit(Case):
             found = scene.finding("rules.bypass")
             self.assertEqual(FAIL, found.status, actors)
             self.assertEqual([key], requests_of(found)[0][2]["bypass_actors"])
-        # A sole maintainer keeps it: no fix takes away the one way they have to merge
+        # A sole maintainer keeps it: no fix takes away the one way they have to merge, that of another rule of main included
         for actors in ([solo], [solo, key]):
             scene = Scene("public-standard")
             scene.edit("/rulesets/1001", bypass_actors=actors)
+            weaken(scene, "required_status_checks", strict_required_status_checks_policy=False)
             found = scene.finding("rules.bypass")
             self.assertEqual((WARN, None), (found.status, found.fix), actors)
+            self.assertEqual([key, solo], requests_of(scene.finding("rules.checks"))[0][2]["bypass_actors"], actors)
         # The deploy key that versions.yml pushes the versions it recorded with is no one who merges a pull request
         scene = Scene("public-standard")
         scene.edit("/rulesets/1001", bypass_actors=[key])
