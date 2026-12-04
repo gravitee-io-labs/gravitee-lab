@@ -84,9 +84,8 @@ const APPLY = actionButton({ key: "platform", verb: "apply", label: "Apply", ico
 
 let applying = [];   // what the Apply notice named last: it names it alone while its button says how the apply went
 
-// The pages whose head has the platform's Start and Apply: the Containers' and the Dashboard's, which draw one head; and those whose
-// head has an Apply of their own, which is the platform's while nothing is chosen there (Images, whose rows say what differs; Plugins,
-// whose head says it): the notice of an Apply is not drawn there, so that a page has one Apply
+// The pages whose head has the platform's Start: the Containers' and the Dashboard's, which draw one head; the banner leaves its Start
+// notice out there. Its Apply notice is left out on Containers alone (lab())
 const PLATFORM_HEAD = ["stack", "dashboard"];
 
 // The pages with a Start of their own that runs the platform: those, a playground's page, whose Start brings the
