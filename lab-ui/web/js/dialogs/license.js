@@ -125,9 +125,9 @@ function pluginsByFeature() {
 // read its model, when that is what it takes
 function renderState() {
   const lic = saved(), [word, tone] = lic ? STATUS[lic.status] : ["–", ""];
-  const pill = $("#license-state");
-  pill.className = `state ${tone}`;
-  pill.textContent = word;
+  const state = $("#license-state");
+  state.className = `state ${tone}`;
+  state.textContent = word;
   setHTML($("#license-late"), lic?.applied === false ? applyBadge(lic.reason) : "");
   // Its field in .env, named for what it is for: adding the first one, or changing the one there
   $("#license-settings span").textContent = !lic || lic.status === "none" ? "Add license" : "Change license";
