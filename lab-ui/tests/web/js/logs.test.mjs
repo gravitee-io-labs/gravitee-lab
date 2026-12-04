@@ -1,15 +1,20 @@
 // The services picker of Logs (web/js/pages/logs.js), run for real over a small DOM: its sections are the platform's groups, then the
 // playground and the add-ons that are on or run. The gateway of an add-on belongs to the group that runs its image (the state's
 // `gateway.group`, which the server tells from the images): the Hybrid gateway and its Redis are listed in API Management, after its
-// own services, the gateway first, and in no section of their own; another add-on keeps its own.
+// own services, the gateway first, and in no section of their own; another add-on keeps its own. Download saves the lines shown.
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { flush, installDom, reply, text } from "./dom-stub.mjs";
+import { flush, installDom, reply, text, saving } from "./dom-stub.mjs";
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
 const page = installDom();
-globalThis.EventSource = class { close() {} addEventListener() {} };
+const streams = [];   // the streams of logs the page opened, the last one last
+globalThis.EventSource = class {
+  constructor() { this.on = {}; streams.push(this); }
+  close() {}
+  addEventListener(type, fn) { this.on[type] = fn; }
+};
 
 const { store } = await import("../../../web/js/core.js");
 const { Combo } = await import("../../../web/js/components/combo.js");
@@ -125,4 +130,21 @@ test("a gateway whose image no group runs keeps the add-on's own section", async
   const listed = await sections();
   assert.deepEqual(listed[0], ["API Management", ["apim-gateway", "apim-management-api"]]);
   assert.deepEqual(listed.at(-1), ["Hybrid gateway", ["hyssop-redis", "apim-hyssop-gateway"]]);
+});
+
+test("Download saves the lines shown as the services wrote them, without the marks of their restarts, in a file named for when it was saved", async () => {
+  state([]);
+  selectLogs(["apim-gateway", "redis"]);
+  const stream = streams.at(-1), send = (batch) => stream.onmessage({ data: JSON.stringify(batch) });
+  send([["apim-gateway", "2026-12-04T10:00:00Z", "INFO started"], ["redis", "2026-12-04T10:00:01Z", "Ready"]]);
+  stream.on.restarted({ data: JSON.stringify({ service: "redis", timestamp: "2026-12-04T10:00:02Z" }) });
+  send([["redis", "2026-12-04T10:00:03Z", "Ready again"]]);
+  const { saved, files, held, restore } = saving(page.doc);
+  section.querySelector("#log-download").click();
+  restore();
+  assert.match(saved[0], /^gravitee-logs-\d{4}-\d\d-\d\dT\d{6}\.log$/);
+  assert.deepEqual([files[0].type, await files[0].text()], ["text/plain",
+    "2026-12-04T10:00:00Z apim-gateway INFO started\n2026-12-04T10:00:01Z redis Ready\n2026-12-04T10:00:03Z redis Ready again"]);
+  assert.equal(held(), 0, "the file's address is let go once saved");
+  selectLogs([]);
 });

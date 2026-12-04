@@ -9,7 +9,7 @@
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
-import { El, Ev, flush, installDom, reply, text, isOff, offWhy } from "./dom-stub.mjs";
+import { El, Ev, flush, installDom, reply, text, isOff, offWhy, saving } from "./dom-stub.mjs";
 import { HOSTILE, catalog as catalogRow, content, FIRST, origin } from "./fixtures.mjs";
 
 mock.timers.enable({ apis: ["setTimeout", "setInterval"] });
@@ -1103,16 +1103,6 @@ const more = async (label) => {
   await flush();
 };
 const mine = (extra = {}) => visit({ ...off, personal: true, id: "local/hotels", held: { delete: "" }, ...extra }, { platforms: [], places: [], id: "local/hotels" });
-// What a browser would save of an Export: the click on its link is kept
-const saving = () => {
-  const saved = [], make = page.doc.createElement.bind(page.doc);
-  page.doc.createElement = (tag) => {
-    const el = make(tag);
-    if (tag === "a") el.click = () => saved.push(el.download);
-    return el;
-  };
-  return { saved, restore: () => { page.doc.createElement = make; } };
-};
 
 test("the address of a playground of a catalog is its page, with the step of its guide after the id, and a personal one's too", () => {
   const found = (hash) => playgroundPage.pattern.exec(hash)?.slice(1);
@@ -1194,7 +1184,7 @@ test("Delete of the page says what goes and what stays in Gravitee, deletes that
 });
 
 test("Export for Docker Compose says what the folder runs, leaves out and needs, then saves it; what comes from a private catalog is said, and the button says it too", async () => {
-  const { saved, restore } = saving();
+  const { saved, restore } = saving(page.doc);
   server.standalone = { name: "Acme Hostels", file: "hotels-docker-compose.zip", runs: ["API Management", "Databases", "Acme Hostels"],
     leaves_out: ["Alert Engine"], license: ["apim-feature"], host: ["Ollama with a model"], plugins_missing: ["acme-policy"], private: [],
     registries: [] };
@@ -1229,7 +1219,7 @@ test("Export for Docker Compose says what the folder runs, leaves out and needs,
 });
 
 test("Export says what the file carries, what it needs and what it leaves out, then saves it; what another Lab would block keeps it from being made", async () => {
-  const { saved, restore } = saving();
+  const { saved, files, held, restore } = saving(page.doc);
   server.exported = { name: "Acme Hostels", file: "hotels.zip", carries: [{ kind: "playground", id: "local/hotels", name: "Acme Hostels" },
     { kind: "addon", id: "local/kiosk", name: "Kiosk" }], needs: [{ id: "acme", name: "Acme public" }], problems: [], blocked: [],
   uses_machine: [{ name: "Kiosk", what: ["runs privileged"] }] };
@@ -1244,6 +1234,8 @@ test("Export says what the file carries, what it needs and what it leaves out, t
   await flush();
   assert.deepEqual(server.calls.at(-1).body, {}, "then the file");
   assert.deepEqual(saved, ["hotels.zip"]);
+  assert.deepEqual([files[0].type, await files[0].text()], ["application/zip", "PK"], "the bytes the server sent in base64, as a zip");
+  assert.equal(held(), 0, "the file's address is let go once saved");
   await leave();
   // What comes from a private catalog leaves with the file: it is said, and so is the button
   const plain = server.exported;
