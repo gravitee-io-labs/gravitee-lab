@@ -807,12 +807,33 @@ class RulesAlone(Governance):
         aim_governance.seed()
         self.assertEqual(self.platform.sent("POST", RULES)[0].json["approvers"], [{"type": "USER", "id": "user-gravitee"}])
 
-    def test_compliance_stops_the_seed_before_any_call_saying_where_it_is_served(self):
+    def test_stable_4_14_seeds_rules_and_finishes_without_applying_compliance(self):
+        self.version("4.14.0", versions.APIM)
+        self.platform.add({("GET", "/gamma/organizations/DEFAULT/modules"): (200, [{"id": "aim"}])})
         self.file(compliance=COMPLIANCE)
-        with self.assertRaises(common.SeedError) as stopped:
-            aim_governance.check()
-        self.assertIn("compliance.yaml: this platform serves the approval rules alone", str(stopped.exception))
+        self.assertEqual(seed.main(), 0)
+        self.assertIn("Skipped compliance.yaml", self.output())
+        self.assertIn("Playground ready", self.output())
+        self.assertEqual(len(self.platform.sent("POST", RULES)), 1)
+        self.assertFalse(any("/compliance/" in call.path for call in self.platform.calls))
+        self.platform.calls.clear()
+        self.assertEqual(seed.main(), 0)
+        self.assertEqual(self.changed(), [])
+        self.assertFalse(any("/compliance/" in call.path for call in self.platform.calls))
+        self.assertEqual([x["kind"] for x in self.records()], ["approval-rule"])
+        with mock.patch("sys.argv", ["seed.py", "--remove"]):
+            self.assertEqual(seed.main(), 0)
+        self.assertEqual(self.records(), [])
+        self.assertEqual(self.world.rules, {})
+
+    def test_only_compliance_warns_without_connecting_on_rules_alone(self):
+        (common.SEED_DIR / "aim" / "governance" / "approvals.yaml").unlink()
+        self.file(compliance=COMPLIANCE)
+        aim_governance.check()
+        aim_governance.seed()
+        self.assertIn("Skipped compliance.yaml", self.output())
         self.assertEqual(self.platform.calls, [])
+        self.assertEqual(self.records(), [])
 
     def test_settings_and_the_keys_of_the_other_shape_stop_the_seed_before_any_call(self):
         for text, words in ((APPROVALS, "approvals.yaml: settings: this platform has none"),

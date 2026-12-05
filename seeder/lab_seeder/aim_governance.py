@@ -13,8 +13,8 @@ On a platform that serves the rules alone (versions.RELEASES, governance: rules)
 `{group: NAME}`, a group of its environment, whose members decide; seed/apim/users.yaml and seed/apim/groups make
 them) and how long they have (`timeToDecideSeconds`, 30 or more), and may say how long an approved call has to run
 (`timeToRunSeconds`, which API Management 4.14.x requires at a create: 3600 when the file gives none). Its `priority` is
-0 when the file gives none (the lowest is evaluated first). The file has no `settings` and no compliance.yaml, and a rule no `ttlSeconds`, `onExpiry` or
-`cost`: a seed that gives them stops before any change.
+0 when the file gives none (the lowest is evaluated first). Approval settings and the rule keys `ttlSeconds`, `onExpiry`
+and `cost` stop the seed before any change. The seed skips `compliance.yaml` with a warning.
 
 A rule that a control of seed/controls.yaml names (`approval-rule: <name>`) is enabled or disabled as the mode says, on
 every run, whatever its `enabled` says (controls.py).
@@ -363,8 +363,7 @@ class Governance:
 
 
 def check():
-    """Approvals or compliance, on a platform that serves neither (versions.RELEASES, governance), or compliance and the
-    old shape of a rule on one that serves the rules alone."""
+    """Reject governance where neither feature is served, and reject the old approval shape where only rules are served."""
     if not has_seed(*FOLDERS):
         return
     approvals = seed_file("aim", "governance", "approvals.yaml")
@@ -376,9 +375,6 @@ def check():
         raise SeedError(f"{versions.RELEASES['governance'].what}: this platform does not serve them, "
                         f"{versions.where('governance', 'served')} serves them, "
                         f"{versions.where('governance', 'rules')} the approval rules alone")
-    if chosen == "rules" and compliance:
-        raise SeedError(f"compliance.yaml: this platform serves the approval rules alone, "
-                        f"{versions.where('governance', 'served')} serves compliance")
     if approvals:
         rules_of(mapping("approvals.yaml", load(approvals)), chosen)
 
@@ -390,8 +386,14 @@ def seed():
     compliance = seed_file("aim", "governance", "compliance.yaml")
     if not (approvals or compliance):
         return
-    # Every file is read before a call
     chosen = versions.variant("governance")
+    if chosen == "rules" and compliance:
+        log(SECTION, f"! Skipped compliance.yaml: this platform serves approval rules only. "
+                     f"{versions.where('governance', 'served')} serves compliance.")
+        compliance = None
+        if not approvals:
+            return
+    # Every file to be applied is read before a call
     spec = mapping("approvals.yaml", load(approvals)) if approvals else {}
     settings, rules = settings_of(spec.get("settings")), rules_of(spec, chosen)
     frameworks, agents = compliance_of(mapping("compliance.yaml", load(compliance))) if compliance else ([], [])

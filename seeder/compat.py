@@ -215,9 +215,8 @@ def agent_registration(api):
 
 @probe(versions.APIM, "governance")
 def governance(api):
-    """Rules where the approval rules alone are served, as on 4.14.0-alpha.1: the seed writes them, and a playground
-    that gives approval settings or compliance stops. Absent where some other part only is served. The notes say what is
-    lacking."""
+    """Rules where the approval rules alone are served: the seed writes them, skips compliance with a warning, and
+    refuses approval settings. Absent where some other part only is served. The notes say what is lacking."""
     found = by_routes(api, "governance", "served", "absent")
     if not found.measured.startswith("partly served"):
         return found

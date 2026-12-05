@@ -107,9 +107,9 @@ RELEASES = {
         {"absent": "A playground that seeds them stops before any change, with where they are served",
          "served": "The seed writes the approval settings and rules, and the compliance answers",
          "rules": "The seed writes the approval rules, each with its approvers, the time they have to decide and the "
-                  "time an approved call has to run (`timeToRunSeconds`, 3600 when the file gives none); a "
-                  "playground that gives approval settings or compliance stops before any change, and so does a rule "
-                  "that gives `ttlSeconds`, `onExpiry` or `cost`"}),
+                  "time an approved call has to run (`timeToRunSeconds`, 3600 when the file gives none); it "
+                  "skips `compliance.yaml` with a warning. Approval settings and rules that give `ttlSeconds`, `onExpiry` "
+                  "or `cost` stop the seed before any change"}),
     "studio-human-approval": Behavior(
         APIM, "Human approval on a studio (`humanApproval` of a studio file)",
         {"4.13.0": "absent", "4.14.0": "switch"},
