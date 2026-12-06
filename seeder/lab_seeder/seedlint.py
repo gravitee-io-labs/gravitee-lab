@@ -49,7 +49,7 @@ from pathlib import Path
 import yaml
 
 try:
-    from . import aim_agents, aim_proxies, apim, common
+    from . import aim_agents, aim_guardrails, aim_proxies, apim, common
 except ImportError as e:
     raise ImportError("seedlint reads the seed as the seeder does and needs its requirements: pip install -r "
                       "seeder/requirements.txt (Python 3.10 or later), or run make setup") from e
@@ -79,7 +79,8 @@ COMMANDS = ("::", "##[")
 Problem = namedtuple("Problem", "check path line message")
 Report = namedtuple("Report", "problems playgrounds files")   # the playgrounds that have a seed, the seed files read
 TITLES = {"variable": "Seed variable", "read": "Seed file", "parse": "Seed file",
-          "environment": "Seed environment", "playground": "Seed service", "studio": "Seed studio", "agent": "Seed agent"}
+          "environment": "Seed environment", "playground": "Seed service", "studio": "Seed studio", "agent": "Seed agent",
+          "guardrail": "Seed guardrail"}
 
 
 class Unreadable(common.SeedError):
@@ -774,6 +775,11 @@ def _lint(folder):
                 aim_agents.agent_fields(spec, path.name)
             except common.SeedError as e:
                 out.append(Problem("agent", str(path), 0, _short(_flat(e))))
+        elif path.suffix in (".yaml", ".yml") and path.parent == folder / "seed" / "aim" / "guardrails":
+            try:
+                aim_guardrails.definition(spec, path.name)
+            except common.SeedError as e:
+                out.append(Problem("guardrail", str(path), 0, _short(_flat(e))))
     # The files of an environment agree with one another only once each of them can be read: the platform's own, then the others
     checked, environments = [(folder / "seed" / "apim", _own_findings)], folder / "seed" / "environments"
     if environments.is_dir() and not environments.is_symlink():

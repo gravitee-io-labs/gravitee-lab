@@ -114,6 +114,7 @@ class Gamma:
         self.v2 = self._client(management, f"/management/v2{self.scope}")
         self.org_v1 = self._client(management, f"/management/organizations/{self.org}")
         self.automation = self._client(setting("AIM_AUTOMATION_URL", management), f"/automation{self.scope}")
+        self.environment = self._client(self.gamma_url, f"/gamma{self.scope}")
         self.observability = self._client(self.gamma_url, f"/gamma{self.scope}/observability")
         self.aim, self.authz, self.platform, self.edge = (self._client(self.gamma_url, f"/gamma{self.scope}/modules/{name}")
                                                           for name in ("aim", "authz", "platform", "edge"))

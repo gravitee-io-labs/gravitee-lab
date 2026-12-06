@@ -98,6 +98,12 @@ class Probes(unittest.TestCase):
 
 
 class Coverage(unittest.TestCase):
+    def test_secure_guardrails_probe_measures_root_and_attachment_routes(self):
+        for available, wanted in ((lambda _: True, "served"), (lambda _: False, "absent"),
+                                  (lambda path: "/llm-proxies/" in path, "partly served")):
+            with self.subTest(wanted=wanted):
+                self.assertTrue(compat.secure_guardrails(Platform(available)).measured.startswith(wanted))
+
     def test_each_behavior_of_the_tables_has_a_probe_of_its_product(self):
         probes = {product: {name for name, _ in found} for product, found in compat.PROBES.items()}
         missing = [name for name, behavior in versions.RELEASES.items() if name not in probes[behavior.product]]

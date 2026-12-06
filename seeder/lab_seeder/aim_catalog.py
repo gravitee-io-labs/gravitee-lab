@@ -200,13 +200,18 @@ def say(kind, did, name):
     log(SECTION, f"✓ {noun(kind)[0].upper()}{noun(kind)[1:]} {did}: {name}")
 
 
+def unmet_need(spec):
+    """The setting a conditional AIM seed file is waiting for, if any."""
+    return spec["needs"] if spec.get("needs") and not os.getenv(spec["needs"]) else None
+
+
 def specs(folder, *keys, quiet=False):
     """The files of a folder of the seed, read, each with the keys it must have. A file skipped is said, unless `quiet`."""
     for path in files("aim", folder):
         spec = load(path)
-        if spec.get("needs") and not os.getenv(spec["needs"]):
+        if need := unmet_need(spec):
             if not quiet:
-                log(SECTION, f"Skipped {spec.get('name', path.stem)}: {spec['needs']} is not set")
+                log(SECTION, f"Skipped {spec.get('name', path.stem)}: {need} is not set")
             continue
         missing = [key for key in keys if key not in spec]
         if missing:
