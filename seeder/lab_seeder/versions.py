@@ -62,6 +62,11 @@ RELEASES = {
         {"early": "The platform ships versions 1 of both, whose routes the seeder does not fill (AI Management has no AI "
                   "providers): a playground that seeds `aim/` or `authz/` stops before anything is asked of Gamma",
          "served": "The seed asks the platform which modules it serves"}),
+    "secure-guardrails": Behavior(
+        APIM, "Reusable Secure Guardrails (`seed/aim/guardrails/`)",
+        {"4.12.0": "absent", "4.14.0": "served"},
+        {"absent": "A playground that seeds guardrails stops before any change",
+         "served": "The seed deploys guardrails and reconciles their request or response attachments on LLM proxies"}),
     "mcp-protocol-versions": Behavior(
         APIM, "The MCP protocol versions of a studio and of an MCP proxy",
         {"4.13.0": "list"},

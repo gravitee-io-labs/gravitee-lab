@@ -206,6 +206,11 @@ def agent_application(api):
     return found
 
 
+@probe(versions.APIM, "secure-guardrails")
+def secure_guardrails(api):
+    return by_routes(api, "secure-guardrails", "served", "absent")
+
+
 @probe(versions.APIM, "agent-registration")
 def agent_registration(api):
     """Card where the platform reads a card itself (_parseCard). What rides on it, a sponsor and an entry made by hand, was read
@@ -370,6 +375,9 @@ def authz_read_back(api):
 # and of one model of a provider (a model with an id).
 BASES = {"aim": AIM, "authz": AUTHZ, "gamma": GAMMA, "automation": "/automation/organizations/DEFAULT/environments/DEFAULT"}
 BEHAVIOR_ROUTES = {
+    "secure-guardrails": """GET gamma /guardrails, POST gamma /guardrails, GET gamma /guardrails/X,
+        PUT gamma /guardrails/X, DELETE gamma /guardrails/X, POST gamma /guardrails/X/_deploy,
+        POST gamma /guardrails/X/_undeploy, GET aim /llm-proxies/X/guardrails, PUT aim /llm-proxies/X/guardrails""",
     "agent-application": """POST aim /catalog/agents/X/application, GET aim /catalog/agents/X/application,
         PUT aim /catalog/agents/X/application/identity, DELETE aim /catalog/agents/X/application/identity,
         GET aim /catalog/agents/X/access, POST aim /catalog/agents/X/access/_restore""",
