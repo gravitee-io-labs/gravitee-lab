@@ -483,7 +483,7 @@ except API exports and shared policy groups, which are `.json`.
 | `seed/am/domain.yaml`, `applications/*.yaml`, `protected-resources/*.yaml` | Domain with its scopes, users, applications, MCP servers. An application or agent that signs in with its own key and no secret gives `oauth.tokenEndpointAuthMethod: private_key_jwt` and `oauth.jwksUri` (where AM fetches its public keys) or `oauth.jwks` (the keys), as Gamma's Agent Identity sets an agent in JWKS mode; an agent's `scopes: []` takes away any scope it holds; an application gets the response types of the flows its `grantTypes` name (`authorization_code`, `implicit`), unless `oauth.responseTypes` names them | AM Management API |
 | `seed/am/gamma-link.yaml` | The link from Gamma to the AM domain | Gamma and AM APIs |
 | `seed/openfga/*.yaml` | OpenFGA store file (`fga store import`) | OpenFGA API |
-| `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, one of each kind), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (registered from their card, `url`, or from 4.14 (4.14.0-alpha.1 and 4.14.x) entered by hand from their `definition`; from 4.14 an agent file may name its `sponsor`, a user; on the amp-demo build and from 4.14 it may carry its `identity` and its `access` to the plan of a studio, of an MCP proxy (`mcpProxy`), or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, and from 4.14 a file that gives `access` gives an `identity` too, and its `identity` may be the `clientId` of a `provider`), Agent Identity Providers (`agent-identity-providers`, from 4.14: a `name` and its `issuerUrl`, the issuer of the identity provider as people reach it), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and a studio's `authorization`: `agentIdentityResolution` for a policy that reads the agent, the status and text of a refusal), dashboards, governance (approval rules and settings, compliance; from 4.14 the rules alone, each with its `approvers`, users or groups, its `timeToDecideSeconds` and its `timeToRunSeconds` (3600 at a create when the file gives none)); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
+| `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, one of each kind), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (registered from their card, `url`, or from 4.14 (4.14.0-alpha.1 and 4.14.x) entered by hand from their `definition`; from 4.14 an agent file may name its `sponsor`, a user; on the amp-demo build and from 4.14 it may carry its `identity` and its `access` to the plan of a studio, of an MCP proxy (`mcpProxy`), or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, and from 4.14 a file that gives `access` gives an `identity` too, and its `identity` may be the `clientId` of a `provider`), Agent Identity Providers (`agent-identity-providers`, from 4.14: a `name` and its `issuerUrl`, the issuer of the identity provider as people reach it), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and a studio's `authorization`: `agentIdentityResolution` for a policy that reads the agent, the status and text of a refusal), dashboards, governance (approval rules and settings, compliance; from 4.14 the rules alone, each with its `approvers`, users or groups, its `timeToDecideSeconds` and its `timeToRunSeconds` (3600 at a create when the file gives none)); Guardrails (`guardrails`, from API Management 4.14); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
 | `seed/edge/configuration.yaml` | Shared environment configuration: gateway and reactor URLs, proxy DNS domains and ordered routes, Shadow AI domains and reporting interval | Edge Management Gamma API |
 | `seed/authz/entities.yaml`, `policies/*.yaml`, `schema.yaml`, `schemas/*.yaml` | Authorization Management: what the policies are about (with `sync: access-management`, the users, groups and agents of Access Management, and with `catalog`, what the AI catalog holds), GAPL policies of each type, the schema of the editor | Gamma API |
 | `seed/k8s/*.yaml` | Kubernetes manifests: a namespace, a Secret, a `ManagementContext` for the Gravitee Kubernetes Operator. One manifest to a file, in name order | Server-side apply on the cluster of `KUBECONFIG` |
@@ -587,6 +587,26 @@ with its models.
 
 Gamma gives a workflow tool and a studio an id of its own each time the seed makes one, and takes none from the file: a guide
 links to the list that shows them, never to one of them.
+
+On API Management 4.14.0 and later, put one reusable Guardrail in each YAML file of `seed/aim/guardrails/`. Declare Lab
+contract 13 or later. Each entry in `proxies` names a LLM proxy export in `seed/apim/apis/`.
+
+```yaml
+name: Company prompt check
+phase: REQUEST
+apiTypes: [llm-proxy]
+policies:
+  - name: Block example key shapes
+    policy: guardrail-llm-rule
+    configuration: {pattern: "EXAMPLE[0-9]{8}", action: BLOCK}
+proxies:
+  - Company LLM proxy
+```
+
+Use `REQUEST` or `RESPONSE` for the phase. Reseeding reconciles the Guardrail and its attachments without replacing other
+Guardrails on the proxy. APIM refuses a phase change while a proxy uses the Guardrail. To change the phase, first reseed
+with an empty `proxies` list, then set the new phase and restore the list. Removal detaches the Guardrail before
+undeploying and deleting it.
 
 A studio file (`seed/aim/studios/`) says its tools, its plan or its `access`, and its authorization check. A tool is
 `{server, tool}` for an MCP server's, `{api, tool}` for one made from an API and `{workflow}` for a workflow tool, each with
@@ -1369,6 +1389,8 @@ between the two (from 4.13.1 to 4.13.5), which a test holds; a change that does 
 |---|---|---|---|---|
 | The Gamma modules the seeder fills: AI Management, Authorization Management | API Management | 4.12.0 | early | The platform ships versions 1 of both, whose routes the seeder does not fill (AI Management has no AI providers): a playground that seeds `aim/` or `authz/` stops before anything is asked of Gamma |
 | The Gamma modules the seeder fills: AI Management, Authorization Management | API Management | 4.13.0 | served | The seed asks the platform which modules it serves |
+| Reusable Secure Guardrails (`seed/aim/guardrails/`) | API Management | 4.12.0 | absent | A playground that seeds guardrails stops before any change |
+| Reusable Secure Guardrails (`seed/aim/guardrails/`) | API Management | 4.14.0 | served | The seed deploys guardrails and reconciles their request or response attachments on LLM proxies |
 | The MCP protocol versions of a studio and of an MCP proxy | API Management | 4.13.0 | list | A studio is made with `supportedProtocolVersions`, a list, from either key of its file, and an MCP proxy takes the `supportedProtocolVersions` and `endpointProtocolVersions` of its file |
 | How an agent of the AI catalog is registered (`seed/aim/agents/`) | API Management | 4.13.0 | fields | The agent's definition is the fields of its card that the catalog keeps, with the `metadata` of its file; an agent file that names a `sponsor` or gives a `definition` stops the seed before any change |
 | How an agent of the AI catalog is registered (`seed/aim/agents/`) | API Management | 4.14.0 | card | The platform reads the card itself (`_parseCard`) and the agent is registered from it, as Add agent > From agent card does, with the `riskClassification` of the file's `metadata` as a field of its own. An agent file may also name its `sponsor`, a user, or give its `definition` in place of a card: an entry made by hand, origin CUSTOM, as Add agent > Custom makes it. The sponsor and the entry by hand were read on 4.14.0-alpha.1 only |

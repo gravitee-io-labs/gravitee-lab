@@ -380,6 +380,12 @@ class Command(Made):
         self.assertEqual(len(lines), 3)
         self.assertFalse(lines[2].startswith("::"), "the summary is a line of the log, not a command")
 
+    def test_an_invalid_guardrail_has_a_github_annotation(self):
+        folder = self.playground({**GOOD, "seed/aim/guardrails/prompt.yml": "name: Prompt check\nphase: INVALID\n"})
+        code, out, _ = run(str(folder), "--format", "github")
+        self.assertEqual(code, 1)
+        self.assertIn("title=Seed guardrail::prompt.yml: phase is REQUEST or RESPONSE", out)
+
     def test_an_annotation_names_the_file_as_the_repository_does(self):
         """A workflow checks a catalog out into a folder of its own: the file is `playgrounds/...`, not `catalog/playgrounds/...`."""
         for git in ("dir", "file"):

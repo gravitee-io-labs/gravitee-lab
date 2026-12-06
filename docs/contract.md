@@ -245,6 +245,7 @@ returns before it reads a setting or connects.
 | `aim/governance` | Governance |
 | `aim/governance/approvals.yaml` | Approvals |
 | `aim/governance/compliance.yaml` | Compliance |
+| `aim/guardrails` | Guardrails (Secure > Guardrails), turned on for LLM proxies |
 | `authz` | Authorization Management, in Gamma |
 | `authz/entities.yaml` | What the policies are about |
 | `authz/policies` | Policies |
