@@ -96,11 +96,12 @@ on a disk of Windows (`/mnt/c`), which the containers read slowly. Each line say
 download, a command to copy, or one the Lab UI runs: on a Mac, *Open Docker Desktop* and Apple's installer of Git; in WSL, *Start
 Docker Desktop*, *Reconnect* when Docker Desktop lost the distribution (it does each time the distribution restarts), and *Open Docker
 Desktop* to turn on the distribution in its WSL integration. The lines are asked again every few seconds while the step shows, so a
-fix turns its line right by itself.
+fix turns its line right by itself. On macOS and WSL, the Lab UI tries to start a stopped local Docker app when it opens.
+To repair WSL integration, use *Reconnect* when the check offers it.
 
 It is the first step of *Welcome to Gravitee Lab*. A line in red keeps the platform from starting: until it is fixed, *Continue*
 and the steps after it wait. The notice that Docker is not reachable or not ready, and the one about Docker's memory, open it with
-*Check your machine*. The Lab UI starts whatever the machine lacks: the page says it, where the terminal stopped before.
+*Check your machine*. The Lab UI opens even when a prerequisite is missing and shows how to fix it.
 
 ## On, off and running
 

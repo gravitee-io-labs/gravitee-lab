@@ -1959,10 +1959,11 @@ class StateOfCatalogs(LabUI):
 
 
 class Startup(Case):
-    """Bind the port first; only once it is bound, finish what a stop left, write the intent of the first run and start the one
-    background thread. A second `make ui` touches nothing; `--check`, `--list` and `--e2e` run none of it."""
+    """Bind the port before checking Docker, finishing recovery and starting first-run work. A second Lab UI or a CLI-only
+    invocation skips these startup steps."""
 
-    STEPS = (("service", "recover"), ("moving", "recover_at_start"), ("firstrun", "reconcile"), ("firstrun", "start_worker"))
+    STEPS = (("machine", "start_docker_background"), ("service", "recover"), ("moving", "recover_at_start"),
+             ("firstrun", "reconcile"), ("firstrun", "start_worker"))
 
     def setUp(self):
         self.folder(paths)
@@ -1995,7 +1996,8 @@ class Startup(Case):
     def test_the_port_is_bound_first_then_the_steps_in_order_and_then_the_page_is_served(self):
         said = self.serve()
         # A closed terminal ends the git of the downloads too (gitx.stop_running, handed over to what owns the signals)
-        self.assertEqual(self.events, [("bind", ("127.0.0.1", 9000)), ("signals", gitx.stop_running), ("service", "recover"),
+        self.assertEqual(self.events, [("bind", ("127.0.0.1", 9000)), ("signals", gitx.stop_running),
+                                       ("machine", "start_docker_background"), ("service", "recover"),
                                        ("moving", "recover_at_start"), ("firstrun", "reconcile"), ("firstrun", "start_worker"), ("serve",)])
         self.assertEqual(said, "\n  >  Lab UI   http://localhost:9000\n     Keep this terminal open: Ctrl+C stops the Lab UI, "
                                "and the containers keep running.\n\n")

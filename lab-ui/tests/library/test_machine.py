@@ -16,6 +16,7 @@ from .. import Case
 
 HEALTHY = {
     ("docker", "--version"): (0, "Docker version 29.8.2", ""),
+    ("docker", "context"): (0, "desktop-linux\n", ""),
     ("docker", "info"): (0, json.dumps({"ServerVersion": "29.8.2", "OperatingSystem": "Docker Desktop", "MemTotal": 8320028672,
                                         "DockerRootDir": "/var/lib/docker"}), ""),
     ("docker", "compose"): (0, "5.6.0\n", ""),
@@ -57,6 +58,7 @@ class Machine(Case):
         self.patch(machine, "_taken", return_value=False)
         self.patch(machine.shutil, "which", side_effect=lambda name: f"/opt/homebrew/bin/{name}")
         self.git = self.patch(machine.gitx, "version", return_value=(2, 43, 2))
+        self.start(mock.patch.dict(machine.os.environ, {"DOCKER_HOST": "", "DOCKER_CONTEXT": ""}))
         machine._asked.clear()
         machine._last.update(at=0.0, report=None)
         machine.compose.CACHE.drop("docker:")
@@ -74,6 +76,54 @@ class Machine(Case):
         self.assertEqual(found["checks"][3]["detail"], "No other program uses the 2 ports of the platform")
         self.assertEqual(found["checks"][4]["detail"], "Git 2.43.2")
         self.assertTrue(found["ready"])
+
+    def test_startup_leaves_a_reachable_daemon_alone(self):
+        machine.start_docker()
+        self.assertEqual([cmd[:2] for cmd in self.ran], [["docker", "info"]])
+
+    def test_startup_opens_docker_on_a_mac_once_and_shows_that_it_is_starting(self):
+        self.answers[("docker", "info")] = (1, "", "Cannot connect to the Docker daemon")
+        machine.start_docker()
+        machine.start_docker()
+        self.assertEqual(self.ran.count(["open", "/Applications/Docker.app"]), 1)
+        self.assertEqual(self.check("docker")["state"], "working")
+
+    def test_startup_can_open_a_new_app_that_does_not_have_a_cli_on_path(self):
+        for args in (("--version",), ("info",), ("context",)):
+            self.answers[("docker", *args)] = (127, "", "docker: not found")
+        machine.start_docker()
+        self.assertIn(["open", "/Applications/Docker.app"], self.ran)
+        self.assertEqual(self.check("docker")["state"], "working")
+
+    def test_startup_does_not_open_an_app_already_starting_or_change_the_selected_engine(self):
+        self.answers[("docker", "info")] = (1, "", "Cannot connect to the Docker daemon")
+        self.answers[("pgrep", "-f")] = (0, "4242\n", "")
+        machine.start_docker()
+        self.answers[("pgrep", "-f")] = (1, "", "")
+        self.answers[("docker", "context")] = (0, "remote-lab\n", "")
+        machine.start_docker()
+        with mock.patch.dict(machine.os.environ, {"DOCKER_HOST": "ssh://another-machine"}):
+            self.ran.clear()
+            machine.start_docker()
+            self.assertEqual(self.ran, [])
+        self.assertNotIn("docker", machine._asked)
+
+    def test_startup_does_not_treat_a_permission_error_as_a_stopped_daemon(self):
+        self.answers[("docker", "info")] = (1, "", "permission denied while trying to connect")
+        machine.start_docker()
+        self.assertNotIn(["open", "/Applications/Docker.app"], self.ran)
+
+    def test_a_failed_background_start_leaves_the_manual_fix_available(self):
+        self.answers[("docker", "info")] = (1, "", "Cannot connect to the Docker daemon")
+        self.answers[("open", "/Applications/Docker.app")] = (1, "", "The application cannot be opened.")
+        thread = self.patch(machine.threading, "Thread")
+        stderr = self.patch(machine.sys, "stderr")
+        machine.start_docker_background()
+        self.assertTrue(thread.call_args.kwargs["daemon"])
+        thread.return_value.start.assert_called_once_with()
+        thread.call_args.kwargs["target"]()
+        self.assertIn("could not start Docker", "".join(call.args[0] for call in stderr.write.call_args_list))
+        self.assertEqual(self.check("docker")["actions"][0]["id"], "open-docker")
 
     def test_docker_not_installed_offers_its_download_and_a_mac_without_its_app_too(self):
         self.answers[("docker", "--version")] = (127, "", "[Errno 2] No such file or directory: 'docker'")
@@ -140,6 +190,14 @@ class Machine(Case):
                    side_effect=lambda path: linked == "served" if path == machine.DESKTOP_LINK else exists(path))
         self.answers[(DESKTOP, "desktop")] = (0, f"Name                Value\nStatus              {status}\n", "")
         self.start(mock.patch.dict(machine.os.environ, {"WSL_DISTRO_NAME": "Ubuntu"}))
+
+    def test_startup_in_wsl_starts_desktop_only_when_it_reports_stopped(self):
+        self.in_wsl(status="running", linked="lost")
+        for status in ("running", "starting", "", "stopped"):
+            self.answers[(DESKTOP, "desktop")] = (0, f"Name   Value\nStatus   {status}\n", "")
+            machine.start_docker()
+        self.assertEqual([cmd for cmd in self.ran if cmd[:2] == [DESKTOP, "desktop"] and cmd[2] != "status"],
+                         [[DESKTOP, "desktop", "start", "--detach"]])
 
     def test_in_wsl_docker_desktop_for_windows_is_started_from_here_and_said_as_starting(self):
         self.in_wsl(status="stopped")
