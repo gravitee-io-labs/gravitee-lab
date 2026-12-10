@@ -483,7 +483,7 @@ except API exports and shared policy groups, which are `.json`.
 | `seed/am/domain.yaml`, `applications/*.yaml`, `protected-resources/*.yaml` | Domain with its scopes, users, applications, MCP servers. An application or agent that signs in with its own key and no secret gives `oauth.tokenEndpointAuthMethod: private_key_jwt` and `oauth.jwksUri` (where AM fetches its public keys) or `oauth.jwks` (the keys), as Gamma's Agent Identity sets an agent in JWKS mode; an agent's `scopes: []` takes away any scope it holds; an application gets the response types of the flows its `grantTypes` name (`authorization_code`, `implicit`), unless `oauth.responseTypes` names them | AM Management API |
 | `seed/am/gamma-link.yaml` | The link from Gamma to the AM domain | Gamma and AM APIs |
 | `seed/openfga/*.yaml` | OpenFGA store file (`fga store import`) | OpenFGA API |
-| `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, each of its own name; a Gamma that keeps one source of each kind stops the seed at a second), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (registered from their card, `url`, or from 4.14 (4.14.0-alpha.1 and 4.14.x) entered by hand from their `definition`; from 4.14 an agent file may name its `sponsor`, a user; on the amp-demo build and from 4.14 it may carry its `identity` and its `access` to the plan of a studio, of an MCP proxy (`mcpProxy`), or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, and from 4.14 a file that gives `access` gives an `identity` too, and its `identity` may be the `clientId` of a `provider`), Agent Identity Providers (`agent-identity-providers`, from 4.14: a `name` and its `issuerUrl`, the issuer of the identity provider as people reach it), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and a studio's `authorization`: `agentIdentityResolution` for a policy that reads the agent, the status and text of a refusal), dashboards, governance (approval rules and settings, compliance; from 4.14 the rules alone, each with its `approvers`, users or groups, its `timeToDecideSeconds` and its `timeToRunSeconds` (3600 at a create when the file gives none)); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
+| `seed/aim/<resource>/*.yaml` | Agent Management: credentials, providers, model sources (`model-sources`, each of its own name, with its `key` in a credential of the environment; a Gamma that keeps one source of each kind stops the seed at a second), models (in a model source or the manual one), the providers of an LLM proxy of `seed/apim` taken from model sources (`llm-proxies`), MCP servers, knowledge, skills, agents (registered from their card, `url`, or from 4.14 (4.14.0-alpha.1 and 4.14.x) entered by hand from their `definition`; from 4.14 an agent file may name its `sponsor`, a user; on the amp-demo build and from 4.14 it may carry its `identity` and its `access` to the plan of a studio, of an MCP proxy (`mcpProxy`), or of an API that seed/apim makes, with an `apiKey` on a plan of API keys, and from 4.14 a file that gives `access` gives an `identity` too, and its `identity` may be the `clientId` of a `provider`), Agent Identity Providers (`agent-identity-providers`, from 4.14: a `name` and its `issuerUrl`, the issuer of the identity provider as people reach it), API tools (only the `operations` listed, tailored when asked), workflow tools (an Arazzo document over APIs of `seed/apim`, its canvas and the key it sends each one whose backend asks for one, published as one MCP tool), workspaces (a component may name its own endpoint, `target`, with a price on each model: the amp-demo build takes no other), MCP proxies and studios (with their `subscriptions` and `analytics`, and a studio's `authorization`: `agentIdentityResolution` for a policy that reads the agent, the status and text of a refusal), dashboards, governance (approval rules and settings, compliance; from 4.14 the rules alone, each with its `approvers`, users or groups, its `timeToDecideSeconds` and its `timeToRunSeconds` (3600 at a create when the file gives none)); a file with `needs: NAME` is skipped while the setting NAME is empty | Gamma and Automation APIs |
 | `seed/edge/configuration.yaml` | Shared environment configuration: gateway and reactor URLs, proxy DNS domains and ordered routes, Shadow AI domains and reporting interval | Edge Management Gamma API |
 | `seed/authz/entities.yaml`, `policies/*.yaml`, `schema.yaml`, `schemas/*.yaml` | Authorization Management: what the policies are about (with `sync: access-management`, the users, groups and agents of Access Management, and with `catalog`, what the AI catalog holds), GAPL policies of each type, the schema of the editor | Gamma API |
 | `seed/k8s/*.yaml` | Kubernetes manifests: a namespace, a Secret, a `ManagementContext` for the Gravitee Kubernetes Operator. One manifest to a file, in name order | Server-side apply on the cluster of `KUBECONFIG` |
@@ -552,6 +552,14 @@ baseUrl: ${ANTHROPIC_URL}
 format: ANTHROPIC                # OPEN_AI, OPEN_AI_COMPATIBLE, GEMINI, ANTHROPIC, BEDROCK or VERTEX_AI
 auth: {type: API_KEY, headerName: x-api-key}   # NONE, API_KEY, BEARER or SERVICE_ACCOUNT; headerName for API_KEY only
 
+# seed/aim/model-sources/model-server.yaml
+name: Model server
+kind: custom                     # a provider of your own, with an OpenAI-compatible API
+baseUrl: ${MODEL_SERVER_URL}
+format: OPEN_AI_COMPATIBLE
+auth: {type: BEARER}
+key: "${MODEL_SERVER_KEY:-}"     # kept in the credential "Model server key"; empty: no key, and no auth
+
 # seed/aim/models/claude-haiku.yaml
 entityId: claude-haiku
 source: Anthropic
@@ -570,6 +578,14 @@ providers:
 
 Use the model file's `entityId` under `models`. The seed finds it in that provider's source whether Gamma stores the id
 with or without the source prefix.
+
+A source of a BEARER or API_KEY auth may give its secret, `key`: the seed keeps it in a credential of the environment,
+"<source> key" ("<source> key (<header>)" for an API_KEY), which the source names, as the console's Add models does. A `custom` source needs one to send a key, and
+its LLM proxy's provider then gives no `credentials`. Gamma stores the secret encrypted, so the Management API needs
+`api.secrets.encryption.key`, and the endpoints of the LLM proxy name it, so the gateway needs the same key and the
+`gravitee` secret provider (`api.secrets.providers`). A `key` that is empty is no key: the source is made with no auth.
+The record keeps a fingerprint of the key, never the key: another one is sent to the credential, and a credential the
+source no longer names is deleted once the source names another or none (Gamma refuses to delete one a source names).
 
 Gamma writes one endpoint for each provider, named after the id of its source: a policy that names an endpoint cannot name
 it in the API's file. A candidate of `ai-routing` leaves its `provider` empty instead, which resolves the model across every
