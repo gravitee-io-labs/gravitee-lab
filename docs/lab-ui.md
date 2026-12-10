@@ -160,7 +160,9 @@ shows how far the job is.
 - **Setups**: a setup is a shortcut. It is on when all its add-ons are, whoever turned them on, and it runs when they
   run. With only some of them on it is off and says *Partly on*. Its Stop turns its add-ons off, except those
   something else that is on uses: it says *Keeps*.
-- **Playgrounds**: one is on at a time. Starting another one stops the first, or turns it off.
+- **Playgrounds**: one is on at a time. Starting another one stops the first, or turns it off. For a seed that builds
+  the Lab's standard seeder, Start and Re-seed can use the published image for the exact sources in this checkout.
+  When there is no matching image or Docker cannot fetch it, the Lab uses the playground's local build.
 - **Jobs**: one job runs at a time. The other buttons wait and say *Wait for* the job. The Activity chip, in the menu
   while the job runs, opens its output and a *Cancel* button. An image that is not there yet is downloaded first, and each
   one shows a bar, a percentage and the bytes downloaded of its total; the title of the list adds what all of them come to
