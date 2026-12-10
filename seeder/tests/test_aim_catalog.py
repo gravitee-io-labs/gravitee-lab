@@ -72,6 +72,8 @@ class World:
         self.proxies, self.entities = {}, {}   # LLM proxies as Gamma holds them, and the APIs of API Management, by id
         self.slugged = False   # as 4.14.x: an LLM provider source gets a slug, a model in it is stored as
         # model.<slug>.<entityId>, and the credentials of an LLM proxy's provider are kept with the auth type
+        self.one_source_per_kind = True   # False as 4.14.6, which keeps several LLM provider sources of one kind
+        self.used_sources = set()   # sources an LLM proxy uses, which 4.14.6 refuses to delete
         self.mcp = {"name": "Acme Bakery MCP", "protocol": "2025-11-25", "pages": 1, "sse": False, "session": None,
                     "tools": [{"name": "get_balance", "description": "Balance", "title": "Get balance",
                                "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}},
@@ -169,7 +171,7 @@ class World:
     def create_source(self, call):
         kind = call.json["sourceKind"]
         same = next((s for s in self.sources.values() if s["sourceKind"] == kind), None)
-        if same and (kind == "manual" or kind.startswith("llm.provider.")):   # one of each: a create gives it back, unchanged
+        if same and (kind == "manual" or (self.one_source_per_kind and kind.startswith("llm.provider."))):   # one of each: a create gives it back, unchanged
             return 200, same
         source = {"id": self.new(), **call.json}
         if self.slugged and kind.startswith("llm.provider."):
@@ -183,6 +185,8 @@ class World:
         return 200, self.sources[last(call)]
 
     def delete_source(self, call):
+        if last(call) in self.used_sources:
+            return 409, {"code": "source.in_use"}
         self.sources.pop(last(call), None)
         self.items = {i: item for i, item in self.items.items() if item["sourceId"] != last(call)}
         return 204
@@ -1556,6 +1560,9 @@ class ModelSources(Catalog):
     def source(self, kind):
         return next(s for s in self.world.sources.values() if s["sourceKind"] == f"llm.provider.{kind}")
 
+    def source_named(self, name):
+        return next(s for s in self.world.sources.values() if s["definition"]["name"] == name)
+
     def test_each_is_created_of_its_kind_with_its_definition_and_recorded(self):
         self.assertEqual(self.run_seed()[:2], [("POST", "/catalog/sources"), ("POST", "/catalog/sources")])
         self.assertEqual(self.source("anthropic")["definition"], {
@@ -1626,20 +1633,98 @@ class ModelSources(Catalog):
         self.assertEqual(self.run_seed(), [])
         self.assertEqual(sorted(x["file"] for x in self.records("model-source")), ["anthropic.yaml", "local.yaml"])
 
-    def test_a_source_of_that_kind_the_seed_did_not_create_stops_the_seed_and_is_left_alone(self):
+    def test_a_source_of_that_kind_the_seed_did_not_create_is_left_alone(self):
         theirs = {"id": "theirs", "sourceKind": "llm.provider.anthropic", "definition": {"type": "llm-provider", "name": "Mine"}}
+        for one_per_kind in (True, False):
+            with self.subTest(one_per_kind=one_per_kind):
+                self.setUp()
+                self.world.one_source_per_kind = one_per_kind
+                self.world.sources["theirs"] = copy.deepcopy(theirs)
+                if one_per_kind:   # the create gives theirs back: the seed stops and records nothing of it
+                    with self.assertRaisesRegex(common.SeedError, "'Mine' and 'Anthropic' are both of kind anthropic"):
+                        self.run_seed()
+                    self.assertEqual(common.notes(aim_catalog.SECTION, "model-source"), [])
+                    self.assertNotIn("theirs", [x["id"] for x in common.created()])
+                    self.assertFalse([x for x in common.created() if x["name"] == "Anthropic"])
+                else:
+                    self.run_seed()
+                    self.assertNotEqual(self.source_named("Anthropic")["id"], "theirs")
+                self.assertEqual(self.world.sources["theirs"], theirs)
+                self.assertEqual([m for m, _ in self.platform.changes() if m in ("PUT", "DELETE")], [])
+
+    def test_a_source_of_that_kind_and_name_the_seed_did_not_create_stops_the_seed_and_is_left_alone(self):
+        self.world.one_source_per_kind = False
+        theirs = {"id": "theirs", "sourceKind": "llm.provider.anthropic", "definition": {"type": "llm-provider", "name": "Anthropic"}}
         self.world.sources["theirs"] = copy.deepcopy(theirs)
-        with self.assertRaisesRegex(common.SeedError, r"The model source llm.provider.anthropic \(Anthropic\) exists and was not created"):
+        with self.assertRaisesRegex(common.SeedError, "The model source 'Anthropic' of kind anthropic exists and was not created"):
             self.run_seed()
         self.assertEqual(self.world.sources["theirs"], theirs)
-        self.assertEqual([m for m, _ in self.platform.changes() if m in ("PUT", "DELETE")], [])
 
-    def test_two_sources_of_one_kind_stop_the_seed_before_any_call(self):
+    def test_two_sources_of_one_kind_are_two_sources_where_gamma_keeps_several(self):
+        self.world.one_source_per_kind = False
         self.seed_files({"aim/model-sources/other.yaml": ONPREM_SOURCE.replace("On-prem", "Other")})
-        self.platform.calls.clear()
+        self.run_seed()
+        self.assertNotEqual(self.source_named("On-prem")["id"], self.source_named("Other")["id"])
+        self.assertEqual(sorted(x["name"] for x in self.records("model-source")), ["Anthropic", "On-prem", "Other"])
+        self.seed_files({"aim/model-sources/other.yaml": ONPREM_SOURCE.replace("On-prem", "Other").replace("8000", "9000")})
+        self.assertEqual(self.run_seed(), [("PUT", f"/catalog/sources/{self.source_named('Other')['id']}")])
+        self.assertEqual(self.source_named("On-prem")["definition"]["baseUrl"], "http://relay:8000/ollama/v1")
+
+    def test_a_kind_already_taken_where_gamma_keeps_one_stops_the_seed_before_the_old_source_goes(self):
+        self.run_seed()
+        before, records = copy.deepcopy(self.world.sources), copy.deepcopy(common.created())
+        self.seed_files({"aim/model-sources/on-prem.yaml": ONPREM_SOURCE.replace("kind: ollama", "kind: anthropic")})
+        with self.assertRaisesRegex(common.SeedError, "'Anthropic' and 'On-prem' are both of kind anthropic"):
+            self.run_seed()
+        self.assertEqual(self.world.sources, before)
+        self.assertEqual(common.created(), records)
+        self.assertEqual(common.notes(aim_catalog.SECTION, "model-source"), [])
+
+    def test_a_source_whose_kind_changed_while_an_llm_proxy_uses_it_stops_the_seed_and_changes_nothing(self):
+        self.run_seed()
+        old = self.source("ollama")
+        self.world.used_sources.add(old["id"])
+        before, records = copy.deepcopy(self.world.sources), copy.deepcopy(common.created())
+        self.seed_files({"aim/model-sources/on-prem.yaml": ONPREM_SOURCE.replace("kind: ollama", "kind: vllm")})
+        with self.assertRaisesRegex(common.SeedError, "Gamma keeps the old one while an LLM proxy uses it"):
+            self.run_seed()
+        self.assertEqual(self.world.sources, before)
+        self.assertEqual(common.created(), records)
+        self.assertEqual(common.notes(aim_catalog.SECTION, "model-source"), [])
+
+    def test_a_source_whose_kind_changed_and_whose_create_lost_its_answer_takes_the_old_one_away_at_the_next_run(self):
+        self.world.one_source_per_kind = False
+        self.run_seed()
+        old = self.source("ollama")
+
+        def made(call):
+            self.world.create_source(call)
+            raise requests.ReadTimeout("slow")
+        self.platform.add({("POST", SCOPE + "/catalog/sources"): made})
+        self.seed_files({"aim/model-sources/on-prem.yaml": ONPREM_SOURCE.replace("kind: ollama", "kind: vllm")})
+        with self.assertRaises(common.SeedError):
+            self.run_seed()
+        self.assertIn(old["id"], self.world.sources)
+        self.platform.add({("POST", SCOPE + "/catalog/sources"): self.world.create_source})
+        self.run_seed()
+        new = self.source("vllm")
+        self.assertNotIn(old["id"], self.world.sources)
+        self.assertEqual(self.world.named("model", "gemma")["sourceId"], new["id"])
+        self.assertEqual(sorted((x["name"], x["id"]) for x in self.records("model-source")),
+                         [("Anthropic", self.source("anthropic")["id"]), ("On-prem", new["id"])])
+        self.assertEqual(self.run_seed(), [])
+
+    def test_two_files_of_one_source_name_stop_the_seed_before_any_call(self):
+        self.seed_files({"aim/model-sources/zz.yaml": ONPREM_SOURCE.replace("8000", "9000")})
+        with self.assertRaisesRegex(common.SeedError, "on-prem.yaml and zz.yaml both give the model source 'On-prem'"):
+            aim_catalog.model_sources()
+
+    def test_two_sources_of_one_kind_stop_the_seed_where_gamma_keeps_one(self):
+        self.seed_files({"aim/model-sources/other.yaml": ONPREM_SOURCE.replace("On-prem", "Other")})
         with self.assertRaisesRegex(common.SeedError, "'On-prem' and 'Other' are both of kind ollama"):
-            aim_catalog.seed_model_sources(None)
-        self.assertEqual(self.platform.calls, [])
+            self.run_seed()
+        self.assertEqual(common.notes(aim_catalog.SECTION, "model-source"), [])
+        self.assertFalse([x for x in common.created() if x["name"] == "Other"])
 
     def test_what_gamma_does_not_take_stops_the_seed_before_any_call(self):
         for text, why in ((ANTHROPIC_SOURCE.replace("format: ANTHROPIC", "format: CLAUDE"), "format 'CLAUDE' is not one of"),

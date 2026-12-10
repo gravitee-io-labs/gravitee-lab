@@ -62,7 +62,7 @@ A model-sources file names a source of models and how they are reached; a models
 goes into it, any other into the manual source:
 
     name: Anthropic           # what the console shows
-    kind: anthropic           # the source is llm.provider.<kind>: Gamma keeps one source of each kind in an environment
+    kind: anthropic           # the source is llm.provider.<kind>, one of Gamma's templates
     baseUrl: ${ANTHROPIC_URL}
     format: ANTHROPIC         # OPEN_AI, OPEN_AI_COMPATIBLE, GEMINI, ANTHROPIC, BEDROCK or VERTEX_AI
     auth: {type: API_KEY, headerName: x-api-key}   # NONE, API_KEY (with its header), BEARER or SERVICE_ACCOUNT
@@ -488,7 +488,7 @@ def model_sources():
     """The model sources the files give, by name, each with the name of its file (`file`), and the setting each one that is
     skipped (`needs`) waits for, by name: a model or a provider that names one is skipped too, rather than seeded elsewhere.
     check() reads them before any module changes anything."""
-    found, skipped, kinds = {}, {}, {}
+    found, skipped = {}, {}
     for path in files("aim", "model-sources"):
         spec = load(path)
         name = spec.get("name", path.stem)
@@ -512,10 +512,8 @@ def model_sources():
             raise SeedError(f"The model source '{name}': an API_KEY auth names the header of the key (headerName)")
         if auth["type"] != "API_KEY" and "headerName" in auth:
             raise SeedError(f"The model source '{name}': only an API_KEY auth names a header, a {auth['type']} one does not")
-        if spec["kind"] in kinds:   # a create of a second source of a kind gives back the first one
-            raise SeedError(f"The model sources '{kinds[spec['kind']]}' and '{name}' are both of kind {spec['kind']}: "
-                            "Gamma keeps one source of each kind in an environment")
-        kinds[spec["kind"]] = name
+        if name in found:   # models and LLM proxies name a source by its name
+            raise SeedError(f"{found[name]['file']} and {path.name} both give the model source '{name}'")
         found[name] = {**spec, "file": path.name}
     return found, skipped
 
@@ -529,11 +527,18 @@ def source_definition(spec):
             "authMethod": spec["auth"]}
 
 
-def find_model_source(aim, spec):
-    """The source of the seed of that kind, with its record, (None, None) when there is none. It is looked up by its kind,
-    not its name: Gamma keeps one source of each kind, and a create of another answers with the one it has, unchanged."""
-    rows = aim.rows("/catalog/sources", CATALOG, sourceKind=source_kind(spec))
-    return own("model-source", rows, f"The model source {source_kind(spec)} ({spec['name']})", spec["name"])
+def find_model_source(aim, spec, rows=None):
+    """The source of the seed of that kind, with its record, (None, None) when there is none: the one the record holds for
+    this file or this name, so that a source renamed is found, else the one of this name. Another source of the kind is none
+    of its business."""
+    rows = aim.rows("/catalog/sources", CATALOG, sourceKind=source_kind(spec)) if rows is None else rows
+    mine = {x["id"]: x for x in common.created() if (x["product"], x["kind"]) == (SECTION, "model-source")
+            and (x.get("file") == spec["file"] or x["name"] == spec["name"])}
+    found = next((row for row in rows if row["id"] in mine), None)
+    if found:
+        return found, mine[found["id"]]
+    named = [row for row in rows if row["definition"].get("name") == spec["name"]]
+    return own("model-source", named, f"The model source '{spec['name']}' of kind {spec['kind']}", spec["name"])
 
 
 def existing_source(aim, spec):
@@ -552,17 +557,24 @@ def seed_model_sources(aim):
         log(SECTION, f"Skipped {name}: {needs} is not set")
     for name, spec in sources.items():
         kind, definition, file = source_kind(spec), source_definition(spec), spec["file"]
-        found, ours = find_model_source(aim, spec)
+        # What this file or this name made before, read before the lookup, which may record a source under the same name
+        old = [x for x in common.created() if (x["product"], x["kind"]) == (SECTION, "model-source")
+               and (x["name"] == name or x.get("file") == file)]
+        rows = aim.rows(PATHS["model-source"], CATALOG, sourceKind=kind)
+        found, ours = find_model_source(aim, spec, rows)
         if found is None:
-            # The one this file or this name made before, of another kind, goes: its models are made again in the new one
-            for x in [x for x in common.created() if (x["product"], x["kind"]) == (SECTION, "model-source")
-                      and (x["name"] == name or x.get("file") == file)]:
-                drop_model_source(aim, x)
             with common.making(SECTION, "model-source", LABELS["model-source"], name, missing=True, file=file):
                 made = aim.post(PATHS["model-source"], json={"sourceKind": kind, "definition": definition}).json()
+                taken = next((row for row in rows if row["id"] == made["id"]), None)
+                if taken:   # a Gamma that keeps one source of each kind answers a create of a second with the first, unchanged
+                    common.unmade(SECTION, "model-source", name)
+                    raise SeedError(f"The model sources '{taken['definition'].get('name')}' and '{name}' are both of kind "
+                                    f"{spec['kind']}: this Gamma keeps one source of each kind in an environment")
+                retire_sources(aim, old, name, spec, made["id"], made=True)
                 record(SECTION, "model-source", LABELS["model-source"], name, made["id"], file=file)
             say("model-source", "created", name)
             continue
+        retire_sources(aim, old, name, spec, found["id"])   # one of another kind an earlier seed left, when it lost an answer
         if {k: v for k, v in found["definition"].items() if k != "slug"} == definition:   # 4.14.x adds a slug of its own
             if ours.get("file") != file:   # a file renamed: the record follows, so a later change of kind finds it
                 record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
@@ -575,9 +587,29 @@ def seed_model_sources(aim):
         say("model-source", "updated", name)
 
 
+def retire_sources(aim, old, name, spec, kept, made=False):
+    """The sources of these records but `kept`, made before by this file or this name with another kind, deleted with their
+    models, which are made again in `kept`. When Gamma refuses, the source `made` now goes too, so that the record and the
+    platform still agree."""
+    for x in old:
+        if x["id"] == kept:
+            continue
+        try:
+            drop_model_source(aim, x)
+        except HttpError as e:
+            if made:
+                aim.delete(f"{PATHS['model-source']}/{kept}")
+                common.unmade(SECTION, "model-source", name)
+            if e.status == 409:   # 4.14.6: a source that an LLM proxy uses cannot be deleted
+                raise SeedError(f"The model source '{x['name']}' became '{name}', of kind {spec['kind']}, and Gamma keeps "
+                                "the old one while an LLM proxy uses it: delete what the playground created, then seed it "
+                                "again") from e
+            raise
+
+
 def drop_model_source(aim, x):
-    """A model source of the seed, deleted with its models (Gamma deletes them with it, even one an LLM proxy uses), each
-    record dropped as its object goes."""
+    """A model source of the seed, deleted with its models (Gamma deletes them with it), each record dropped as its object
+    goes. 4.14.6 refuses (409) to delete one that an LLM proxy uses."""
     aim.delete(f"{PATHS['model-source']}/{x['id']}")
     common.forget(x, *[m for m in common.created() if (m["product"], m.get("modelSource")) == (SECTION, x["id"])])
 
