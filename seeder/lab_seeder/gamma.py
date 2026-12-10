@@ -103,6 +103,7 @@ class Gamma:
         aim, authz,     the Gamma modules of the environment (/gamma/.../modules/<name>)
         platform, edge
         observability   the dashboards and logs (/gamma/.../observability, not under /modules)
+        environment     what Gamma keeps of the environment, outside the modules (/gamma/.../credentials)
     """
 
     def __init__(self):
@@ -115,6 +116,7 @@ class Gamma:
         self.org_v1 = self._client(management, f"/management/organizations/{self.org}")
         self.automation = self._client(setting("AIM_AUTOMATION_URL", management), f"/automation{self.scope}")
         self.observability = self._client(self.gamma_url, f"/gamma{self.scope}/observability")
+        self.environment = self._client(self.gamma_url, f"/gamma{self.scope}")
         self.aim, self.authz, self.platform, self.edge = (self._client(self.gamma_url, f"/gamma{self.scope}/modules/{name}")
                                                           for name in ("aim", "authz", "platform", "edge"))
 
