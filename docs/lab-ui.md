@@ -98,9 +98,12 @@ Docker Desktop*, *Reconnect* when Docker Desktop lost the distribution (it does 
 Desktop* to turn on the distribution in its WSL integration. The lines are asked again every few seconds while the step shows, so a
 fix turns its line right by itself.
 
+On startup, the Lab UI tries to start Docker Desktop on macOS and WSL 2 when the local daemon is stopped. On a Mac without
+Docker Desktop, it can open OrbStack.
+
 It is the first step of *Welcome to Gravitee Lab*. A line in red keeps the platform from starting: until it is fixed, *Continue*
 and the steps after it wait. The notice that Docker is not reachable or not ready, and the one about Docker's memory, open it with
-*Check your machine*. The Lab UI starts whatever the machine lacks: the page says it, where the terminal stopped before.
+*Check your machine*.
 
 ## On, off and running
 
