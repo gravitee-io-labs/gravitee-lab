@@ -31,7 +31,7 @@ another statement leaves the policy in the console's Code view only.
 What is there and the seed did not create is an error: it is never taken over. An entity someone imported from the same
 catalog entry in the console is the one exception: it is what the seed would make, so it is left as it is and not recorded.
 What the seed created is put back as the files say, a policy someone edited or undeployed as well as an entity whose
-attributes changed; what is right is not saved.
+attributes changed; what is right is not saved. A policy it created that no file names any more is deleted.
 The entities of a file are sent in one request, and only those that are missing or differ. They are recorded once for their
 source, with their ids in the order they were saved, so that a removal deletes what points at another first.
 
@@ -115,8 +115,13 @@ def seed():
     put_entities(api, spec)
     groups = synced_groups(api, spec.get("sync"))
     policies = {p["entityId"]: p for p in api.rows("/policies", LISTS)}
-    for path in files("authz", "policies"):
-        policy(api, load(path), slug, policies, groups)
+    kept = {policy(api, load(path), slug, policies, groups) for path in files("authz", "policies")}
+    for x in created():
+        if (x["product"], x["kind"]) == (SECTION, "policy") and x["id"] not in kept:
+            api.delete(PATHS["policy"].format(quote(x["id"], safe="")))
+            controls.touched()
+            forget(x)
+            log(SECTION, f"✓ Deleted policy '{x['name']}': the seed no longer names it")
 
 
 def server_slug(gamma, name):
@@ -664,6 +669,7 @@ def policy(api, spec, slug, policies, groups=None):
         api.post(f"/policies/{current['id']}/disable")
         controls.touched()
         log(SECTION, "  ✓ Taken out of service: the console shows it Disabled")
+    return current["id"]
 
 
 # --- Schemas --------------------------------------------------------------------------------

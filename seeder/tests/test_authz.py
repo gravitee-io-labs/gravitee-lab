@@ -430,6 +430,29 @@ class Authorization(Case):
         self.assertEqual([c for c in self.platform.changes() if c[0] == "POST"][0], ("POST", AUTHZ + "/policies"))
         self.assertEqual(len(self.world.policies), 10)
 
+    def test_a_policy_the_seed_made_that_no_file_names_any_more_is_deleted_and_only_it(self):
+        self.seeded()
+        for id, name in (("old", "Public tools for all"), ("theirs", "Someone's own")):
+            self.world.policies[id] = {"id": id, "name": name, "status": "DEPLOYED", "entityId": "policy." + authz.slugify(name),
+                                       "policyText": "permit (principal, action, resource);"}
+        common.record("authz", "policy", "access rules", "Public tools for all", "old")
+        controls.reset()
+        authz.seed()
+        self.assertEqual(self.platform.changes(), [("DELETE", f"{AUTHZ}/policies/old")])
+        self.assertTrue(controls._changed, "the gateway has the removal to pick up")
+        self.assertEqual(sorted(p["name"] for p in self.world.policies.values()), sorted([*POLICIES, "Someone's own"]))
+        self.assertEqual(sorted(x["name"] for x in common.created() if x["kind"] == "policy"), sorted(POLICIES))
+        self.assertIn("✓ Deleted policy 'Public tools for all': the seed no longer names it", self.output())
+
+    def test_a_policy_recorded_under_a_name_its_file_spells_otherwise_is_the_files_and_is_kept(self):
+        self.seeded()
+        policy = self.by_name("Public tools for everyone signed in")
+        common.forget(*[x for x in common.created() if x["id"] == policy["id"]])
+        common.record("authz", "policy", "access rules", "Public tools for Everyone signed in", policy["id"])
+        authz.seed()
+        self.assertEqual(self.platform.changes(), [])
+        self.assertIn(policy["id"], self.world.policies)
+
     def test_an_entity_whose_attributes_changed_is_put_back_and_a_deleted_one_is_made_again(self):
         self.seeded()
         self.world.entities["alice"]["attributes"]["accounts"] = ["ACC-9999"]
