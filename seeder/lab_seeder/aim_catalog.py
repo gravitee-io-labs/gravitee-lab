@@ -375,7 +375,9 @@ def seed_item(aim, kind, spec, name, body, source, **extra):
             record(SECTION, kind, LABELS[kind], name, found["id"], source=spec["source"], digest=digest, **extra)
     elif ours.get("digest") != digest:
         metadata = {**(found.get("metadata") or {}), **body.get("metadata", {})}
-        aim.put(f"{PATHS[kind]}/{found['id']}", json={**body, **({"metadata": metadata} if metadata else {})})
+        # A replace stores the owner it names, and an agent from a card or by hand cannot go without one (400)
+        owner = {"ownerId": found["ownerId"]} if found.get("ownerId") else {}
+        aim.put(f"{PATHS[kind]}/{found['id']}", json={**owner, **body, **({"metadata": metadata} if metadata else {})})
         if ours["name"] != name:   # renamed: its record goes under the new name
             common.forget(ours)
         record(SECTION, kind, LABELS[kind], name, found["id"], source=spec["source"], digest=digest, **extra)
