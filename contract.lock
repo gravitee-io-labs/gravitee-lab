@@ -1,4 +1,4 @@
-contract 12
+contract 13
 contract_min 1
 core.service alert-engine health=yes networks=internal since=1
 core.service am-gateway port=8092 health=yes networks=edge,internal since=1
@@ -101,6 +101,7 @@ seed.folder aim/api-tools since=1
 seed.folder aim/credentials since=1
 seed.folder aim/dashboards since=1
 seed.folder aim/governance since=1
+seed.folder aim/guardrails since=13
 seed.folder aim/knowledge since=1
 seed.folder aim/llm-proxies since=7
 seed.folder aim/mcp-proxies since=1

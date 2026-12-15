@@ -220,7 +220,7 @@ class Modules(Seed):
         self.assertEqual(self.main(), 0)
         self.assertEqual([name for _, name in self.order],
                          ["openfga", "am", "apim", "apim_portal", "edge", "am_link", "aim_catalog", "aim_workspaces", "aim_proxies",
-                          "aim_agents", "aim_governance", "authz", "aim_dashboards", "k8s"])
+                          "aim_agents", "aim_governance", "aim_guardrails", "authz", "aim_dashboards", "k8s"])
 
     def test_the_gamma_modules_to_fill_follow_the_folders_of_the_seed(self):
         self.assertEqual(seed.gamma_modules(), set())
