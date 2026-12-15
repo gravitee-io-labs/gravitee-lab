@@ -385,16 +385,27 @@ class Playgrounds(Case):
         gateway.update(raw_image="graviteeio/apim-gateway:${APIM_VERSION:-4.12.20}", tag="amp-demo-latest")
         playground = {"requires": {"images": {"APIM_VERSION": "4.13.0-alpha.3"}},
                       "tested": [{"APIM_VERSION": "4.13.0-alpha.3"}]}
-        # Its start offers the versions it was tested with: a line of what the start does (_offered), as when it must go there
-        self.assertEqual(list(playgrounds._image_checks(self.project, playground)), [])
-        self.assertEqual([(row["have"], row["to"]) for row in playgrounds._offered(self.project, playground)],
+        # Not known: a line that says it, and the versions it was tested with; its start keeps the versions saved
+        self.assertEqual(list(playgrounds._image_checks(self.project, playground)), [
+            {"name": "API Management 4.13.0-alpha.3", "state": "warn", "detail": "Not tested: amp-demo-latest",
+             "help": "Tested with 4.13.0-alpha.3", "variable": "APIM_VERSION"}])
+        self.assertEqual(playgrounds._offered(self.project, playground), [])
+        # Its record says it fails on them: its start offers the versions it was tested with, a line of what the start does
+        failed = {**playground, "results": [{"versions": {"APIM_VERSION": "amp-demo-latest"}, "result": "fails", "date": "2026-12-15"}]}
+        self.assertEqual(list(playgrounds._image_checks(self.project, failed)), [])
+        self.assertEqual([(row["have"], row["to"]) for row in playgrounds._offered(self.project, failed)],
                          [("amp-demo-latest", "4.13.0-alpha.3")])
+        # With nothing it worked on to go to, the line says what failed and when
+        lost = {**failed, "tested": []}
+        self.assertEqual([(one["detail"], one["help"]) for one in playgrounds._image_checks(self.project, lost)],
+                         [("Fails: amp-demo-latest", "Failed on APIM_VERSION amp-demo-latest (2026-12-15). Choose a release on the Images page")])
         gateway["tag"] = "4.13.0-alpha.3"
         self.assertEqual(list(playgrounds._image_checks(self.project, playground))[0]["state"], "ok")
         self.assertEqual(playgrounds._offered(self.project, playground), [])
-        # An image it asks no minimum of is offered too
+        # An image it asks no minimum of is said too
         gateway["tag"] = "latest"
-        self.assertEqual(list(playgrounds._image_checks(self.project, {"requires": {}, "tested": [{"APIM_VERSION": "4.13.0-alpha.3"}]})), [])
+        self.assertEqual([one["detail"] for one in playgrounds._image_checks(self.project, {"requires": {}, "tested": [{"APIM_VERSION": "4.13.0-alpha.3"}]})],
+                         ["Not tested: latest"])
 
     def test_a_license_needed_for_a_part_of_the_guide_says_which(self):
         # ACME Hello needs one for its authorization step only: its check says so, the whole of it when one is

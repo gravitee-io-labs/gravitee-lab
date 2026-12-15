@@ -367,6 +367,17 @@ class Copying(Base):
         self.assertIn("../../../fixture/addons/echo/compose.yml", self.local("addons/scratch/compose.yml").read_text(),
                       "alone, what used the original still does")
 
+    def test_the_copy_of_a_playground_leaves_the_record_of_what_its_catalog_found_and_nothing_else_of_that_name(self):
+        for kind, uid in (("playground", "shop"), ("addon", "echo")):
+            folder = paths.ROOT / paths.unit_folder(kind, uid)
+            for path in (folder, folder / "data"):
+                path.chmod(0o755) if path.exists() else path.mkdir()
+                (path / paths.RESULTS).write_text('{"results": []}\n')
+            moving.copy(kind, uid)
+            mine = self.local(f"{kind}s/{uid}")
+            self.assertEqual(((mine / paths.RESULTS).exists(), (mine / "data" / paths.RESULTS).exists()), (kind == "addon", True),
+                             "the copy is the person's to change: a playground's record stays with its catalog")
+
     def test_with_what_uses_it_the_users_are_copied_and_include_the_copy(self):
         moving.copy("addon", "echo", users=True)
         self.assertIn("../echo/compose.yml", self.local("addons/echo-core/compose.yml").read_text())

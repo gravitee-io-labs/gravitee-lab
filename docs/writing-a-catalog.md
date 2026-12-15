@@ -196,29 +196,36 @@ pull requests that change that unit, never an unrelated one, and the night finds
 databases once for each architecture of the job, which adds about a minute; the scan of an image takes seconds. `make ci` runs the same
 scan on your machine.
 
-`catalog.py new --with e2e` adds `e2e.yml`, the end-to-end run, which needs a license, and `versions.yml`, which keeps what each
-playground says it was tested with up with Gravitee's releases. When the standard moves, `catalog.py upgrade` brings the new
+`catalog.py new --with e2e` adds `e2e.yml`, the end-to-end run, which needs a license, and `versions.yml`, which tries each
+playground on Gravitee's releases and keeps what it found. When the standard moves, `catalog.py upgrade` brings the new
 workflows in as a reviewed pull request.
 
 ### Gravitee versions
 
-Every 30 minutes `versions.yml` tries each playground on the releases of Gravitee it does not say it was tested with yet: the newest
+Every 30 minutes `versions.yml` tries each playground on the releases of Gravitee its record holds no result of yet: the newest
 release of each of the five newest minor versions, and a pre-release above them all, once every image that version starts has it
 (Gravitee publishes the images of a release one after the other). A version below what the playground requires (`requires.images`)
-is never tried, nor a set it has already, nor a playground whose sets are builds of its own (`amp-demo-latest`, a registry other
-than Docker Hub's). Each one starts on a machine with no lab, with the license, as the end-to-end run does.
+is never tried, nor a playground whose sets are builds of its own (`amp-demo-latest`, a registry other than Docker Hub's). Each one
+starts on a machine with no lab, with the license, as the end-to-end run does. A set that fails within 25 minutes is tried once more
+in its job, so that a passing failure is not recorded.
 
-What works is written in the playground's `tested`: a newer release replaces the set of its minor version, a minor version that
-falls out of the five newest goes, and a pre-release goes once a release of its minor version is there. The workflow commits that to
-`main` and tags it as the next patch version, so that every Lab sees it at its next check.
+Every result goes in the playground's record, `playgrounds/<id>/results.json`, one entry for each set: *works*, *fails* or *not
+tried* (a version the seeder of the Lab does not know yet, a login only a person can give), with the date, the run, the playground's
+files and the Lab it was had on. A set is not tried again while the playground's folder and the Lab are the ones of its result:
+change the playground, or move the catalog to a newer Lab, and the next run tries again the newest releases and the sets of releases
+of its `tested`. Every Lab installs the record with the playground and judges the images saved against every set it worked on
+([Tested versions](playgrounds.md#tested-versions)): someone who stays on an older release keeps a tested playground.
 
-Every set it tries, working or not, goes in the catalog's matrix, `docs/compatibility.md` (its data is `docs/compatibility.json`), with
-the date and, for a set that fails, its run. A set that fails opens an issue labeled `versions` for its playground and minor version of
-Gravitee (*Northwind Travel does not work on Gravitee 4.14*), or comments on the one that is open, and a set of that minor version that works
-closes it. A set that failed is not tried again while the playground's folder and the Lab are the ones it failed on: change the
-playground, or move the catalog to a newer Lab, and the next run tries it again. A run whose plan or record fails, on the network for
-instance, opens the issue *The workflow Gravitee versions did not finish*, besides those of the sets that failed, and the next run that
-finishes closes it.
+The playground's `tested` keeps the newest set of each line that works, which the end-to-end run of a pull request tries again, and
+the sets written by hand: a set that fails leaves it, and the newest of its line that works takes its place. A minor version that
+falls out of the five newest goes from `tested`, never from the record, and a pre-release goes once a release of its minor version is
+there. The workflow commits the record and the file to `main`, and tags them as the next patch version when a set works or fails
+where it did not, so that every Lab sees it at its next check. The page `docs/compatibility.md` says every record.
+
+A set that fails opens an issue labeled `versions` for its playground and minor version of Gravitee (*Northwind Travel does not
+work on Gravitee 4.14*), or comments on the one that is open, and a set of that minor version that works closes it. A set not tried
+opens none. A run whose plan or record fails, on the network for instance, opens the issue *The workflow Gravitee versions did not
+finish*, besides those of the sets that failed, and the next run that finishes closes it.
 
 The commit and the tag go past the rules of `main` and of the tags with a deploy key: the rulesets of the standard let a deploy key
 through, and two more, `history.json` and `tag-history.json`, which no deploy key passes, keep it from deleting or rewriting `main`

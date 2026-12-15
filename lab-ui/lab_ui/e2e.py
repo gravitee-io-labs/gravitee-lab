@@ -11,7 +11,7 @@ Versions: a playground says the sets of versions it was tested with (`x-gravitee
 it, the lab runs on the defaults of the core.
 
 Exit code: 0 it works, 1 it does not, 2 it cannot be tried here (no lab-free machine, no usable license, a setting only a
-person can give): said, never taken for a pass.
+person can give, a version of Gravitee the seeder of this Lab does not know yet): said, never taken for a pass.
 
 The second half of the module is the plan CI makes for a change of the engine before it tries anything: the canary the default
 catalog names in `catalog.yml` when the change touches what every item shares, or the items a person named, and the jobs of each
@@ -54,6 +54,9 @@ NAME_LIMIT = 200    # characters of an item named on a command line
 # start that would switch them), a registry that needs a login
 UNABLE = re.compile(r"Needs settings|Needs a license|Not in the license|License expired|The license|Would also change|"
                     r"Not logged in")
+# What a seed says of a version of Gravitee its seeder does not know yet (seeder/lab_seeder/versions.py): this Lab cannot try it, a later
+# one may. A version is not taken to fail for it
+UNSEEDED = re.compile(r"neither a release nor a build the seeder knows")
 # What a container may be once started and settled: up, or a one-shot that ended well
 UP = {"running", "healthy", "done"}
 # What a set of versions may name: a setting in capitals that says the version, the tag, the registry, the image, the repository or
@@ -281,7 +284,8 @@ class Run:
                 self.cancel(job["id"])
                 raise
             if not done["ok"]:
-                raise Failed(done.get("error") or "the start failed")
+                error = done.get("error") or "the start failed"
+                raise (Unable if UNSEEDED.search(error) else Failed)(error)
 
     def cancel(self, jid):
         """Cancels the job as its button does, and waits for it to end: its command ends with it."""

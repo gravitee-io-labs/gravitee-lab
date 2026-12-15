@@ -32,7 +32,8 @@ PLAYGROUND_KEYS = ("tags", "duration", "first_start", "source", "chapters", "gui
                    "apps")
 APPLY = "Apply needed"   # what runs behind what is saved, as a row says it
 NEWER = "Needs newer versions"   # a playground whose images are older than it needs
-UNTESTED = "Not tested with these versions"   # a playground whose images are not those it was tested with
+UNTESTED = "Not tested with these versions"   # a playground not known to work on its images: it starts on them as they are
+FAILS = "Fails with these versions"   # a playground its catalog's record says fails on its images: its start offers others
 SETTINGS = "Needs settings"   # what lacks a required setting, or brings an add-on that does
 # Why what needs a license cannot have it, as its tooltip says it
 UNUSABLE = {"unreadable": "The license cannot be read", "invalid": "The license is not signed by GraviteeSource"}
@@ -470,8 +471,9 @@ def _note(c, unit, state, on, is_up, plan, failure, services, offer=None):
     if plan and plan.get("switch"):
         return {**_said(NEWER, "warn", layers.too_old(c["project"], unit), target={"kind": "image", "id": None}),
                 "note_causes": _switch_causes(*layers.switch_rows(c["project"], plan["switch"]))}
-    if offer:
-        return {**_said(UNTESTED, "warn", target={"kind": "image", "id": None}), "note_causes": _switch_causes(offer.get("versions", []), offer.get("goes_back", []))}
+    verdict = _verdict(c, unit, plan)
+    if verdict:
+        return _verdict_note(verdict, offer)
     # A locked on file is said once, in the banner: it is not the note of every row that could start
     if plan and plan["do"] == "start" and plan["blocked"] and plan["blocked"] != c["state"]["locked"]:
         # A playground on images older than it needs: a short label, the versions it needs in its explanation
@@ -528,6 +530,27 @@ def _switch_causes(forward, back):
     """The causes of a note about a switch of versions: each image as it is and as it was tested, `older` when it goes back."""
     return [{"kind": "switch", "services": [row["component"]], "have": row["have"], "to": row["to"], "older": row in back}
             for row in forward + back]
+
+
+def _verdict(c, unit, plan):
+    """What a playground about to start is not known to work on, or fails on (tested.untested); None for one that works on its
+    images, and for anything else: one whose start waits, for the license too (its note says that first)."""
+    if unit["kind"] != "playground" or not plan or plan["do"] != "start" or plan["blocked"] or _license_block(c, unit):
+        return None
+    return tested.untested(c["project"], unit)
+
+
+def _verdict_note(verdict, offer):
+    """The note of a playground that fails on its images (`fails`, in the error tone: its start offers the versions in `offer`) or
+    is not known to work on them (no tone: it starts on them). Its causes are each image as it is and as it is in the set it
+    worked on nearest to them; an image no set names a version of is not one of them."""
+    if offer:
+        causes = _switch_causes(offer.get("versions", []), offer.get("goes_back", []))
+    else:
+        causes = [{"kind": "switch", "services": [one["name"]], "have": one["have"], "to": one["tested"], "older": one["goes_back"],
+                   "keeps": True} for one in verdict["images"] if one["tested"]]
+    fails = bool(verdict.get("fails"))
+    return {**_said(FAILS if fails else UNTESTED, "err" if fails else "", target={"kind": "image", "id": None}), "note_causes": causes}
 
 
 def _offer(c, uid, unit, plan):

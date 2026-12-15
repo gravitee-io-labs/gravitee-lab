@@ -689,6 +689,41 @@ def _guides(ids, stubs):
     return found
 
 
+OUTCOMES = ("works", "fails", "not tried")   # what a result of a playground's record says (paths.RESULTS)
+
+
+def _result(one):
+    """Whether an entry of a playground's record reads as one: the set of versions tried, as {variable: version}, how it went
+    (OUTCOMES) and the day, each a text; the files, the Lab and the run it was had on, when there, too."""
+    return isinstance(one, dict) and isinstance(one.get("versions"), dict) and bool(one["versions"]) \
+        and all(isinstance(key, str) and isinstance(value, str) for key, value in one["versions"].items()) \
+        and one.get("result") in OUTCOMES and isinstance(one.get("date"), str) \
+        and all(isinstance(one[key], str) for key in ("files", "lab", "run") if key in one)
+
+
+def _results(ids, stubs, report):
+    """The record of each playground that has one (paths.RESULTS): its entries, each a set of versions tried and how it went. A
+    stub's is not read. A record that is not JSON, or not {"results": [entry]}, is said to `report(pid, path, message)` and read as
+    none: the playground is then judged on its own `tested`."""
+    found = {}
+    for pid in ids:
+        if paths.unit_file("playground", pid) in stubs:
+            continue
+        path = paths.unit_results("playground", pid)
+        text, why = _read(path)
+        if why == "missing":
+            continue
+        try:
+            entries = json.loads(text)["results"] if why is None else None
+        except (ValueError, KeyError, TypeError):
+            entries = None
+        if not isinstance(entries, list) or not all(map(_result, entries)):
+            report(pid, path, "Cannot be read: a record of results is {\"results\": [{versions, result, date}]}")
+            continue
+        found[pid] = entries
+    return found
+
+
 def _contract(core):
     """What the core says of the level of everything units rely on: {contract, contract_min, seeder_image}. A level
     that is no whole number from 1 is 1, as is one the core does not carry."""
@@ -760,10 +795,18 @@ def gather():
         elif problem:
             problems.append(problem)
     plain = {file for file in unit_files if file in raw and tiers[file] == "local" and not reach.get(file, {}).get("missing")}
+
+    def report(pid, path, message):   # a file of a playground: the catalog's when the playground is, as above
+        if tiers.get(paths.unit_file("playground", pid)) in JUDGED:
+            catalog_problems.setdefault(resolve.target_of(paths.unit_file("playground", pid))[0], []).append(
+                {"file": path, "display": path.split("/", 3)[3], "message": message})
+        else:
+            problems.append({"file": path, "message": message})
     own_configs = {path: found["own_config"] for path, found in loaded.items() if found.get("own_config") is not None}
     # what a catalog's unit is judged against, and a unit of this machine read alone for its notes
     core, core_error = _core_config() if judged or own_configs else (None, None)
     by_kind = {kind: [found[1] for found in map(paths.unit_of, unit_files) if found and found[0] == kind] for kind in KINDS}
+    results = _results(by_kind["playground"], stubs, report)
     catalogs = registry.inputs()
     return {"raw": raw, "license_usable": _usable(raw),
             "includes": {path: _direct(path, screen) for path in raw},
@@ -771,6 +814,7 @@ def gather():
             "resolved": _resolved(raw, problems, plain),
             "environ": dict(os.environ), "env": _env_values(),
             "guides": _guides(by_kind["playground"], stubs),
+            "results": results,
             "seeds": {pid: _seed_names(pid, tiers.get(paths.unit_file("playground", pid)) in JUDGED)
                       for pid in by_kind["playground"]},
             "uses": {pid: _seed_uses(pid, tiers.get(paths.unit_file("playground", pid)) in JUDGED)
@@ -1097,6 +1141,8 @@ def _playground(uid, inputs, core_names, problems):
             "tags": meta.get("tags") or [], "source": meta.get("source"),
             "duration": meta.get("duration"), "first_start": meta.get("first_start"),
             "requires": meta.get("requires") or {}, "tested": meta.get("tested") or [],
+            # What the workflow Gravitee versions of its catalog found, set by set: what it worked on besides `tested`
+            "results": inputs.get("results", {}).get(uid, []),
             "accounts": _accounts(uid, meta.get("accounts") or [], inputs),
             # Its UIs next to the guide, in order: services, each shown by its first console
             "consoles": meta.get("consoles") or [],

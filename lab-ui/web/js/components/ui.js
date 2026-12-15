@@ -663,11 +663,13 @@ const footOf = ([first, ...others]) => {
   return typeof foot === "function" ? foot(first) : foot;
 };
 // A switch of versions is each image as it is and as it was tested; its foot says what Start does: goes to them when the ones saved are too
-// old, offers them when they only differ
+// old, offers them when the playground fails on the ones saved, keeps the ones saved when it is only not known to work on them (`keeps`)
 const SWITCH = { columns: ["Current", "Tested"], goes: "Start goes to the versions it was tested with, or choose others on the Images page.",
-  offers: "Start offers the versions it was tested with, or choose others on the Images page." };
+  offers: "Start offers the versions it was tested with, or choose others on the Images page.",
+  keeps: "Start keeps the current versions, or choose others on the Images page." };
+const switchFoot = (x) => (x.action?.offer ? SWITCH.offers : x.note_causes[0].keeps ? SWITCH.keeps : SWITCH.goes);
 const needCard = (x) => (x.note_causes[0]?.kind === "switch"
-  ? { title: x.note, columns: SWITCH.columns, rows: [{ lines: x.note_causes.map(causeLine) }], foot: x.action?.offer ? SWITCH.offers : SWITCH.goes }
+  ? { title: x.note, columns: SWITCH.columns, rows: [{ lines: x.note_causes.map(causeLine) }], foot: switchFoot(x) }
   : { title: x.note, rows: [{ lines: x.note_causes.flatMap(causeLines) }], foot: footOf(x.note_causes) });
 // ... for whoever says that note elsewhere (the gateway of an environment that the add-on runs): null for a note without causes of that
 // kind (what runs behind what is saved has its own card)

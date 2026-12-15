@@ -320,9 +320,14 @@ def _license_lines(project, containers, result, needed):
     return [_line("License", "ok", "Every feature used is included")]
 
 
-def _tested_help(one):
-    """What to do about an image it was not tested with: the version it was tested with, else any release."""
-    return f"Tested with {one['tested']}" if one["tested"] else "Choose a release on the Images page"
+def _tested_help(one, verdict):
+    """What to do about an image it is not known to work on: the version it worked on, else any release; what failed first, when
+    its catalog's record says it fails on these versions or on a version on the way to them (layers.untested)."""
+    failed = verdict.get("fails") or verdict.get("cause")
+    said = f"Failed on {', '.join(f'{key} {value}' for key, value in failed['versions'].items() if not key.endswith('_REGISTRY'))} " \
+        f"({failed['date']})" if failed else ""
+    tested = f"Tested with {one['tested']}" if one["tested"] else "Choose a release on the Images page"
+    return f"{said}. {tested}" if said else tested
 
 
 def _image_checks(project, playground):
@@ -332,7 +337,9 @@ def _image_checks(project, playground):
     found = {component["id"]: component for component in images.components(project)}
     # The versions its Start goes to, or offers to go to: lines of what it does (_effect_lines)
     to = layers.switch(project, playground) or tested.offered(project, playground) or {}
-    untested = {one["variable"]: one for one in (tested.untested(project, playground) or {}).get("images", []) if one["variable"] not in to}
+    verdict = tested.untested(project, playground) or {}
+    word = "Fails" if verdict.get("fails") else "Not tested"
+    untested = {one["variable"]: one for one in verdict.get("images", []) if one["variable"] not in to}
     for key, wanted in (playground["requires"].get("images") or {}).items():
         component = found.get(key)
         if not component or key in to:   # make check says what is missing; what the Start changes is not something to do
@@ -345,14 +352,14 @@ def _image_checks(project, playground):
             yield dict(_line(name, "warn", f"Current: {tag}"), help=f"Choose {wanted}{layers.or_later(wanted)} on the Images page",
                        variable=key)
         elif key in untested:
-            yield dict(_line(name, "warn", f"Not tested: {tag}"), help=_tested_help(untested.pop(key)), variable=key)
+            yield dict(_line(name, "warn", f"{word}: {tag}"), help=_tested_help(untested.pop(key), verdict), variable=key)
         else:
             yield dict(_line(name, "ok", tag), variable=key)
     for key, one in untested.items():   # an image it was tested with that it does not ask for a minimum of
         component = found.get(key)
         if component:
-            yield dict(_line(f"{component['detail'] or component['owner']['name']}", "warn", f"Not tested: {one['have']}"),
-                       help=_tested_help(one), variable=key)
+            yield dict(_line(f"{component['detail'] or component['owner']['name']}", "warn", f"{word}: {one['have']}"),
+                       help=_tested_help(one, verdict), variable=key)
 
 
 def _port_checks(project, plan):

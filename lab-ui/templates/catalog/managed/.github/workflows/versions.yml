@@ -1,14 +1,18 @@
-# Managed by the Lab catalog standard 14: change it with catalog.py upgrade, in a pull request a maintainer reads.
-# Every 30 minutes, on the main branch: each playground is tried on the releases of Gravitee it does not say it was tested with yet (the newest
-# release of each of the five newest minor versions, and a pre-release above them), on a machine with no lab and with the license, as
-# `make e2e` does. What works is written in its x-gravitee.tested, committed to main and released as the next patch version, so that
-# every Lab sees it at its next check. Every set tried, working or not, goes in the matrix, docs/compatibility.md. A set that does not
-# work opens an issue for its playground and minor version of Gravitee, closed when one works, and is not tried again until the
-# playground or the Lab changes. A run whose plan or record fails opens an issue too, closed by the next run that finishes.
+# Managed by the Lab catalog standard 15: change it with catalog.py upgrade, in a pull request a maintainer reads.
+# Every 30 minutes, on the main branch: each playground is tried on the releases of Gravitee its record holds no result of yet (the newest
+# release of each of the five newest minor versions, and a pre-release above them), and again on the sets of releases of its
+# x-gravitee.tested once its files or the Lab changed, on a machine with no lab and with the license, as `make e2e` does. A set that
+# fails quickly is tried once more in its job, so that a passing failure is not recorded. Every result goes in the record of its
+# playground, playgrounds/<id>/results.json, which every Lab installs with it: a set kept as it was tried, working, failing or not tried,
+# and not tried again until the playground or the Lab changes. Its x-gravitee.tested keeps the newest set of each line that works, which
+# the end-to-end runs of a pull request try again. The record and the file are committed to main, and released as the next patch version
+# when a set works or fails where it did not, so that every Lab sees it at its next check; the page docs/compatibility.md says them all.
+# A set that fails opens an issue for its playground and minor version of Gravitee, closed when one works. A run whose plan or record
+# fails opens an issue too, closed by the next run that finishes.
 #   plan     what each playground is tried on: no secret
 #   try      one job a playground and a set of versions, in the environment e2e-nightly, which holds the license. What is on main was
 #            reviewed: its items may use this machine, each for the reason its x-gravitee.host_access gives
-#   record   the one job that writes: the Lab writes the sets that passed, the results being data that the plan checks and the Lab
+#   record   the one job that writes: the Lab writes the results and the sets that work, the results being data that the plan checks and the Lab
 #            reads again, then commits them and tags the release. The last step alone holds VERSIONS_DEPLOY_KEY, a secret of the
 #            environment versions, the deploy key that the rulesets let push to main and create a tag; it runs git and nothing else.
 #            The playgrounds do not run in this job: what of the catalog runs is its lab action, a path its CODEOWNERS protect
@@ -107,7 +111,8 @@ jobs:
         run: |
           [ -n "$REGISTRY_USERNAME" ] || exit 0
           printf '%s' "$REGISTRY_PASSWORD" | docker login graviteeio.azurecr.io --username "$REGISTRY_USERNAME" --password-stdin
-      # Exit code 2 is "not tried" (a login or a setting only a person can give): a warning, never a pass
+      # Exit code 2 is "not tried" (a login, a setting only a person can give, a version the seeder does not know yet): a warning, never a
+      # pass. A failure within 25 minutes is tried once more, which leaves time for a second run: one that fails again is a result
       - name: Try it
         working-directory: lab
         env:
@@ -116,8 +121,14 @@ jobs:
         run: |
           python3 -I lab-ui/catalog.py link ../catalog --allow-machine
           set +e
+          started=$(date +%s)
           python3 -I lab-ui/server.py --e2e "$ITEM" --versions "$VERSIONS"
           code=$?
+          if [ "$code" -eq 1 ] && [ $(( $(date +%s) - started )) -lt 1500 ]; then
+            echo "::warning::It failed: tried once more, so that a passing failure is not recorded"
+            python3 -I lab-ui/server.py --e2e "$ITEM" --versions "$VERSIONS"
+            code=$?
+          fi
           mkdir -p ../result
           jq -n --arg item "$ITEM" --arg versions "$VERSIONS" --argjson code "$code" \
             '{item: $item, versions: $versions, code: $code}' > ../result/result.json
@@ -160,7 +171,7 @@ jobs:
         with:
           pattern: result-*
           path: results
-      - name: Write the versions that passed
+      - name: Write the results
         id: record
         env:
           MATRIX: ${{ needs.plan.outputs.matrix }}
@@ -179,11 +190,12 @@ jobs:
         run: |
           set -o pipefail
           version=
-          # A release only when a playground's tested changed: the matrix alone is news for people, not for the Labs
+          # A release only when a set works or fails where it did not: the same result again, a set not tried and the date of a run are
+          # news for people, not for the Labs
           [ "$TESTED" != true ] || version=$(python3 -I ../lab/lab-ui/catalog.py ci versions-release .)
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          for file in docs/compatibility.json docs/compatibility.md; do [ ! -f "$file" ] || git add "$file"; done
+          for file in docs/compatibility.md playgrounds/*/results.json; do [ ! -f "$file" ] || git add "$file"; done
           git commit -q -a -m "Tested on the newest Gravitee releases" -m "$(cat ../recorded.txt)"
           if [ -n "$version" ]; then git tag -a "v$version" -m "v$version"; fi
           echo "version=$version" >> "$GITHUB_OUTPUT"

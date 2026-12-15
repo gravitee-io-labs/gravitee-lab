@@ -26,6 +26,7 @@ COMPOSE_FILE = f"{CORE_FILE}:{ON_FILE}"
 # Where the units are: one folder per catalog under .lab/catalogs, all at the same depth, so a relative path in a unit
 # resolves the same wherever the unit sits. `local` holds what belongs to this machine, as a catalog of its own.
 CATALOGS_DIR = f"{LAB_DIR}/catalogs"
+RESULTS = "results.json"   # in a playground's folder: what the workflow Gravitee versions of its catalog found, set by set
 IMPORTS_DIR = f"{LAB_DIR}/imports"   # where the Lab keeps the playgrounds imported as catalogs of their own, one folder each
 LOCAL = "local"
 # The catalogs this Lab is configured with, tracked at the root. The first owns the bare ids; without the file there is
@@ -318,6 +319,12 @@ def unit_folder(kind, uid):
 def unit_guide(kind, uid):
     """The guide of a playground, next to its compose file; other units have none."""
     return f"{unit_folder(kind, uid)}/guide.md" if kind == "playground" else None
+
+
+def unit_results(kind, uid):
+    """What the workflow *Gravitee versions* of a catalog found of a playground: each set of versions tried and how it went, next
+    to its compose file (RESULTS); other units have none."""
+    return f"{unit_folder(kind, uid)}/{RESULTS}" if kind == "playground" else None
 
 
 def unit_env(kind, uid):

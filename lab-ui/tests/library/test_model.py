@@ -1035,24 +1035,41 @@ class State(Built):
         item = self.item("playground", "welcome", containers=CORE)
         self.assertEqual((item["action"]["enabled"], item["action"].get("warns"), item["note"]), (False, None, model.NEWER))
 
-    def test_a_playground_on_versions_it_was_not_tested_with_offers_the_start_that_switches_them(self):
+    def test_a_playground_on_versions_it_was_not_tested_with_starts_on_them_and_says_the_nearest_it_was(self):
         welcome, gateway = self.project["playgrounds"]["welcome"], self.project["services"]["apim-gateway"]
         gateway.update(raw_image="graviteeio/apim-gateway:${APIM_VERSION:-4.13.0-alpha.3}", tag="4.13.0-alpha.3")
         welcome["requires"] = {"images": {"APIM_VERSION": "4.13.0-alpha.3"}}
         welcome["tested"] = [{"APIM_VERSION": "4.13.0-alpha.5"}]
         item = self.item("playground", "welcome", containers=CORE)
+        self.assertEqual((item["action"]["enabled"], item["action"].get("warns"), item["action"].get("offer")), (True, None, None),
+                         "not known is not known to fail: it starts on the versions saved")
+        self.assertEqual((item["note"], item["note_tone"]), (model.UNTESTED, ""))
+        self.assertEqual([(cause["kind"], cause["have"], cause["to"], cause["older"], cause.get("keeps")) for cause in item["note_causes"]],
+                         [("switch", "4.13.0-alpha.3", "4.13.0-alpha.5", False, True)])
+        self.assertNotIn("versions", item["action"]["dialog"] or {}, "its start keeps the versions")
+        welcome["tested"] = [{"APIM_VERSION": "4.13.0-alpha.3"}]   # tested with them: nothing to say
+        item = self.item("playground", "welcome", containers=CORE)
+        self.assertEqual((item["note"], item["action"].get("warns"), item["action"].get("offer")), ("", None, None))
+
+    def test_a_playground_its_record_says_fails_on_its_versions_offers_the_start_that_switches_them(self):
+        welcome, gateway = self.project["playgrounds"]["welcome"], self.project["services"]["apim-gateway"]
+        gateway.update(raw_image="graviteeio/apim-gateway:${APIM_VERSION:-4.13.0-alpha.3}", tag="4.13.0-alpha.3")
+        welcome["requires"] = {"images": {"APIM_VERSION": "4.13.0-alpha.3"}}
+        welcome["tested"] = [{"APIM_VERSION": "4.13.0-alpha.5"}]
+        welcome["results"] = [{"versions": {"APIM_VERSION": "4.13.0-alpha.3"}, "result": "fails", "date": "2026-12-15"}]
+        item = self.item("playground", "welcome", containers=CORE)
         self.assertEqual((item["action"]["enabled"], item["action"].get("warns")), (True, True))
-        # The note of a switch it must make, in the same words: each image as it is and as it was tested
-        self.assertEqual((item["note"], item["note_tone"]), (model.UNTESTED, "warn"))
+        self.assertEqual((item["note"], item["note_tone"]), (model.FAILS, "err"))
         self.assertEqual([(cause["kind"], cause["have"], cause["to"], cause["older"]) for cause in item["note_causes"]],
                          [("switch", "4.13.0-alpha.3", "4.13.0-alpha.5", False)])
         # What it offers is the dialog of the start that switches: the same steps as when it must
         offer = item["action"]["offer"]
         self.assertEqual(([row["id"] for row in offer["versions"]], [row["id"] for row in offer["starts"]]), (["APIM"], ["welcome", "agent-lens"]))
         self.assertNotIn("versions", item["action"]["dialog"] or {}, "its own start keeps the versions")
-        welcome["tested"] = [{"APIM_VERSION": "4.13.0-alpha.3"}]   # tested with them: nothing to say
-        item = self.item("playground", "welcome", containers=CORE)
-        self.assertEqual((item["note"], item["action"].get("warns"), item["action"].get("offer")), ("", None, None))
+        # A start that waits for the license says that first: what to do before any version matters
+        welcome["requires"] = {**welcome["requires"], "license": ["feature-1"]}
+        item = self.item("playground", "welcome", containers=CORE, license_status=self.license("none"))
+        self.assertEqual((item["note"], item["action"]["enabled"]), ("Needs a license", False))
 
     def test_items(self):
         running = {**CORE, **healthy("kazoo", "kazoo-ui", "jade")}

@@ -58,6 +58,7 @@ playgrounds/<id>/
   guide.md        the lessons, shown next to the running playground
   seed/           what to create in Gravitee, in each product's own format: apim/, environments/<id>/, am/, openfga/,
                   aim/, authz/, controls.yaml, refills.yaml
+  results.json    in a catalog of the standard: what Gravitee versions found, set by set (written by its workflow, never by hand)
   .state/         what the seed created, on this machine and in each Gravitee Cloud environment it deployed to (git-ignored)
 ```
 
@@ -123,7 +124,7 @@ x-gravitee:
 | `first_start` | How long the first start takes, said next to Start until it is set up, written like `duration`. Required for what is shared |
 | `source` | The repository its apps are built from, shown as a *Source* link |
 | `requires` | What it needs: `images`, `plugins`, `license` and `host`, below |
-| `tested` | The versions it was built and checked on: a list of sets, the latest last, each `{VERSION_VARIABLE: "version"}`, the version in quotes. See [Tested versions](#tested-versions) |
+| `tested` | The versions it was built and checked on: a list of sets, each `{VERSION_VARIABLE: "version"}`, the version in quotes. See [Tested versions](#tested-versions) |
 | `consoles` | Its UIs next to the guide, below |
 | `terminal` | The service whose container holds the shell under its UIs, where the guide's commands run: one of its own, or of an add-on it brings, not its seed. See [`terminal`](#terminal) |
 | `accounts` | The sign-ins its guide uses, shown with copy buttons in *Details* and where the guide links to one ([accounts in a guide](#accounts-in-a-guide)): `for`, then `username` and `password`, or `key`. A `password` and a `key` are settings, never literals: [accounts and secrets](#accounts-and-secrets) |
@@ -162,7 +163,7 @@ What counts: a privileged container, the network, the processes, the shared memo
 
 ```yaml
 x-gravitee:
-  tested:                                  # the versions it was built and checked on, the latest set last
+  tested:                                  # the versions it was built and checked on
     - APIM_VERSION: "4.13.0"              # older sets stay tested: add a set, do not replace one
     - APIM_VERSION: "4.13.3"
       APIM_REGISTRY: graviteeio            # a tag is in one registry: a set may name it, and a switch goes to it
@@ -170,33 +171,43 @@ x-gravitee:
 ```
 
 A playground says the versions it was built and checked on, not the ones it asks for at least (`requires.images`). A version it lists
-there is also enough for its minimum. Only a release (`4.13.7`) is taken as it is: any other version (a pre-release such as
-`4.14.0-alpha.5`, a demo build, `latest`) is not tested unless the playground names that very version, in `tested` or as the
-`requires.images` it asks for. Without a tested version to go to, *Before you start* says to choose a release on the Images page,
-and Start starts on the images as they are. Gravitee changes things between versions, whatever its numbers say, and a playground that is not run on its versions may end on its
-seed after the whole setup. In a catalog of the standard, the nightly `versions.yml` tries each playground on the newest releases and
-writes the sets that work ([Gravitee versions](writing-a-catalog.md#gravitee-versions)): a set written by hand is the starting point. Each item is a set: what was checked together. The saved images are tested when they match
-every image of one set:
+there is also enough for its minimum. Each item is a set: what was checked together. In a catalog of the standard, `versions.yml` tries
+each playground on the newest releases ([Gravitee versions](writing-a-catalog.md#gravitee-versions)) and keeps every result in its
+record, `results.json` in its folder: the set, *works*, *fails* or *not tried*, the date and the run. Every Lab installs the record with
+the playground. A set written by hand in `tested` is the starting point, and the workflow keeps it.
 
-- A version it was tested with matches itself, whatever the image is built on (`-debian`).
-- A release matches the releases of its minor version: tested on `4.13.0`, `4.13.7` is fine and `4.14.0` is not.
+The Lab judges the images saved against every set the playground worked on, those of `tested` and those its record says work, so a
+person who stays on an older release keeps a tested playground:
+
+- A version it worked on matches itself, whatever the image is built on (`-debian`).
+- A release matches the later releases of its minor version: tested on `4.13.0`, `4.13.7` is fine and `4.14.0` is not. An earlier
+  patch (`4.12.9` when it was tested on `4.12.25`) is not known, unless a set of the record names it.
 - A preview (`4.14.0-alpha.3`), a demo build (`4.13.0-amp-demo-SNAPSHOT`) and a tag without numbers (`latest`,
   `amp-demo-latest`, `master-latest`) match only themselves: they say nothing of what comes after them, and a moving one
   nothing of what it holds today.
+- A later release is not known when its record says a set failed on the way to it: tested on `4.13.20`, failed on `4.13.21`, then
+  `4.13.22` is not known until a set of it works. *Before you start* says what failed and when.
 
 What started well on this machine counts too. Once a start ended well, seed included, the Lab UI keeps the versions of the
 images the playground is judged on, and the image each one was, in `.lab/tested.json` (not shared, 20 per playground): starting it
 again on them is not a warning. A tag that is not a release (a demo build, `latest`) is kept with its image, since it is rebuilt under
 the same name: once it moved, it is not tested any more. These are what worked here, not what its authors checked: to declare
 them, add a set to `tested` in its file, or share the playground, which writes the latest of them into its copy when the file declares none.
-A playground that judges no image keeps its start all the same, as a run with no version: Share asks for one. A playground that declares no set and asks no minimum of an image is not judged. One that asks a minimum is judged on that image: a version that is not a release, and that it does not name, is not tested, unless it started well here.
+A playground that judges no image keeps its start all the same, as a run with no version: Share asks for one. A playground that declares no set, has no record and asks no minimum of an image is not judged. One that asks a minimum is judged on that image: a version that is not a release, and that it does not name, is not tested, unless it started well here.
 
-Its Start then offers the start that goes to the versions it was tested with, as when the images saved are older than it asks: the
-warning beside Start shows each image as it is (*Current*) and as it was *Tested*, and the dialog has the same steps, *Changes versions*
-(or *Goes back*, in the danger tone, when a version would go back to an older one: the data a newer version wrote, Mongo or an application
-type, may not open on it), then what restarts. *Switch and start* saves the images of the latest set that differ and starts; *Start
-without switching* starts on the images as they are. *Before you start* says it on the line of each image (*Can go to … at start*). An image that neither a set nor `requires.images` names is not judged. Add a set when the playground is checked on other versions, and leave the
-older ones: they stay tested. `make check` says when a name is not the version variable of an image.
+The card of a playground says one of two things:
+
+- *Not tested with these versions*: nothing says it works or fails on them. Start starts on the images as they are, and the
+  note shows each image as it is and as it is in the nearest set it worked on, to choose on the Images page.
+- *Fails with these versions*, in the error tone: its record says it fails on these very versions. Its Start offers the start
+  that goes to the nearest set it worked on, as when the images saved are older than it asks: the dialog has the steps *Changes
+  versions* (or *Goes back*, in the danger tone, when a version would go back to an older one: the data a newer version wrote, Mongo
+  or an application type, may not open on it), then what restarts. *Switch and start* saves the images of that set that differ and
+  starts; *Start without switching* starts on the images as they are.
+
+The nearest set meets what the playground asks, goes back on no image when one can, then changes the fewest minor versions, then is
+the newest. An image that neither a set nor `requires.images` names is not judged. `make check` says when a name is not the version
+variable of an image, and when a `results.json` cannot be read.
 
 ### `include`
 
