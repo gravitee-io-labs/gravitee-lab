@@ -142,6 +142,7 @@ BUILDS = {
     (APIM, "4.15.0-alpha.2"): Build("A preview of API Management 4.15.0", "4.14.7"),
     (APIM, "4.15.0-alpha.4"): Build("A preview of API Management 4.15.0", "4.14.8"),
     (APIM, "4.15.0-alpha.5"): Build("A preview of API Management 4.15.0", "4.14.9"),
+    (APIM, "4.15.0-alpha.6"): Build("A preview of API Management 4.15.0", "4.14.10"),
     (AM, "4.14.0-SNAPSHOT"): Build("A master build of Access Management, before 4.14.0", "4.13.6"),
 }
 

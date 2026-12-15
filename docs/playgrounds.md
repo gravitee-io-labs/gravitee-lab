@@ -1432,6 +1432,7 @@ between the two (from 4.13.1 to 4.13.5), which a test holds; a change that does 
 | `4.15.0-alpha.2`: A preview of API Management 4.15.0 | API Management | 4.14.7 | Nowhere | As on a release |
 | `4.15.0-alpha.4`: A preview of API Management 4.15.0 | API Management | 4.14.8 | Nowhere | As on a release |
 | `4.15.0-alpha.5`: A preview of API Management 4.15.0 | API Management | 4.14.9 | Nowhere | As on a release |
+| `4.15.0-alpha.6`: A preview of API Management 4.15.0 | API Management | 4.14.10 | Nowhere | As on a release |
 | `4.14.0-SNAPSHOT`: A master build of Access Management, before 4.14.0 | Access Management | 4.13.6 | Nowhere | As on a release |
 
 The two tables are `RELEASES` and `BUILDS` in `seeder/lab_seeder/versions.py`, which writes them, and a test keeps this page
