@@ -2690,6 +2690,10 @@ class Remembered(Case):
         project.forget()
         self.assertGreater(len(self.reads()), 8)
 
+    def test_another_compose_reads_everything_again(self):
+        self.patch(compose, "compose_version", lambda: "99.0.0")
+        self.assertGreater(len(self.reads()), 8)
+
 
 @unittest.skipUnless(fixtures.have_compose(), "the Docker CLI with Compose 5 or later is not installed")
 class CoreAndRootEnv(Case):
@@ -2783,6 +2787,10 @@ class Fingerprints(Case):
         self.project()
         self.assertTrue(self.changes(lambda: fixtures.install(self, "lab-new")))
         self.assertTrue(self.changes(lambda: shutil.rmtree(self.root / ".lab/catalogs/lab-new")))
+
+    def test_another_compose_changes_it(self):
+        self.project()
+        self.assertTrue(self.changes(lambda: self.patch(compose, "compose_version", lambda: "99.0.0")))
 
     def test_a_staging_folder_is_not_part_of_it(self):
         self.project()
