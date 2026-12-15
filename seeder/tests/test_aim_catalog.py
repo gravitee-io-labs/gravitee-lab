@@ -630,6 +630,15 @@ class AgentFromCard(Catalog):
         self.run_seed()
         self.assertEqual(self.run_seed(), [("POST", self.PARSE)])
 
+    def test_an_agent_replaced_keeps_its_owner(self):
+        self.run_seed()
+        agent = self.world.named("agent", "ace")
+        agent["ownerId"] = "user-camille"
+        self.seed_files({"aim/agents/acme-bakery-ace.yaml": AGENT_FILE + "metadata:\n  riskClassification: high\n"})
+        self.assertEqual(self.run_seed(), [("POST", self.PARSE), ("PUT", f"/catalog/agents/{agent['id']}")])
+        [sent] = self.sent("PUT", "/catalog/agents/*")
+        self.assertEqual((sent.json["ownerId"], sent.json["riskClassification"]), ("user-camille", "HIGH"))
+
     def test_the_sponsor_the_file_names_is_the_id_of_that_user(self):
         self.answer({("GET", "/management/organizations/DEFAULT/users"): (200, {"data": [
             {"id": "user-camille", "source": "memory", "sourceId": "camille"},
