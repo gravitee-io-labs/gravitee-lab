@@ -583,7 +583,8 @@ What the server decides and the page shows. A name in backticks is the code to r
   holds a value. Its Start waits for it ("Needs settings: VAR"), its note opens its settings; one that runs all the same
   (started by a command) is stopped from its row. A playground's own `${VAR}` without a default holds its Start the same
   way, and *Before you start* gives it a line, on This machine and on a remote place, whose key opens the playground's
-  settings.
+  settings. While the item is off, a file that Compose refuses only with the values of this machine (a mount whose source
+  is that setting) is not a problem of the banner: the row says it (`model._awaits_settings`).
 
 ### Creating, sharing and deleting
 
