@@ -13,7 +13,7 @@ REPORTERS = ("GET", "/management/platform/plugins/reporters")
 MODULES = ("GET", "/gamma/organizations/DEFAULT/modules")
 AMP_DEMO = "4.13.0-amp-demo-SNAPSHOT"
 PREVIEW = "4.14.0-alpha.1"
-PREVIEWS_415 = [f"4.15.0-alpha.{n}" for n in (1, 2, 4, 5)]
+PREVIEWS_415 = [f"4.15.0-alpha.{n}" for n in (1, 2, 4, 5, 6)]
 
 
 def gateways(*said):
@@ -84,6 +84,10 @@ class Reading(Seed):
                   "agent-application": "identity", "dashboard-module": "required", "authz-schema-documents": "several",
                   "governance": "rules", "studio-human-approval": "switch"}),
                 ("4.15.0-alpha.5", "A preview of API Management 4.15.0", "4.14.9",
+                 {"gamma-modules": "served", "secure-guardrails": "served", "mcp-protocol-versions": "list", "agent-registration": "card",
+                  "agent-application": "identity", "dashboard-module": "required", "authz-schema-documents": "several",
+                  "governance": "rules", "studio-human-approval": "switch"}),
+                ("4.15.0-alpha.6", "A preview of API Management 4.15.0", "4.14.10",
                  {"gamma-modules": "served", "secure-guardrails": "served", "mcp-protocol-versions": "list", "agent-registration": "card",
                   "agent-application": "identity", "dashboard-module": "required", "authz-schema-documents": "several",
                   "governance": "rules", "studio-human-approval": "switch"})):
