@@ -1,12 +1,13 @@
-# Managed by the Lab catalog standard 16: change it with catalog.py upgrade, in a pull request a maintainer reads.
+# Managed by the Lab catalog standard 17: change it with catalog.py upgrade, in a pull request a maintainer reads.
 # Every 30 minutes, on the main branch: each playground is tried on the releases of Gravitee its record holds no result of yet (the newest
 # release of each of the five newest minor versions, and a pre-release above them), and again on the sets of releases of its
 # x-gravitee.tested once its files or the Lab changed, on a machine with no lab and with the license, as `make e2e` does. A set that
 # fails quickly is tried once more in its job, so that a passing failure is not recorded. Every result goes in the record of its
 # playground, playgrounds/<id>/results.json, which every Lab installs with it: a set kept as it was tried, working or failing, and not
-# tried again until the playground or the Lab changes; a set that could not be tried is tried again the next day. Its x-gravitee.tested keeps the newest set of each line that works, which
-# the end-to-end runs of a pull request try again. The record and the file are committed to main, and released as the next patch version
-# when a set works or fails where it did not, so that every Lab sees it at its next check; the page docs/compatibility.md says them all.
+# tried again until the playground or the Lab changes; a set that could not be tried is tried again the next day. Its x-gravitee.tested
+# keeps the newest set of each line that works, which the end-to-end runs of a pull request try again. The record and the file are
+# committed to main, and released as the next patch version when a set works or fails where it did not, so that every Lab sees it at its
+# next check; the page docs/compatibility.md says them all.
 # A set that fails opens an issue for its playground and minor version of Gravitee, closed when one works. A run whose plan or record
 # fails opens an issue too, closed by the next run that finishes.
 #   plan     what each playground is tried on: no secret
@@ -112,7 +113,8 @@ jobs:
           [ -n "$REGISTRY_USERNAME" ] || exit 0
           printf '%s' "$REGISTRY_PASSWORD" | docker login graviteeio.azurecr.io --username "$REGISTRY_USERNAME" --password-stdin
       # Exit code 2 is "not tried" (a login, a setting only a person can give, a version the seeder does not know yet, an image that could
-      # not be pulled or built): a warning, never a pass. A failure within 25 minutes is tried once more, which leaves time for a second run: one that fails again is a result
+      # not be pulled or built): a warning, never a pass. A failure within 25 minutes is tried once more, which leaves time for a second
+      # run: one that fails again is a result
       - name: Try it
         working-directory: lab
         env:
