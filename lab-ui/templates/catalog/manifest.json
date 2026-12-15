@@ -1,5 +1,5 @@
 {
-  "level": 15,
+  "level": 16,
   "files": [
     {"path": ".catalog/standard.mk", "class": "managed", "since": 1, "when": "always", "scope": "full"},
     {"path": ".github/dependabot.yml", "class": "managed", "since": 1, "when": "always", "scope": "full"},
@@ -112,6 +112,11 @@
     "15": {
       "summary": "Gravitee versions keeps every result in the record of its playground, playgrounds/<id>/results.json, which every Lab installs with it, in place of docs/compatibility.json, which no Lab read: a Lab then says a playground works on every set it worked on, and fails on a set it failed on. x-gravitee.tested keeps the newest set of each line that works and the sets written by hand. A set whose files or Lab changed is tried again. A failure within 25 minutes is tried once more in its job. A version the seeder does not know yet is not tried, and opens no issue. A release comes when a set works or fails where it did not. Remove docs/compatibility.json once the record of each playground holds what it said.",
       "manual": ["Move the results of docs/compatibility.json to the record of each playground, then remove it."],
+      "settings": []
+    },
+    "16": {
+      "summary": "A run of Gravitee versions that could not get its images, one not published yet or one of the playground that did not build, is not tried: it no longer records that the set fails, never replaces the result the set had, and is tried again the next day.",
+      "manual": [],
       "settings": []
     }
   }

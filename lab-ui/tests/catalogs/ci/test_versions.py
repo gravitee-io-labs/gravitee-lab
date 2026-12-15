@@ -2,6 +2,7 @@
 asked is recorded, in the record of the playground of the catalog given (results.json), what works in its file too, and the release
 raises the patch number."""
 
+import datetime
 import io
 import json
 import subprocess
@@ -199,6 +200,20 @@ class Steps(Case):
         self.assertEqual(plan("def"), both, "another Lab")
         (self.compose.parent / "seed.yaml").write_text("fixed: true\n", encoding="utf-8")
         self.assertEqual(plan("abc"), both, "a file of the playground changed")
+
+    def test_a_run_not_tried_keeps_the_result_of_its_set_and_is_tried_again_the_next_day(self):
+        other = {**SET, "APIM_VERSION": "4.13.1"}
+        self.outputs([(SET, 0), (other, 2)])
+        self.outputs([(SET, 2), (other, 2)])
+        self.assertEqual({one["versions"]["APIM_VERSION"]: one["result"] for one in self.recorded()},
+                         {"4.12.25": "works", "4.13.1": "not tried"}, "an image that could not be built says nothing of the versions")
+        def plan(night):
+            return self.run_step(versions.plan_main, str(self.catalog), project=BUILT, lab="abc", night=night,
+                                 tags=lambda built, key, registry: ["4.13.1", "4.12.25"])[1]
+
+        today = datetime.date.today().toordinal()
+        self.assertNotIn("4.13.1", plan(today))
+        self.assertIn("Shop on APIM_VERSION 4.13.1\n", plan(today + 1))
 
     def git(self, *command):
         subprocess.run(["git", "-C", str(self.catalog), *command], check=True, capture_output=True)
