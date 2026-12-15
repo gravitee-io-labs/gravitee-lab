@@ -917,6 +917,9 @@ replaces or deletes only what that record says it created:
   `seed/apim/applications` no longer gives, is deleted (archived, which closes its subscriptions) right before the agent
   takes the client ID: the platform gives a client ID to one application of the environment.
 - An AM scope the domain already has is left as it is, and the seed deletes only the scopes it made.
+- A policy of Authorization Management or an approval rule that it made, and that the seed no longer names (renamed, or
+  taken out of the files), is deleted by the next run, Re-seed included. A playground that no longer seeds them at all (no
+  `seed/authz/`, or neither file of `seed/aim/governance/`) skips that step, and its removal deletes them.
 - A Gamma credential's secret is sent again when the file gives another, a key fixed or rotated in the settings of the
   playground and then Re-seed: the credential keeps its id, so the providers that name it get the new key. The record keeps a
   fingerprint of the secret, never the secret.

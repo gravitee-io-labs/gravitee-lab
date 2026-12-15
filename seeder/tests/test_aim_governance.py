@@ -9,6 +9,7 @@ from unittest import mock
 
 from lab_seeder import aim_governance
 from lab_seeder import common
+from lab_seeder import controls
 from lab_seeder import seed
 from lab_seeder import versions
 from lab_seeder.testkit import Seed
@@ -427,6 +428,24 @@ class Rules(Governance):
         aim_governance.seed()
         self.assertEqual(self.changed(), [("POST", RULES)])
         self.assertEqual(len(self.records("approval-rule")), 1)
+
+    def test_a_rule_the_seed_made_that_the_file_no_longer_names_is_deleted_and_only_it(self):
+        self.made()
+        old = self.rule()["id"]
+        self.world.rules["rule-by-hand"] = self.world.rule({"name": "Other", "toolPattern": "x"}, "rule-by-hand")
+        self.file(approvals=APPROVALS.replace("Refunds above EUR 100", "Refunds above EUR 100 wait for a person"))
+        aim_governance.seed()
+        self.assertEqual(self.changed(), [("POST", RULES), ("DELETE", f"{RULES}/{old}")])
+        self.assertEqual(sorted(r["name"] for r in self.world.rules.values()), ["Other", "Refunds above EUR 100 wait for a person"])
+        self.assertEqual([x["name"] for x in self.records("approval-rule")], ["Refunds above EUR 100 wait for a person"])
+        self.assertIn("✓ Deleted approval rule 'Refunds above EUR 100': the seed no longer names it", self.output())
+        self.platform.calls.clear()
+        controls.reset()
+        self.file(approvals=APPROVALS.split("rules:")[0])
+        aim_governance.seed()
+        self.assertEqual([c[0] for c in self.changed()], ["DELETE"])
+        self.assertTrue(controls._changed, "the gateway has the removal to pick up")
+        self.assertEqual(self.records("approval-rule"), [])
 
     def test_the_rules_are_checked_before_any_call(self):
         needs = "approvals.yaml: a rule needs a name and a tool"
