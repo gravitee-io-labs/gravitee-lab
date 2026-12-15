@@ -1,4 +1,4 @@
-"""Reusable Guardrails (Secure > Guardrails) from seed/aim/guardrails/: created, given their policies, deployed, and
+"""Reusable Guardrails (Secure > Guardrails) from seed/aim/guardrails/: created with their policies, deployed, and
 turned on for the LLM proxies the file names."""
 
 import itertools
@@ -56,8 +56,9 @@ class World:
         }
 
     def create(self, call):
-        body = {**call.json, "id": f"g-{next(self.next_id)}", "lifecycleState": "UNDEPLOYED", "version": 1,
-                "policies": []}
+        if any(found["name"].casefold() == call.json["name"].casefold() for found in self.guardrails.values()):
+            return 400, {"message": "A guardrail already has this name"}
+        body = {**call.json, "id": f"g-{next(self.next_id)}", "lifecycleState": "UNDEPLOYED", "version": 1}
         self.guardrails[body["id"]] = body
         return 201, body, {"ETag": '"1"'}
 
@@ -76,14 +77,16 @@ class World:
             return 409, {"message": "Cannot change the phase of a Guardrail in use"}
         found.update(call.json)
         found["version"] = found.get("version", 1) + 1
+        if found["lifecycleState"] == "DEPLOYED":   # the draft no longer matches what the gateways run
+            found["lifecycleState"] = "PENDING"
         return 200, found, {"ETag": f'"{found["version"]}"'}
 
     def delete(self, call):
         gid = call.path.rsplit("/", 1)[-1]
         if self.referenced(gid):
             return 409, {"message": "Guardrail still attached"}
-        if call.headers.get("If-Match") != f'"{self.guardrails[gid]["version"]}"':
-            return 412, {}
+        if self.guardrails[gid]["lifecycleState"] != "UNDEPLOYED":
+            return 400, {"message": "Guardrail is deployed"}
         self.guardrails.pop(gid)
         return 204, None
 
@@ -98,7 +101,6 @@ class World:
         found = self.guardrails.get(gid)
         if found:
             found["lifecycleState"] = "UNDEPLOYED"
-            found["version"] += 1
         return 200, found or {}
 
     def sequence(self, call):
@@ -184,14 +186,24 @@ class Guardrails(Seed):
         aim_guardrails.seed()
         self.assertEqual(self.platform.calls, [])
 
-    def test_a_late_policy_rejection_leaves_a_record_and_reseed_recovers(self):
-        self.platform.add({("PUT", GUARDRAILS + "/g-1"): [(422, {"message": "policy rejected"}), self.world.replace]})
+    def test_a_refused_create_records_nothing_and_the_next_run_creates_it(self):
+        self.platform.add({("POST", GUARDRAILS): [(400, {"message": "policy rejected"}), self.world.create]})
         with self.assertRaises(common.HttpError):
             aim_guardrails.seed()
-        self.assertTrue(common.recorded("aim-guardrails", "guardrail", "g-1"))
+        self.assertFalse(any(row["kind"] == "guardrail" for row in common.created()))
         aim_guardrails.seed()
         self.assertEqual(set(self.world.guardrails), {"g-1"})
         self.assertEqual(self.world.guardrails["g-1"]["lifecycleState"], "DEPLOYED")
+
+    def test_a_guardrail_of_the_same_name_in_another_case_is_not_taken(self):
+        self.world.guardrails["theirs"] = {"id": "theirs", "name": "HOTELS PROMPT CHECK", "lifecycleState": "UNDEPLOYED",
+                                           "version": 1}
+        with self.assertRaisesRegex(common.SeedError, "was not created by this playground"):
+            aim_guardrails.seed()
+        self.seed_files({FILE_PATH: FILE.replace("Hotels prompt check", "Other"),
+                         "aim/guardrails/second.yaml": FILE.replace("Hotels prompt check", "OTHER")})
+        with self.assertRaisesRegex(common.SeedError, "another guardrail has the name"):
+            aim_guardrails.seed()
 
     def test_a_lost_create_reply_recovers_and_the_recovered_attachment_is_removed(self):
         def lost(call):
@@ -206,13 +218,13 @@ class Guardrails(Seed):
         self.assertEqual(self.world.guardrails, {})
         self.assertEqual(self.world.sequences["api-llm"]["request"], [])
 
-    def test_update_recovers_a_failed_deploy_when_the_api_still_says_deployed(self):
+    def test_an_update_whose_deploy_failed_is_deployed_by_the_next_run(self):
         aim_guardrails.seed()
-        self.seed_files({FILE_PATH: FILE.replace("action: BLOCK", "action: LOG")})
+        self.seed_files({FILE_PATH: FILE.replace("action: BLOCK", "action: REDACT")})
         self.platform.add({("POST", GUARDRAILS + "/g-1/_deploy"): [(500, {}), self.world.deploy]})
         with self.assertRaises(common.HttpError):
             aim_guardrails.seed()
-        self.assertEqual(self.world.guardrails["g-1"]["lifecycleState"], "DEPLOYED")
+        self.assertEqual(self.world.guardrails["g-1"]["lifecycleState"], "PENDING")
         self.platform.calls.clear()
         aim_guardrails.seed()
         self.assertEqual(self.platform.changes(), [("POST", GUARDRAILS + "/g-1/_deploy")])

@@ -604,8 +604,9 @@ with its models.
 Gamma gives a workflow tool and a studio an id of its own each time the seed makes one, and takes none from the file: a guide
 links to the list that shows them, never to one of them.
 
-On API Management 4.14.0 and later, put one reusable Guardrail in each YAML file of `seed/aim/guardrails/`. Declare Lab
-contract 13 or later. Each entry in `proxies` names a LLM proxy export in `seed/apim/apis/`.
+On API Management 4.14.0 and later, put one reusable guardrail (Secure > Guardrails) in each YAML file of
+`seed/aim/guardrails/`. Declare Lab contract 13 or later, and list the license feature `gamma-aim-guardrails` in
+`requires.license`. Each entry in `proxies` names an LLM proxy export of `seed/apim/apis/`.
 
 ```yaml
 name: Company prompt check
@@ -619,10 +620,11 @@ proxies:
   - Company LLM proxy
 ```
 
-Use `REQUEST` or `RESPONSE` for the phase. Reseeding reconciles the Guardrail and its attachments without replacing other
-Guardrails on the proxy. APIM refuses a phase change while a proxy uses the Guardrail. To change the phase, first reseed
-with an empty `proxies` list, then set the new phase and restore the list. Removal detaches the Guardrail before
-undeploying and deleting it.
+Use `REQUEST` or `RESPONSE` for the phase. The seed creates the guardrail with its policies, deploys it and turns it on
+for each proxy in that phase, after the guardrails the proxy already has, which it leaves as they are. A second run writes
+nothing. API Management refuses a phase change while a proxy uses the guardrail: to change it, seed once with an empty
+`proxies` list, then set the new phase and list the proxies again. A removal turns the guardrail off on its proxies, then
+undeploys and deletes it.
 
 A studio file (`seed/aim/studios/`) says its tools, its plan or its `access`, and its authorization check. A tool is
 `{server, tool}` for an MCP server's, `{api, tool}` for one made from an API and `{workflow}` for a workflow tool, each with

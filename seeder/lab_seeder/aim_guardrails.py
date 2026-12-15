@@ -81,9 +81,10 @@ def specs(quiet=True):
                 log(SECTION, f"Skipped {spec['name']}: {need} is not set")
             continue
         body, proxies = definition(spec, path.name)
-        if body["name"] in found:
+        # The platform takes two names that differ only in case for one
+        if body["name"].casefold() in found:
             raise SeedError(f"{path.name}: another guardrail has the name '{body['name']}'")
-        found[body["name"]] = (path, body, proxies)
+        found[body["name"].casefold()] = (path, body, proxies)
     return found.values()
 
 
@@ -122,10 +123,10 @@ def api_ids():
     return {row["name"]: row["id"] for row in owned(created(), "apim", ("api",)) if not row.get("env")}
 
 
-def save(entry, ids, pending):
-    if "attachments" not in entry or set(entry["attachments"]) != ids or entry.get("deployPending") != pending:
-        entry.update(attachments=sorted(ids), deployPending=pending)
-        record(SECTION, KIND, LABEL, entry["name"], entry["id"], attachments=entry["attachments"], deployPending=pending)
+def save(entry, ids):
+    if "attachments" not in entry or set(entry["attachments"]) != ids:
+        entry.update(attachments=sorted(ids))
+        record(SECTION, KIND, LABEL, entry["name"], entry["id"], attachments=entry["attachments"])
 
 
 def revision(answer):
@@ -150,7 +151,7 @@ class Guardrails:
 
     def find(self, name):
         live = self.api.rows("/guardrails", CATALOG)
-        named = [row for row in live if row.get("name") == name]
+        named = [row for row in live if str(row.get("name", "")).casefold() == name.casefold()]
         mine = owned(created(), SECTION, ORDER)
         found = next((entry for entry in mine if entry["name"] == name and
                       any(row["id"] == entry["id"] for row in live)), None)
@@ -166,12 +167,11 @@ class Guardrails:
 
     def create(self, body):
         name = body["name"]
-        with making(SECTION, KIND, LABEL, name, missing=True, attachments=[], deployPending=True):
-            made = self.api.post("/guardrails", json={key: value for key, value in body.items() if key != "policies"},
-                                 what=f"Create guardrail '{name}'").json()
-            record(SECTION, KIND, LABEL, name, made["id"], attachments=[], deployPending=True)
+        with making(SECTION, KIND, LABEL, name, missing=True, attachments=[]):
+            made = self.api.post("/guardrails", json=body, what=f"Create guardrail '{name}'").json()
+            record(SECTION, KIND, LABEL, name, made["id"], attachments=[])
         log(SECTION, f"✓ Guardrail created: {name}")
-        return {"name": name, "id": made["id"], "attachments": [], "deployPending": True}
+        return {"name": name, "id": made["id"], "attachments": []}
 
     def set_attachment(self, proxy, guardrail, phase=None):
         """Set the guardrail's phase on this proxy, preserving the order of all other entries."""
@@ -200,22 +200,20 @@ class Guardrails:
         held = self.api.get(path, what=f"Read guardrail '{name}'")
         live = held.json()
         attached = set(entry.get("attachments", ()))
-        pending = entry.get("deployPending", False)
         # Remember every candidate before a write so a lost reply cannot hide an attachment from removal.
-        save(entry, attached | desired, pending)
+        save(entry, attached | desired)
         changed = differs(live, body)
         if changed:
-            save(entry, attached | desired, True)
             self.api.put(path, json=body, headers={"If-Match": revision(held)}, what=f"Write guardrail '{name}'")
-        if changed or pending or live.get("lifecycleState") == "UNDEPLOYED":
+        # A new guardrail is UNDEPLOYED, and one whose draft differs from what the gateways run is PENDING
+        if changed or live.get("lifecycleState") != "DEPLOYED":
             self.api.post(f"{path}/_deploy", what=f"Deploy guardrail '{name}'")
             log(SECTION, f"✓ Guardrail deployed: {name}")
-            save(entry, attached | desired, False)
         for proxy in sorted(attached - desired):
             self.set_attachment(proxy, guardrail)
         for proxy in sorted(desired):
             self.set_attachment(proxy, guardrail, body["phase"].lower())
-        save(entry, desired, False)
+        save(entry, desired)
 
     def delete(self, entry):
         guardrail, name = entry["id"], entry["name"]
@@ -223,11 +221,11 @@ class Guardrails:
             self.set_attachment(proxy, guardrail)
         path = f"/guardrails/{guardrail}"
         answer = self.api.get(path, expect=(200, 404), what=f"Read guardrail '{name}'")
-        if answer.status_code != 404 and answer.json().get("lifecycleState") != "UNDEPLOYED":
-            self.api.post(f"{path}/_undeploy", expect=(200, 202, 204, 404), what=f"Undeploy guardrail '{name}'")
-            answer = self.api.get(path, expect=(200, 404), what=f"Read guardrail '{name}'")
         if answer.status_code != 404:
-            self.api.delete(path, headers={"If-Match": revision(answer)}, what=f"Delete guardrail '{name}'")
+            # The platform deletes no guardrail the gateways run
+            if answer.json().get("lifecycleState") != "UNDEPLOYED":
+                self.api.post(f"{path}/_undeploy", expect=(200, 202, 204, 404), what=f"Undeploy guardrail '{name}'")
+            self.api.delete(path, what=f"Delete guardrail '{name}'")
         forget(entry)
         log(SECTION, f"✓ Deleted guardrail '{name}'")
 
