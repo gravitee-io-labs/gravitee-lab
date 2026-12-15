@@ -24,6 +24,7 @@ from lab_seeder.testkit import PLAYGROUNDS, Response, Seed
 from tests import doubling
 
 SCOPE = "/gamma/organizations/DEFAULT/environments/DEFAULT/modules/aim"
+ENVIRONMENT = "/gamma/organizations/DEFAULT/environments/DEFAULT"   # what Gamma keeps of the environment: its credentials
 V2 = "/management/v2/organizations/DEFAULT/environments/DEFAULT"
 GOVERNANCE = {"aliasOnly": False, "prefixPolicy": {"policy": "PREFIXED_BOTH"}, "modelPattern": ""}   # Gamma's, when none is sent
 CREDENTIAL_KEYS = {"API_KEY": "apiKey", "BEARER": "bearer"}   # the key of the secret a provider of a source sends, by its auth
@@ -72,6 +73,9 @@ class World:
         self.proxies, self.entities = {}, {}   # LLM proxies as Gamma holds them, and the APIs of API Management, by id
         self.slugged = False   # as 4.14.x: an LLM provider source gets a slug, a model in it is stored as
         # model.<slug>.<entityId>, and the credentials of an LLM proxy's provider are kept with the auth type
+        self.one_source_per_kind = True   # False as 4.14.6, which keeps several LLM provider sources of one kind
+        self.used_sources = set()   # sources an LLM proxy uses, which 4.14.6 refuses to delete
+        self.env_credentials, self.env_secrets = {}, {}   # the credentials of the environment, and the secret each stores
         self.mcp = {"name": "Acme Bakery MCP", "protocol": "2025-11-25", "pages": 1, "sse": False, "session": None,
                     "tools": [{"name": "get_balance", "description": "Balance", "title": "Get balance",
                                "inputSchema": {"type": "object"}, "annotations": {"readOnlyHint": True}},
@@ -166,10 +170,20 @@ class World:
 
     # --- Sources and items ----------------------------------------------------------------------
 
+    def credential_missing(self, definition):
+        """What 4.14.6 answers a custom source of a BEARER or API_KEY auth that names no credential, or one not there."""
+        if definition.get("credentialId"):
+            return None if definition["credentialId"] in self.env_credentials else (404, {"code": "llm-provider.credential.not-found"})
+        if definition["authMethod"]["type"] in ("BEARER", "API_KEY"):
+            return 400, {"code": "llm-provider.invalid", "message": f"credentialId is required for {definition['authMethod']['type']}."}
+        return None
+
     def create_source(self, call):
         kind = call.json["sourceKind"]
+        if kind == "llm.provider.custom" and self.credential_missing(call.json["definition"]):
+            return self.credential_missing(call.json["definition"])
         same = next((s for s in self.sources.values() if s["sourceKind"] == kind), None)
-        if same and (kind == "manual" or kind.startswith("llm.provider.")):   # one of each: a create gives it back, unchanged
+        if same and (kind == "manual" or (self.one_source_per_kind and kind.startswith("llm.provider."))):   # one of each: a create gives it back, unchanged
             return 200, same
         source = {"id": self.new(), **call.json}
         if self.slugged and kind.startswith("llm.provider."):
@@ -178,14 +192,46 @@ class World:
         return 201, source
 
     def replace_source(self, call):
+        if call.json["sourceKind"] == "llm.provider.custom" and self.credential_missing(call.json["definition"]):
+            return self.credential_missing(call.json["definition"])
         stored = self.sources[last(call)]["definition"]
         self.sources[last(call)]["definition"] = {**call.json["definition"], **({"slug": stored["slug"]} if "slug" in stored else {})}
         return 200, self.sources[last(call)]
 
     def delete_source(self, call):
+        if last(call) in self.used_sources:
+            return 409, {"code": "source.in_use"}
         self.sources.pop(last(call), None)
         self.items = {i: item for i, item in self.items.items() if item["sourceId"] != last(call)}
         return 204
+
+    # --- Credentials of the environment ---------------------------------------------------------
+
+    def create_env_credential(self, call):
+        body, field = call.json, {"BEARER": "token", "API_KEY": "value"}[call.json["strategy"]]
+        if set(body.get("values") or {}) != {field}:
+            return 400, {"message": f"A {body['strategy']} credential needs exactly the secret fields [{field}]."}
+        credential = {"id": self.new(), "name": body["name"], "strategy": body["strategy"],
+                      "configuration": body.get("configuration") or {}, "managed": True}
+        self.env_credentials[credential["id"]] = credential
+        self.env_secrets[credential["id"]] = body["values"][field]
+        return 201, credential
+
+    def update_env_credential(self, call):
+        self.env_credentials[last(call)].update(name=call.json["name"], configuration=call.json.get("configuration") or {})
+        return 200, self.env_credentials[last(call)]
+
+    def rotate_env_credential(self, call):
+        credential_id = call.path.split("/")[-2]
+        self.env_secrets[credential_id] = next(iter(call.json["values"].values()))
+        return 200, self.env_credentials[credential_id]
+
+    def delete_env_credential(self, call):
+        """4.14.6 refuses to delete a credential that a source still names."""
+        if any(s["definition"].get("credentialId") == last(call) for s in self.sources.values()):
+            return 409, {"message": "The credential is still used by llm-provider. Remove it from them before you delete it."}
+        self.env_secrets.pop(last(call), None)
+        return 204 if self.env_credentials.pop(last(call), None) else 404
 
     @staticmethod
     def card_as_stored(definition):
@@ -422,6 +468,11 @@ class World:
             ("PUT", path("/providers/*")): self.save_provider,
             ("PUT", path("/providers/*/models/*")): self.save_model,
             ("DELETE", path("/providers/*")): self.delete_provider,
+            ("GET", ENVIRONMENT + "/credentials"): lambda call: listing(self.env_credentials.values()),
+            ("POST", ENVIRONMENT + "/credentials"): self.create_env_credential,
+            ("PUT", re.compile(re.escape(ENVIRONMENT) + "/credentials/[^/]+")): self.update_env_credential,
+            ("POST", re.compile(re.escape(ENVIRONMENT) + "/credentials/[^/]+/_rotate")): self.rotate_env_credential,
+            ("DELETE", re.compile(re.escape(ENVIRONMENT) + "/credentials/[^/]+")): self.delete_env_credential,
             ("GET", SCOPE + "/catalog/sources"):
                 lambda call: listing(s for s in self.sources.values() if s["sourceKind"] == call.params["sourceKind"]),
             ("POST", SCOPE + "/catalog/sources"): self.create_source,
@@ -578,6 +629,15 @@ class AgentFromCard(Catalog):
     def test_a_second_run_only_reads_the_card_again(self):
         self.run_seed()
         self.assertEqual(self.run_seed(), [("POST", self.PARSE)])
+
+    def test_an_agent_replaced_keeps_its_owner(self):
+        self.run_seed()
+        agent = self.world.named("agent", "ace")
+        agent["ownerId"] = "user-camille"
+        self.seed_files({"aim/agents/acme-bakery-ace.yaml": AGENT_FILE + "metadata:\n  riskClassification: high\n"})
+        self.assertEqual(self.run_seed(), [("POST", self.PARSE), ("PUT", f"/catalog/agents/{agent['id']}")])
+        [sent] = self.sent("PUT", "/catalog/agents/*")
+        self.assertEqual((sent.json["ownerId"], sent.json["riskClassification"]), ("user-camille", "HIGH"))
 
     def test_the_sponsor_the_file_names_is_the_id_of_that_user(self):
         self.answer({("GET", "/management/organizations/DEFAULT/users"): (200, {"data": [
@@ -1556,6 +1616,9 @@ class ModelSources(Catalog):
     def source(self, kind):
         return next(s for s in self.world.sources.values() if s["sourceKind"] == f"llm.provider.{kind}")
 
+    def source_named(self, name):
+        return next(s for s in self.world.sources.values() if s["definition"]["name"] == name)
+
     def test_each_is_created_of_its_kind_with_its_definition_and_recorded(self):
         self.assertEqual(self.run_seed()[:2], [("POST", "/catalog/sources"), ("POST", "/catalog/sources")])
         self.assertEqual(self.source("anthropic")["definition"], {
@@ -1626,20 +1689,98 @@ class ModelSources(Catalog):
         self.assertEqual(self.run_seed(), [])
         self.assertEqual(sorted(x["file"] for x in self.records("model-source")), ["anthropic.yaml", "local.yaml"])
 
-    def test_a_source_of_that_kind_the_seed_did_not_create_stops_the_seed_and_is_left_alone(self):
+    def test_a_source_of_that_kind_the_seed_did_not_create_is_left_alone(self):
         theirs = {"id": "theirs", "sourceKind": "llm.provider.anthropic", "definition": {"type": "llm-provider", "name": "Mine"}}
+        for one_per_kind in (True, False):
+            with self.subTest(one_per_kind=one_per_kind):
+                self.setUp()
+                self.world.one_source_per_kind = one_per_kind
+                self.world.sources["theirs"] = copy.deepcopy(theirs)
+                if one_per_kind:   # the create gives theirs back: the seed stops and records nothing of it
+                    with self.assertRaisesRegex(common.SeedError, "'Mine' and 'Anthropic' are both of kind anthropic"):
+                        self.run_seed()
+                    self.assertEqual(common.notes(aim_catalog.SECTION, "model-source"), [])
+                    self.assertNotIn("theirs", [x["id"] for x in common.created()])
+                    self.assertFalse([x for x in common.created() if x["name"] == "Anthropic"])
+                else:
+                    self.run_seed()
+                    self.assertNotEqual(self.source_named("Anthropic")["id"], "theirs")
+                self.assertEqual(self.world.sources["theirs"], theirs)
+                self.assertEqual([m for m, _ in self.platform.changes() if m in ("PUT", "DELETE")], [])
+
+    def test_a_source_of_that_kind_and_name_the_seed_did_not_create_stops_the_seed_and_is_left_alone(self):
+        self.world.one_source_per_kind = False
+        theirs = {"id": "theirs", "sourceKind": "llm.provider.anthropic", "definition": {"type": "llm-provider", "name": "Anthropic"}}
         self.world.sources["theirs"] = copy.deepcopy(theirs)
-        with self.assertRaisesRegex(common.SeedError, r"The model source llm.provider.anthropic \(Anthropic\) exists and was not created"):
+        with self.assertRaisesRegex(common.SeedError, "The model source 'Anthropic' of kind anthropic exists and was not created"):
             self.run_seed()
         self.assertEqual(self.world.sources["theirs"], theirs)
-        self.assertEqual([m for m, _ in self.platform.changes() if m in ("PUT", "DELETE")], [])
 
-    def test_two_sources_of_one_kind_stop_the_seed_before_any_call(self):
+    def test_two_sources_of_one_kind_are_two_sources_where_gamma_keeps_several(self):
+        self.world.one_source_per_kind = False
         self.seed_files({"aim/model-sources/other.yaml": ONPREM_SOURCE.replace("On-prem", "Other")})
-        self.platform.calls.clear()
+        self.run_seed()
+        self.assertNotEqual(self.source_named("On-prem")["id"], self.source_named("Other")["id"])
+        self.assertEqual(sorted(x["name"] for x in self.records("model-source")), ["Anthropic", "On-prem", "Other"])
+        self.seed_files({"aim/model-sources/other.yaml": ONPREM_SOURCE.replace("On-prem", "Other").replace("8000", "9000")})
+        self.assertEqual(self.run_seed(), [("PUT", f"/catalog/sources/{self.source_named('Other')['id']}")])
+        self.assertEqual(self.source_named("On-prem")["definition"]["baseUrl"], "http://relay:8000/ollama/v1")
+
+    def test_a_kind_already_taken_where_gamma_keeps_one_stops_the_seed_before_the_old_source_goes(self):
+        self.run_seed()
+        before, records = copy.deepcopy(self.world.sources), copy.deepcopy(common.created())
+        self.seed_files({"aim/model-sources/on-prem.yaml": ONPREM_SOURCE.replace("kind: ollama", "kind: anthropic")})
+        with self.assertRaisesRegex(common.SeedError, "'Anthropic' and 'On-prem' are both of kind anthropic"):
+            self.run_seed()
+        self.assertEqual(self.world.sources, before)
+        self.assertEqual(common.created(), records)
+        self.assertEqual(common.notes(aim_catalog.SECTION, "model-source"), [])
+
+    def test_a_source_whose_kind_changed_while_an_llm_proxy_uses_it_stops_the_seed_and_changes_nothing(self):
+        self.run_seed()
+        old = self.source("ollama")
+        self.world.used_sources.add(old["id"])
+        before, records = copy.deepcopy(self.world.sources), copy.deepcopy(common.created())
+        self.seed_files({"aim/model-sources/on-prem.yaml": ONPREM_SOURCE.replace("kind: ollama", "kind: vllm")})
+        with self.assertRaisesRegex(common.SeedError, "Gamma keeps the old one while an LLM proxy uses it"):
+            self.run_seed()
+        self.assertEqual(self.world.sources, before)
+        self.assertEqual(common.created(), records)
+        self.assertEqual(common.notes(aim_catalog.SECTION, "model-source"), [])
+
+    def test_a_source_whose_kind_changed_and_whose_create_lost_its_answer_takes_the_old_one_away_at_the_next_run(self):
+        self.world.one_source_per_kind = False
+        self.run_seed()
+        old = self.source("ollama")
+
+        def made(call):
+            self.world.create_source(call)
+            raise requests.ReadTimeout("slow")
+        self.platform.add({("POST", SCOPE + "/catalog/sources"): made})
+        self.seed_files({"aim/model-sources/on-prem.yaml": ONPREM_SOURCE.replace("kind: ollama", "kind: vllm")})
+        with self.assertRaises(common.SeedError):
+            self.run_seed()
+        self.assertIn(old["id"], self.world.sources)
+        self.platform.add({("POST", SCOPE + "/catalog/sources"): self.world.create_source})
+        self.run_seed()
+        new = self.source("vllm")
+        self.assertNotIn(old["id"], self.world.sources)
+        self.assertEqual(self.world.named("model", "gemma")["sourceId"], new["id"])
+        self.assertEqual(sorted((x["name"], x["id"]) for x in self.records("model-source")),
+                         [("Anthropic", self.source("anthropic")["id"]), ("On-prem", new["id"])])
+        self.assertEqual(self.run_seed(), [])
+
+    def test_two_files_of_one_source_name_stop_the_seed_before_any_call(self):
+        self.seed_files({"aim/model-sources/zz.yaml": ONPREM_SOURCE.replace("8000", "9000")})
+        with self.assertRaisesRegex(common.SeedError, "on-prem.yaml and zz.yaml both give the model source 'On-prem'"):
+            aim_catalog.model_sources()
+
+    def test_two_sources_of_one_kind_stop_the_seed_where_gamma_keeps_one(self):
+        self.seed_files({"aim/model-sources/other.yaml": ONPREM_SOURCE.replace("On-prem", "Other")})
         with self.assertRaisesRegex(common.SeedError, "'On-prem' and 'Other' are both of kind ollama"):
-            aim_catalog.seed_model_sources(None)
-        self.assertEqual(self.platform.calls, [])
+            self.run_seed()
+        self.assertEqual(common.notes(aim_catalog.SECTION, "model-source"), [])
+        self.assertFalse([x for x in common.created() if x["name"] == "Other"])
 
     def test_what_gamma_does_not_take_stops_the_seed_before_any_call(self):
         for text, why in ((ANTHROPIC_SOURCE.replace("format: ANTHROPIC", "format: CLAUDE"), "format 'CLAUDE' is not one of"),
@@ -1728,6 +1869,185 @@ class ModelSources(Catalog):
                          ["/catalog/sources", "/catalog/sources"])
         self.assertEqual((self.records(), self.world.of_kind("model")), ([], []))
         self.assertIn("✓ Deleted model 'Claude Haiku' with its model source", self.output())
+
+
+SERVER_SOURCE = """\
+name: Model server
+kind: custom
+baseUrl: http://relay:8000/server/v1
+format: OPEN_AI_COMPATIBLE
+auth: {type: BEARER}
+key: "${SERVER_KEY:-}"
+"""
+
+
+class SourceKeys(Catalog):
+    """The key of a model source, kept in a credential of the environment that the source names."""
+
+    def setUp(self):
+        super().setUp()
+        self.seed_files({"aim/model-sources/server.yaml": SERVER_SOURCE})
+        self.env(SERVER_KEY="sk-first")
+
+    def source(self):
+        return next(s for s in self.world.sources.values() if s["definition"]["name"] == "Model server")
+
+    def credential_calls(self):
+        return [(c.method, c.path.replace(ENVIRONMENT, "")) for c in self.platform.calls if c.method != "GET" and c.path.startswith(ENVIRONMENT + "/credentials")]
+
+    def test_a_key_is_a_credential_the_source_names_and_its_record_keeps_no_secret(self):
+        self.run_seed()
+        [credential] = self.world.env_credentials.values()
+        self.assertEqual((credential["name"], credential["strategy"], self.world.env_secrets[credential["id"]]),
+                         ("Model server key", "BEARER", "sk-first"))
+        self.assertEqual(self.source()["definition"]["credentialId"], credential["id"])
+        [x] = self.records("source-credential")
+        self.assertEqual((x["id"], x["file"]), (credential["id"], "server.yaml"))
+        self.assertNotIn("sk-first", json.dumps(common.created()))
+
+    def test_a_second_run_writes_nothing(self):
+        self.run_seed()
+        self.platform.calls.clear()
+        self.assertEqual((self.run_seed(), self.credential_calls()), ([], []))
+
+    def test_another_key_is_rotated_into_the_credential_and_the_source_is_left_as_it_is(self):
+        self.run_seed()
+        [credential] = self.world.env_credentials.values()
+        self.env(SERVER_KEY="sk-second")
+        self.platform.calls.clear()
+        self.assertEqual(self.run_seed(), [])
+        self.assertEqual(self.credential_calls(), [("POST", f"/credentials/{credential['id']}/_rotate")])
+        self.assertEqual(self.world.env_secrets[credential["id"]], "sk-second")
+        self.platform.calls.clear()
+        self.run_seed()
+        self.assertEqual(self.credential_calls(), [])
+
+    def test_an_api_key_names_its_header_in_the_credential(self):
+        self.seed_files({"aim/model-sources/server.yaml": SERVER_SOURCE.replace("{type: BEARER}", "{type: API_KEY, headerName: X-Key}")})
+        self.run_seed()
+        [credential] = self.world.env_credentials.values()
+        self.assertEqual((credential["name"], credential["strategy"], credential["configuration"]),
+                         ("Model server key (X-Key)", "API_KEY", {"headerName": "X-Key"}))
+        self.seed_files({"aim/model-sources/server.yaml": SERVER_SOURCE.replace("{type: BEARER}", "{type: API_KEY, headerName: Api-Key}")})
+        self.platform.calls.clear()
+        self.run_seed()
+        self.assertEqual(self.credential_calls(), [("PUT", f"/credentials/{credential['id']}")], "another header: the same credential")
+        self.assertEqual([x["name"] for x in self.records("source-credential")], ["Model server key (Api-Key)"])
+
+    def test_an_empty_key_is_no_key_and_the_source_is_reached_with_no_auth(self):
+        self.env(SERVER_KEY="")
+        self.run_seed()
+        self.assertEqual((self.world.env_credentials, self.source()["definition"]["authMethod"]), ({}, {"type": "NONE"}))
+        self.assertNotIn("credentialId", self.source()["definition"])
+        self.assertEqual(self.run_seed(), [])
+
+    def test_a_key_emptied_puts_the_source_on_no_auth_then_deletes_its_credential(self):
+        self.run_seed()
+        [credential] = self.world.env_credentials.values()
+        self.env(SERVER_KEY="")
+        self.platform.calls.clear()
+        self.assertEqual(self.run_seed(), [("PUT", f"/catalog/sources/{self.source()['id']}")])
+        self.assertEqual(self.credential_calls(), [("DELETE", f"/credentials/{credential['id']}")])
+        self.assertEqual((self.world.env_credentials, self.records("source-credential")), ({}, []))
+
+    def test_a_key_given_again_makes_a_credential_again(self):
+        self.env(SERVER_KEY="")
+        self.run_seed()
+        self.env(SERVER_KEY="sk-first")
+        self.run_seed()
+        [credential] = self.world.env_credentials.values()
+        self.assertEqual(self.source()["definition"]["credentialId"], credential["id"])
+
+    def test_an_auth_of_another_strategy_gets_a_new_credential_and_the_old_one_goes(self):
+        self.run_seed()
+        [old] = self.world.env_credentials.values()
+        self.seed_files({"aim/model-sources/server.yaml": SERVER_SOURCE.replace("{type: BEARER}", "{type: API_KEY, headerName: X-Key}")})
+        self.run_seed()
+        [new] = self.world.env_credentials.values()
+        self.assertEqual((new["strategy"], self.source()["definition"]["credentialId"]), ("API_KEY", new["id"]))
+        self.assertNotEqual(new["id"], old["id"])
+        self.assertEqual([x["id"] for x in self.records("source-credential")], [new["id"]])
+
+    def test_a_change_of_strategy_stopped_before_the_old_credential_goes_deletes_it_at_the_next_run(self):
+        self.run_seed()
+        [old] = self.world.env_credentials.values()
+        self.seed_files({"aim/model-sources/server.yaml": SERVER_SOURCE.replace("{type: BEARER}", "{type: API_KEY, headerName: X-Key}")})
+        self.platform.add({("PUT", path("/catalog/sources/*")): lambda call: (400, {"message": "refused"})})
+        with self.assertRaises(common.SeedError):
+            self.run_seed()
+        self.assertEqual(len(self.records("source-credential")), 2, "the old one keeps its record while it is there")
+        self.platform.add({("PUT", path("/catalog/sources/*")): self.world.replace_source})
+        self.run_seed()
+        [new] = self.world.env_credentials.values()
+        self.assertNotEqual(new["id"], old["id"])
+        self.assertEqual([x["id"] for x in self.records("source-credential")], [new["id"]])
+        aim_catalog.remove(common.created())
+        self.assertEqual((self.world.env_credentials, self.records()), ({}, []))
+
+    def test_a_file_renamed_with_another_strategy_gets_a_new_credential_and_the_old_one_goes(self):
+        self.run_seed()
+        [old] = self.world.env_credentials.values()
+        (common.SEED_DIR / "aim/model-sources/server.yaml").unlink()
+        self.seed_files({"aim/model-sources/model-server.yaml": SERVER_SOURCE.replace("{type: BEARER}", "{type: API_KEY, headerName: X-Key}")})
+        self.platform.calls.clear()
+        self.run_seed()
+        [new] = self.world.env_credentials.values()
+        self.assertNotIn(("POST", f"/credentials/{old['id']}/_rotate"), self.credential_calls(), "no API_KEY secret in the BEARER one")
+        self.assertEqual((new["strategy"], self.source()["definition"]["credentialId"]), ("API_KEY", new["id"]))
+        self.assertEqual([x["id"] for x in self.records("source-credential")], [new["id"]])
+
+    def test_a_file_renamed_with_its_key_emptied_deletes_the_credential(self):
+        self.run_seed()
+        (common.SEED_DIR / "aim/model-sources/server.yaml").unlink()
+        self.seed_files({"aim/model-sources/model-server.yaml": SERVER_SOURCE})
+        self.env(SERVER_KEY="")
+        self.run_seed()
+        self.assertEqual((self.world.env_credentials, self.records("source-credential")), ({}, []))
+
+    def test_a_source_renamed_renames_its_credential(self):
+        self.run_seed()
+        [credential] = self.world.env_credentials.values()
+        self.seed_files({"aim/model-sources/server.yaml": SERVER_SOURCE.replace("name: Model server", "name: AI factory")})
+        self.platform.calls.clear()
+        self.run_seed()
+        self.assertEqual(self.credential_calls(), [("PUT", f"/credentials/{credential['id']}")], "the same key: no rotation")
+        self.assertEqual((credential["name"], [x["name"] for x in self.records("source-credential")]),
+                         ("AI factory key", ["AI factory key"]))
+        self.assertEqual(self.world.env_secrets[credential["id"]], "sk-first")
+
+    def test_a_credential_of_that_name_the_seed_did_not_create_stops_it(self):
+        self.world.env_credentials["theirs"] = {"id": "theirs", "name": "Model server key", "strategy": "BEARER"}
+        with self.assertRaisesRegex(common.SeedError, "The credential 'Model server key' exists and was not created"):
+            self.run_seed()
+        self.assertEqual(list(self.world.env_credentials), ["theirs"])
+
+    def test_a_create_whose_answer_was_lost_is_the_seeds_at_the_next_run(self):
+        def made(call):
+            self.world.create_env_credential(call)
+            raise requests.ReadTimeout("slow")
+        self.platform.add({("POST", ENVIRONMENT + "/credentials"): made})
+        with self.assertRaises(common.SeedError):
+            self.run_seed()
+        self.platform.add({("POST", ENVIRONMENT + "/credentials"): self.world.create_env_credential})
+        self.run_seed()
+        [credential] = self.world.env_credentials.values()
+        self.assertEqual(self.source()["definition"]["credentialId"], credential["id"])
+
+    def test_a_key_that_is_no_text_or_on_an_auth_without_a_secret_stops_the_seed_before_any_call(self):
+        for text, why in ((SERVER_SOURCE.replace('"${SERVER_KEY:-}"', "12345"), "its key is a text"),
+                          (SERVER_SOURCE.replace("{type: BEARER}", "{type: NONE}"), "for a BEARER or API_KEY auth")):
+            with self.subTest(why=why):
+                self.seed_files({"aim/model-sources/server.yaml": text})
+                with self.assertRaisesRegex(common.SeedError, why):
+                    aim_catalog.model_sources()
+
+    def test_a_removal_deletes_the_source_then_its_credential(self):
+        self.run_seed()
+        self.platform.calls.clear()
+        aim_catalog.remove(common.created())
+        deletes = [p for m, p in self.platform.changes() if m == "DELETE"]
+        self.assertEqual([re.sub(r"/[^/]+$", "", p) for p in deletes], [SCOPE + "/catalog/sources", ENVIRONMENT + "/credentials"])
+        self.assertEqual((self.records(), self.world.env_credentials), ([], {}))
 
 
 class LlmProxies(Catalog):
@@ -2023,9 +2343,10 @@ class Playground(Catalog):
     def test_the_seed_makes_every_kind_of_the_catalog(self):
         self.run_seed()
         # the sample's workflow calls a keyless API, so it has no credential (WorkflowTools makes one), its models are in
-        # the manual source (ModelSources makes a model source), and it gives no LLM proxy its providers (LlmProxies does)
+        # the manual source (ModelSources makes a model source, SourceKeys one with a key), and it gives no LLM proxy its
+        # providers (LlmProxies does)
         self.assertEqual({x["kind"] for x in self.records()},
-                         set(aim_catalog.ORDER) - {"workflow-credential", "model-source", "llm-proxy"})
+                         set(aim_catalog.ORDER) - {"workflow-credential", "model-source", "source-credential", "llm-proxy"})
 
     def test_without_a_key_there_is_no_gemini_provider_to_test_and_the_rest_is_seeded(self):
         self.env(GEMINI_API_KEY="")

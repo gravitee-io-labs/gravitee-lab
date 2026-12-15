@@ -97,13 +97,24 @@ def _read_from(files):
             *([ENV_FILE] if CORE_FILE in files else [])]
 
 
+def _compose():
+    """The version of the Compose that reads the project (compose.compose_version, kept a minute), "" when there is none: a
+    Docker updated while the Lab UI runs reads again what the older one refused ("conflicts with imported resource" before
+    5.0)."""
+    try:
+        return compose.compose_version()
+    except compose.ComposeError:
+        return ""
+
+
 def fingerprint(inputs=None):
-    """Changes when a file the project is read from changes, appears or goes: the core, the root .env, what says which
-    catalogs there are, and for each unit what it was read from, as `inputs` (by default the last gather) found it: its
-    include closure (what it includes, and what that includes) with the .env next to each file (_read_from), its guide,
-    and the folders and files of a playground's seed (`seed_files`: what its deploy, its license and its notes read; a
-    folder changes when an entry comes or goes). The next gather follows them again once one of them changed. It runs at
-    every state poll, so it is a stat of each and nothing else."""
+    """Changes when the Compose that reads the project does (_compose), or when a file it is read from changes, appears or
+    goes: the core, the root .env, what says which catalogs there are, and for each unit what it was read from, as `inputs`
+    (by default the last gather) found it: its include closure (what it includes, and what that includes) with the .env
+    next to each file (_read_from), its guide, and the folders and files of a playground's seed (`seed_files`: what its
+    deploy, its license and its notes read; a folder changes when an entry comes or goes). The next gather follows them
+    again once one of them changed. It runs at every state poll, so it is a stat of each and a version kept a minute,
+    nothing else."""
     inputs = (_cache.get("inputs") if inputs is None else inputs) or {}
     reach = inputs.get("reach") or {}
     files = [CORE_FILE, ENV_FILE, understood.LOCK_FILE, *_catalog_files(), *(inputs.get("seed_files") or ())]
@@ -119,7 +130,7 @@ def fingerprint(inputs=None):
         except OSError:   # not there, or gone since the folders were read: not read either way
             continue
         entries.append((path, info.st_mtime_ns, info.st_size))
-    return hashlib.sha256(repr(sorted(entries)).encode()).hexdigest()[:16]
+    return hashlib.sha256(repr((_compose(), sorted(entries))).encode()).hexdigest()[:16]
 
 
 def _raw(path, skip=(), timeout=None):
@@ -490,13 +501,14 @@ _memo, _memo_lock = {}, threading.Lock()   # what was read of each unit of a cat
 
 
 def _stamp(files, skip, core=False):
-    """What a reading was made from: the size and time of these files, those of the .env next to each (_read_from), the
-    includes left out (`skip`), and with `core`, the core and the root .env, which a reading with the core interpolates. A
-    unit read as written (`--no-interpolate`, one file and what it includes) reads neither; the core as written still
-    reads the root .env (_read_from). Not the environment of the process: `forget()` is for that."""
+    """What a reading was made from: the Compose that made it (_compose), the size and time of these files, those of the
+    .env next to each (_read_from), the includes left out (`skip`), and with `core`, the core and the root .env, which a
+    reading with the core interpolates. A unit read as written (`--no-interpolate`, one file and what it includes) reads
+    neither; the core as written still reads the root .env (_read_from). Not the environment of the process: `forget()`
+    is for that."""
     root = os.fspath(ROOT)
     names = [*([CORE_FILE, ENV_FILE] if core else []), *_read_from(files)]
-    parts = sorted(skip)
+    parts = [_compose(), *sorted(skip)]
     for name in names:
         try:
             info = os.stat(f"{root}/{name}")

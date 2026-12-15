@@ -954,6 +954,19 @@ def _problem(problem, readonly=()):
                 and not (found and found[0] in readonly))
 
 
+def _awaits_settings(project, state, problem):
+    """Whether a file only fails with the values of this machine (`with_core`) because its item, which is off, or an add-on
+    it brings lacks a required setting: its row says Needs settings. One that is on stops every command, and is said."""
+    if not problem.get("with_core"):
+        return False
+    kind, uid = paths.unit_of(problem["file"])
+    if layers.is_on(kind, uid, state["playground"], state["effective"]):
+        return False
+    unit = project[f"{kind}s"][uid]
+    brings = layers.closure(project, [uid] if kind == "addon" else unit["addons"])
+    return bool(layers.unset_settings(unit) or brings & set(state["missing"]))
+
+
 def _by_name(items):
     """By name as a person reads it, a number by its value: "Lab 2" before "Lab 10"."""
     def key(item):
@@ -1125,5 +1138,6 @@ def build(project, state, containers, job, failures, license_features, docker, c
             "links": [{key: link.get(key) for key in ("label", "url", "port", "service", "section", "legacy", "up", "username",
                                                        "password")}
                       for link in c["links"]],
-            "problems": [_problem(problem, readonly) for problem in project["problems"] + state["problems"]],
+            "problems": [_problem(problem, readonly) for problem in project["problems"] + state["problems"]
+                         if not _awaits_settings(project, state, problem)],
             "running": {"explicit": state["explicit"]}}

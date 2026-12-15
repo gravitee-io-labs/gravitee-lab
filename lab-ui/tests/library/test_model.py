@@ -1220,6 +1220,25 @@ class State(Built):
                                   "message": f"open {paths.ROOT}/.lab/catalogs/local/addons/x/.env: permission denied"})
         self.assertEqual(problem["message"], "open .lab/catalogs/local/addons/x/.env: permission denied")
 
+    def test_a_file_that_only_lacks_its_settings_is_said_by_its_row(self):
+        playground = self.project["playgrounds"]["welcome"]
+        brought = playground["addons"][0]
+        settings = {"env_file": ".lab/catalogs/fixture/playgrounds/welcome/.env",
+                    "settings": [{"key": "WELCOME_FILE", "required": True}]}
+        for said, kind, uid, lacks, with_core, how in (
+                (False, "addon", "kazoo", {}, True, {"missing": ["kazoo"]}),
+                (False, "addon", "kazoo-desk", {}, True, {"missing": ["kazoo"]}),   # what it needs lacks them
+                (False, "playground", "welcome", {}, True, {"missing": [brought]}),
+                (False, "playground", "welcome", settings, True, {}),
+                (True, "addon", "kazoo", {}, True, {}),   # it lacks none: Compose refuses the file for something else
+                (True, "addon", "kazoo", {}, True, {"missing": ["kazoo"], "explicit": ["kazoo"]}),   # on: every command fails
+                (True, "addon", "kazoo", {}, False, {"missing": ["kazoo"]})):   # it does not load as written
+            with self.subTest(uid=uid, lacks=lacks, with_core=with_core, how=how):
+                self.project["problems"] = [{"file": paths.unit_file(kind, uid), "message": "field Source must not be empty",
+                                             **({"with_core": True} if with_core else {})}]
+                with mock.patch.dict(playground, lacks):
+                    self.assertEqual(bool(self.build(**how)["problems"]), said)
+
     def test_a_product_is_named_after_its_group_of_the_core(self):
         """Not after a service of a playground that mounts its plugins too and sorts first."""
         self.project["groups"][0]["product"] = "apim"

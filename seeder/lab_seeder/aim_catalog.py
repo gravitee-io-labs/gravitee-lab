@@ -62,13 +62,24 @@ A model-sources file names a source of models and how they are reached; a models
 goes into it, any other into the manual source:
 
     name: Anthropic           # what the console shows
-    kind: anthropic           # the source is llm.provider.<kind>: Gamma keeps one source of each kind in an environment
+    kind: anthropic           # the source is llm.provider.<kind>, one of Gamma's templates
     baseUrl: ${ANTHROPIC_URL}
     format: ANTHROPIC         # OPEN_AI, OPEN_AI_COMPATIBLE, GEMINI, ANTHROPIC, BEDROCK or VERTEX_AI
     auth: {type: API_KEY, headerName: x-api-key}   # NONE, API_KEY (with its header), BEARER or SERVICE_ACCOUNT
 
 Gamma keeps of an auth its type and the header of an API_KEY, drops any other key and refuses a header with any other type:
 the seed refuses both before it writes anything.
+
+A source of a BEARER or API_KEY auth may give its secret, `key`, which the seed keeps in a credential of the environment,
+"<source> key" ("<source> key (<header>)" for an API_KEY), that the source names (`credentialId`), as the console's Add
+models does; a custom source needs one. Gamma
+stores the secret encrypted, which needs the Management API's `api.secrets.encryption.key`, and the endpoints of an LLM
+proxy name it (`{#secrets.get(...)}`), which the gateway resolves with the gravitee secret provider. A `key` that is empty
+(a setting left unset) is no key: the source is made with no auth. The record of the credential keeps the fingerprint of
+the secret, never the secret: another one is rotated into it. A credential the source no longer names is deleted once the
+source names another or none, because Gamma refuses (409) to delete one that a source still names. Its name says its
+strategy, which no update changes: an auth of another strategy gets a credential of another name, so the one it replaces
+keeps its record until it is deleted.
 
 An llm-proxies file gives an LLM proxy that seed/apim/apis imports its providers, in order, each from a model source:
 
@@ -130,7 +141,7 @@ from . import controls
 from . import versions
 from .apim import ENDED, SECTION as APIM, digest_of, user_id, user_of
 from .common import Api, HttpError, SeedError, contains, excerpt, files, has_seed, load, log, owned, parallel, record, wait_until
-from .gamma import CATALOG, Gamma
+from .gamma import CATALOG, Gamma, Paging
 
 SECTION = "aim-catalog"
 LISTED = 60   # seconds the catalog has to list an API that API Management has just made
@@ -143,14 +154,17 @@ GAMMA = ("aim",)
 # models: its delete takes its models with it, even one an LLM proxy uses, whose own delete the platform refuses (409), so the
 # records of its models are dropped with it
 ORDER = ["llm-proxy", "workflow-tool", "workflow-credential", "api-tools", "agent", "skill", "knowledge", "mcp-server",
-         "model-source", "model", "provider", "credential"]
+         "model-source", "model", "provider", "credential", "source-credential"]
 # What the Lab UI calls each kind when it asks whether to delete them: plural, ending in an s
 LABELS = {"llm-proxy": "LLM proxies", "workflow-tool": "workflow tools", "workflow-credential": "workflow credentials", "api-tools": "API tools", "agent": "agents", "skill": "skills", "knowledge": "knowledge documents",
           "mcp-server": "MCP servers", "model-source": "model sources", "model": "AI models", "provider": "AI providers",
-          "credential": "credentials"}
+          "credential": "credentials", "source-credential": "credentials"}
 PATHS = {"llm-proxy": "/deployable", "workflow-tool": "/workflow-tools", "workflow-credential": "/auth-profiles", "api-tools": "/catalog/sources", "agent": "/catalog/agents", "skill": "/catalog/skills",
          "knowledge": "/catalog/knowledge", "mcp-server": "/catalog/mcp-servers", "model-source": "/catalog/sources",
-         "model": "/catalog/models", "provider": "/providers", "credential": "/auth-profiles"}
+         "model": "/catalog/models", "provider": "/providers", "credential": "/auth-profiles",
+         "source-credential": "/credentials"}   # of the environment, not of the module
+CREDENTIALS = Paging(first=1, size=100)   # the credentials of the environment list at most 100 a page
+SECRET_FIELDS = {"BEARER": "token", "API_KEY": "value"}   # the secret field of a credential, by its strategy
 # What a model source may say of how its models are reached, as Gamma names it
 FORMATS = ("OPEN_AI", "OPEN_AI_COMPATIBLE", "GEMINI", "ANTHROPIC", "BEDROCK", "VERTEX_AI")
 AUTHS = ("NONE", "API_KEY", "BEARER", "SERVICE_ACCOUNT")
@@ -361,7 +375,9 @@ def seed_item(aim, kind, spec, name, body, source, **extra):
             record(SECTION, kind, LABELS[kind], name, found["id"], source=spec["source"], digest=digest, **extra)
     elif ours.get("digest") != digest:
         metadata = {**(found.get("metadata") or {}), **body.get("metadata", {})}
-        aim.put(f"{PATHS[kind]}/{found['id']}", json={**body, **({"metadata": metadata} if metadata else {})})
+        # A replace stores the owner it names, and an agent from a card or by hand cannot go without one (400)
+        owner = {"ownerId": found["ownerId"]} if found.get("ownerId") else {}
+        aim.put(f"{PATHS[kind]}/{found['id']}", json={**owner, **body, **({"metadata": metadata} if metadata else {})})
         if ours["name"] != name:   # renamed: its record goes under the new name
             common.forget(ours)
         record(SECTION, kind, LABELS[kind], name, found["id"], source=spec["source"], digest=digest, **extra)
@@ -488,7 +504,7 @@ def model_sources():
     """The model sources the files give, by name, each with the name of its file (`file`), and the setting each one that is
     skipped (`needs`) waits for, by name: a model or a provider that names one is skipped too, rather than seeded elsewhere.
     check() reads them before any module changes anything."""
-    found, skipped, kinds = {}, {}, {}
+    found, skipped = {}, {}
     for path in files("aim", "model-sources"):
         spec = load(path)
         name = spec.get("name", path.stem)
@@ -512,10 +528,13 @@ def model_sources():
             raise SeedError(f"The model source '{name}': an API_KEY auth names the header of the key (headerName)")
         if auth["type"] != "API_KEY" and "headerName" in auth:
             raise SeedError(f"The model source '{name}': only an API_KEY auth names a header, a {auth['type']} one does not")
-        if spec["kind"] in kinds:   # a create of a second source of a kind gives back the first one
-            raise SeedError(f"The model sources '{kinds[spec['kind']]}' and '{name}' are both of kind {spec['kind']}: "
-                            "Gamma keeps one source of each kind in an environment")
-        kinds[spec["kind"]] = name
+        if "key" in spec and (auth["type"] not in SECRET_FIELDS or not isinstance(spec["key"], str)):
+            raise SeedError(f"The model source '{name}': its key is a text (quote a variable), for a BEARER or API_KEY auth")
+        if name in found:   # models and LLM proxies name a source by its name
+            raise SeedError(f"{found[name]['file']} and {path.name} both give the model source '{name}'")
+        if "key" in spec and not spec["key"]:   # a key left unset: the source is reached with no auth, as the gateway is
+            spec = {**spec, "auth": {"type": "NONE"}}
+            del spec["key"]
         found[name] = {**spec, "file": path.name}
     return found, skipped
 
@@ -524,16 +543,23 @@ def source_kind(spec):
     return f"llm.provider.{spec['kind']}"
 
 
-def source_definition(spec):
+def source_definition(spec, credential=None):
     return {"type": "llm-provider", "name": spec["name"], "baseUrl": spec["baseUrl"], "format": spec["format"],
-            "authMethod": spec["auth"]}
+            "authMethod": spec["auth"], **({"credentialId": credential} if credential else {})}
 
 
-def find_model_source(aim, spec):
-    """The source of the seed of that kind, with its record, (None, None) when there is none. It is looked up by its kind,
-    not its name: Gamma keeps one source of each kind, and a create of another answers with the one it has, unchanged."""
-    rows = aim.rows("/catalog/sources", CATALOG, sourceKind=source_kind(spec))
-    return own("model-source", rows, f"The model source {source_kind(spec)} ({spec['name']})", spec["name"])
+def find_model_source(aim, spec, rows=None):
+    """The source of the seed of that kind, with its record, (None, None) when there is none: the one the record holds for
+    this file or this name, so that a source renamed is found, else the one of this name. Another source of the kind is none
+    of its business."""
+    rows = aim.rows("/catalog/sources", CATALOG, sourceKind=source_kind(spec)) if rows is None else rows
+    mine = {x["id"]: x for x in common.created() if (x["product"], x["kind"]) == (SECTION, "model-source")
+            and (x.get("file") == spec["file"] or x["name"] == spec["name"])}
+    found = next((row for row in rows if row["id"] in mine), None)
+    if found:
+        return found, mine[found["id"]]
+    named = [row for row in rows if row["definition"].get("name") == spec["name"]]
+    return own("model-source", named, f"The model source '{spec['name']}' of kind {spec['kind']}", spec["name"])
 
 
 def existing_source(aim, spec):
@@ -543,41 +569,137 @@ def existing_source(aim, spec):
     return found
 
 
-def seed_model_sources(aim):
+def seed_model_sources(aim, environment):
     """The platform keeps the definition it is sent, so it is compared with what it holds, and replaced whole (a PUT)
     when it differs. A source that changed reaches the endpoints of an LLM proxy with the next save of its providers,
-    which seed_llm_proxies makes when they differ."""
+    which seed_llm_proxies makes when they differ. Its key's credential is written first, and the one it named before
+    goes once it names another or none."""
     sources, skipped = model_sources()
     for name, needs in skipped.items():
         log(SECTION, f"Skipped {name}: {needs} is not set")
     for name, spec in sources.items():
-        kind, definition, file = source_kind(spec), source_definition(spec), spec["file"]
-        found, ours = find_model_source(aim, spec)
-        if found is None:
-            # The one this file or this name made before, of another kind, goes: its models are made again in the new one
-            for x in [x for x in common.created() if (x["product"], x["kind"]) == (SECTION, "model-source")
-                      and (x["name"] == name or x.get("file") == file)]:
-                drop_model_source(aim, x)
-            with common.making(SECTION, "model-source", LABELS["model-source"], name, missing=True, file=file):
-                made = aim.post(PATHS["model-source"], json={"sourceKind": kind, "definition": definition}).json()
-                record(SECTION, "model-source", LABELS["model-source"], name, made["id"], file=file)
-            say("model-source", "created", name)
+        old = [x for x in common.created() if (x["product"], x["kind"]) == (SECTION, "source-credential") and x["id"]
+               and (x.get("file") == spec["file"] or credential_of(name, x["name"]))]   # a file renamed keeps its source
+        credential = source_credential(environment, spec)
+        seed_model_source(aim, name, spec, credential)
+        drop_source_credentials(environment, old, keep=credential)
+
+
+def seed_model_source(aim, name, spec, credential):
+    """The source of one file, made, replaced or found up to date, with the credential its key is in (`credential`)."""
+    kind, definition, file = source_kind(spec), source_definition(spec, credential), spec["file"]
+    # What this file or this name made before, read before the lookup, which may record a source under the same name
+    old = [x for x in common.created() if (x["product"], x["kind"]) == (SECTION, "model-source")
+           and (x["name"] == name or x.get("file") == file)]
+    rows = aim.rows(PATHS["model-source"], CATALOG, sourceKind=kind)
+    found, ours = find_model_source(aim, spec, rows)
+    if found is None:
+        with common.making(SECTION, "model-source", LABELS["model-source"], name, missing=True, file=file):
+            made = aim.post(PATHS["model-source"], json={"sourceKind": kind, "definition": definition}).json()
+            taken = next((row for row in rows if row["id"] == made["id"]), None)
+            if taken:   # a Gamma that keeps one source of each kind answers a create of a second with the first, unchanged
+                common.unmade(SECTION, "model-source", name)
+                raise SeedError(f"The model sources '{taken['definition'].get('name')}' and '{name}' are both of kind "
+                                f"{spec['kind']}: this Gamma keeps one source of each kind in an environment")
+            retire_sources(aim, old, name, spec, made["id"], made=True)
+            record(SECTION, "model-source", LABELS["model-source"], name, made["id"], file=file)
+        say("model-source", "created", name)
+        return
+    retire_sources(aim, old, name, spec, found["id"])   # one of another kind an earlier seed left, when it lost an answer
+    if {k: v for k, v in found["definition"].items() if k != "slug"} == definition:   # 4.14.x adds a slug of its own
+        if ours.get("file") != file:   # a file renamed: the record follows, so a later change of kind finds it
+            record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
+        say("model-source", "up to date", name)
+        return
+    aim.put(f"{PATHS['model-source']}/{found['id']}", json={"sourceKind": kind, "definition": definition})
+    if ours["name"] != name:   # renamed: its record goes under the new name
+        common.forget(ours)
+    record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
+    say("model-source", "updated", name)
+
+
+def source_credential(environment, spec):
+    """The id of the credential of the environment the source's key is in, written as the file asks, or None when the source
+    has no key. The secret is never read back: the fingerprint the record keeps of the one sent last says whether to rotate
+    it. Its name is the source's, so that the console says what it is for, and the header of an API_KEY, so that a
+    credential of each strategy has a name of its own."""
+    if "key" not in spec:
+        return None
+    strategy, file = spec["auth"]["type"], spec["file"]
+    configuration = {"headerName": spec["auth"]["headerName"]} if strategy == "API_KEY" else {}
+    name = f"{spec['name']} key" + (f" ({configuration['headerName']})" if configuration else "")
+    digest = digest_of({"strategy": strategy, "key": spec["key"]})   # the secret sent last: a header goes in the update
+    rows = environment.rows(PATHS["source-credential"], CREDENTIALS)
+    mine = {x["id"]: x for x in common.created() if (x["product"], x["kind"]) == (SECTION, "source-credential")
+            and x.get("file") == file}
+    found = next((row for row in rows if row["id"] in mine and row["strategy"] == strategy), None)
+    if found is None:   # its name says its strategy: one of another file, renamed, or one a lost answer made
+        found, _ = own("source-credential", [row for row in rows if row["name"] == name and row["strategy"] == strategy
+                                             and row["id"] not in mine],
+                       f"The credential '{name}'", name)
+    if found is None:
+        with common.making(SECTION, "source-credential", LABELS["source-credential"], name, missing=True, file=file):
+            made = environment.post(PATHS["source-credential"], json={
+                "name": name, "strategy": strategy, "configuration": configuration,
+                "values": {SECRET_FIELDS[strategy]: spec["key"]}}).json()
+            record(SECTION, "source-credential", LABELS["source-credential"], name, made["id"], file=file, digest=digest)
+        say("source-credential", "created", name)
+        return made["id"]
+    ours = mine.get(found["id"], {})
+    if ours.get("digest") == digest and found["name"] == name:
+        say("source-credential", "up to date", name)
+        return found["id"]
+    if found["name"] != name or (found.get("configuration") or {}) != configuration:
+        environment.put(f"{PATHS['source-credential']}/{found['id']}", json={"name": name, "configuration": configuration})
+    if ours.get("digest") != digest:
+        environment.post(f"{PATHS['source-credential']}/{found['id']}/_rotate",
+                         json={"values": {SECRET_FIELDS[strategy]: spec["key"]}})
+    if ours and ours["name"] != name:
+        common.forget(ours)
+    record(SECTION, "source-credential", LABELS["source-credential"], name, found["id"], file=file, digest=digest)
+    say("source-credential", "updated", name)
+    return found["id"]
+
+
+def credential_of(source, name):
+    """Whether a credential of this name is the key of this source: "<source> key", or "<source> key (<header>)"."""
+    return name == f"{source} key" or name.startswith(f"{source} key (")
+
+
+def drop_source_credentials(environment, old, keep):
+    """The credentials of these records, which a file's source named before, but `keep`: its key was emptied, or its auth
+    changed strategy. The source names another or none by now, so Gamma lets them go."""
+    for x in old:
+        if x["id"] == keep:
             continue
-        if {k: v for k, v in found["definition"].items() if k != "slug"} == definition:   # 4.14.x adds a slug of its own
-            if ours.get("file") != file:   # a file renamed: the record follows, so a later change of kind finds it
-                record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
-            say("model-source", "up to date", name)
+        environment.delete(f"{PATHS['source-credential']}/{x['id']}")
+        common.forget(x)
+        say("source-credential", "deleted", x["name"])
+
+
+def retire_sources(aim, old, name, spec, kept, made=False):
+    """The sources of these records but `kept`, made before by this file or this name with another kind, deleted with their
+    models, which are made again in `kept`. When Gamma refuses, the source `made` now goes too, so that the record and the
+    platform still agree."""
+    for x in old:
+        if x["id"] == kept:
             continue
-        aim.put(f"{PATHS['model-source']}/{found['id']}", json={"sourceKind": kind, "definition": definition})
-        if ours["name"] != name:   # renamed: its record goes under the new name
-            common.forget(ours)
-        record(SECTION, "model-source", LABELS["model-source"], name, found["id"], file=file)
-        say("model-source", "updated", name)
+        try:
+            drop_model_source(aim, x)
+        except HttpError as e:
+            if made:
+                aim.delete(f"{PATHS['model-source']}/{kept}")
+                common.unmade(SECTION, "model-source", name)
+            if e.status == 409:   # 4.14.6: a source that an LLM proxy uses cannot be deleted
+                raise SeedError(f"The model source '{x['name']}' became '{name}', of kind {spec['kind']}, and Gamma keeps "
+                                "the old one while an LLM proxy uses it: delete what the playground created, then seed it "
+                                "again") from e
+            raise
 
 
 def drop_model_source(aim, x):
-    """A model source of the seed, deleted with its models (Gamma deletes them with it, even one an LLM proxy uses), each
-    record dropped as its object goes."""
+    """A model source of the seed, deleted with its models (Gamma deletes them with it), each record dropped as its object
+    goes. 4.14.6 refuses (409) to delete one that an LLM proxy uses."""
     aim.delete(f"{PATHS['model-source']}/{x['id']}")
     common.forget(x, *[m for m in common.created() if (m["product"], m.get("modelSource")) == (SECTION, x["id"])])
 
@@ -1217,8 +1339,9 @@ def seed():
     if not has_seed(*FOLDERS):
         return   # before any setting is read or any connection made: a playground that does not seed this is untouched
     gamma = connect()
-    for step in (seed_credentials, seed_providers, seed_model_sources, seed_models, seed_mcp_servers, seed_knowledge,
-                 seed_skills, lambda aim: seed_agents(aim, gamma.org_v1), seed_api_tools, seed_workflow_tools):
+    for step in (seed_credentials, seed_providers, lambda aim: seed_model_sources(aim, gamma.environment), seed_models,
+                 seed_mcp_servers, seed_knowledge, seed_skills, lambda aim: seed_agents(aim, gamma.org_v1), seed_api_tools,
+                 seed_workflow_tools):
         step(gamma.aim)
     seed_llm_proxies(gamma)   # an LLM proxy takes models of the catalog, and its API is deployed through API Management
 
@@ -1265,6 +1388,9 @@ def remove(records):
         elif x["kind"] == "model-source":   # its models go with it
             drop_model_source(aim, x)
             gone.add(x["id"])
+        elif x["kind"] == "source-credential":   # a credential of the environment, after the source that names it
+            gamma.environment.delete(f"{PATHS[x['kind']]}/{x['id']}")
+            common.forget(x)
         else:
             delete(aim, x)
             common.forget(x)
