@@ -1,5 +1,5 @@
 {
-  "level": 16,
+  "level": 17,
   "files": [
     {"path": ".catalog/standard.mk", "class": "managed", "since": 1, "when": "always", "scope": "full"},
     {"path": ".github/dependabot.yml", "class": "managed", "since": 1, "when": "always", "scope": "full"},
@@ -116,6 +116,11 @@
     },
     "16": {
       "summary": "A run of Gravitee versions that could not get its images, one not published yet or one of the playground that did not build, is not tried: it no longer records that the set fails, never replaces the result the set had, and is tried again the next day.",
+      "manual": [],
+      "settings": []
+    },
+    "17": {
+      "summary": "The comments of versions.yml are wrapped again: two lines of level 16 ran far past the others.",
       "manual": [],
       "settings": []
     }
