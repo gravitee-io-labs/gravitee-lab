@@ -130,12 +130,13 @@ BUILDS = {
     (APIM, "4.14.0-alpha.1"): Build("The first preview of API Management 4.14.0", "4.13.6",
                                     {"studio-human-approval": "switch", "agent-registration": "card",
                                      "governance": "rules", "agent-application": "identity"}),
-    # The previews of 4.15.0, each seeded like the newest release of 4.14 its tag holds. 4.15.0-alpha.3 is none: its management
-    # API stops at its start (no UserRepository bean)
-    (APIM, "4.15.0-alpha.1"): Build("A preview of API Management 4.15.0", "4.14.8"),
-    (APIM, "4.15.0-alpha.2"): Build("A preview of API Management 4.15.0", "4.14.9"),
-    (APIM, "4.15.0-alpha.4"): Build("A preview of API Management 4.15.0", "4.14.10"),
-    (APIM, "4.15.0-alpha.5"): Build("A preview of API Management 4.15.0", "4.14.11"),
+    # The previews of 4.15.0, each seeded like the newest release of 4.14 its tag holds in gravitee-api-management: the tag
+    # 4.14.N, not core_4.14.N, which numbers the core ahead of the releases (core_4.14.11 is in 4.14.9). 4.15.0-alpha.3 is
+    # none: its management API stops at its start (no UserRepository bean)
+    (APIM, "4.15.0-alpha.1"): Build("A preview of API Management 4.15.0", "4.14.6"),
+    (APIM, "4.15.0-alpha.2"): Build("A preview of API Management 4.15.0", "4.14.7"),
+    (APIM, "4.15.0-alpha.4"): Build("A preview of API Management 4.15.0", "4.14.8"),
+    (APIM, "4.15.0-alpha.5"): Build("A preview of API Management 4.15.0", "4.14.9"),
     (AM, "4.14.0-SNAPSHOT"): Build("A master build of Access Management, before 4.14.0", "4.13.6"),
 }
 
