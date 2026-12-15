@@ -260,6 +260,13 @@ class Starting(Case):
             run.start(60)
         self.assertEqual([(step.name, step.ok, step.detail) for step in run.steps], [("Start Shop", False, "seed: HTTP 400")])
 
+    def test_a_seed_that_does_not_know_the_version_cannot_be_tried_here(self):
+        error = "seed: API Management 4.15.0 is neither a release nor a build the seeder knows"
+        lab = FakeLab(lab_state({"shop": UP}), lab_state({"shop": UP}, job={**JOB, "ok": False, "error": error}))
+        with self.assertRaises(e2e.Unable) as caught:
+            attempt(lab).start(60)
+        self.assertNotIsInstance(caught.exception, e2e.Failed, "a newer Lab tries it: no failure of the playground")
+
     def test_a_job_that_does_not_end_is_a_failure_after_the_time_it_was_given(self):
         lab = FakeLab(lab_state({"shop": UP}), lab_state({"shop": UP}, job={**JOB, "done": False}))
         run = attempt(lab)

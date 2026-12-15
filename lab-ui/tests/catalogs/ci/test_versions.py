@@ -1,5 +1,6 @@
 """`catalog.py ci versions-plan`, `versions-record` and `versions-release`: the steps of the module versions.yml. Only what the plan
-asked and passed is recorded, in the file of the playground of the catalog given, and the release raises the patch number."""
+asked is recorded, in the record of the playground of the catalog given (results.json), what works in its file too, and the release
+raises the patch number."""
 
 import io
 import json
@@ -50,15 +51,17 @@ class Steps(Case):
     def test_the_plan_names_each_job(self):
         tags = {"APIM_VERSION": ["4.13.1", "4.12.25", "4.11.31"]}
         code, out, _ = self.run_step(versions.plan_main, str(self.catalog), project=BUILT, tags=lambda built, key, registry: tags[key])
-        self.assertEqual((code, out), (0, "Shop on APIM_VERSION 4.12.25\n"), "4.11 is below what it requires")
+        self.assertEqual((code, out), (0, "Shop on APIM_VERSION 4.12.25\nShop on APIM_VERSION 4.13.1\n"),
+                         "4.11 is below what it requires; its own set is tried again on its files")
 
-    def test_only_a_job_of_the_plan_that_ended_well_counts(self):
+    def test_only_a_job_of_the_plan_with_the_exit_code_of_a_run_counts(self):
         err = io.StringIO()
-        found = versions.passed([JOB], [self.result("ok.json"), self.result("failed.json", code=1),
-                                        self.result("other.json", item="playground:bank"),
-                                        self.result("more.json", found={**SET, "PATH": "/tmp"})], err)
-        self.assertEqual(found, {"playground:shop": [SET]})
+        found = versions.outcomes([JOB], [self.result("ok.json"), self.result("failed.json", code=1),
+                                          self.result("other.json", item="playground:bank"),
+                                          self.result("more.json", found={**SET, "PATH": "/tmp"}), self.result("odd.json", code=137)], err)
+        self.assertEqual([code for _, code in found], [0, 1])
         self.assertEqual(err.getvalue().count("Not a job of the plan"), 2)
+        self.assertEqual(err.getvalue().count("Not an exit code of a run"), 1)
 
     def record(self, reload):
         plan = self.folder / "plan.json"
@@ -92,7 +95,7 @@ class Steps(Case):
         target.write_text("", encoding="utf-8")
         with mock.patch.dict("os.environ", {"GITHUB_OUTPUT": str(target)}):
             code, out, err = self.record(lambda: BUILT)
-        self.assertEqual((code, out), (0, ""))
+        self.assertEqual((code, out), (0, "Results recorded\n"), "what ran is in the record all the same")
         self.assertIn("playgrounds/shop/compose.yml is left out: its line ends are not LF", err)
         self.assertIn("left_out=1\n", target.read_text(encoding="utf-8"))
 
@@ -118,25 +121,55 @@ class Steps(Case):
         said = dict(line.split("=", 1) for line in target.read_text(encoding="utf-8").splitlines())
         return code, out, err, said
 
-    def test_a_set_that_fails_goes_in_the_matrix_and_its_page_and_opens_an_issue_of_its_minor_version(self):
+    def recorded(self):
+        return json.loads((self.compose.parent / "results.json").read_text(encoding="utf-8"))["results"]
+
+    def test_a_set_that_fails_goes_in_the_record_and_its_page_opens_an_issue_of_its_minor_version_and_releases_the_catalog(self):
         failing = {"APIM_VERSION": "4.14.0", "APIM_REGISTRY": "graviteeio"}
         code, out, _, said = self.outputs([(failing, 1), ({**SET, "APIM_VERSION": "4.12.26"}, 2)])
         self.assertEqual((code, out), (0, "Shop: does not work on APIM_VERSION 4.14.0\n"))
         self.assertEqual(json.loads(said["failing"]), [{"title": "Shop does not work on Gravitee 4.14",
                                                        "body": "Shop does not work on APIM_VERSION 4.14.0: https://github.com/acme/catalog/actions/runs/7"}])
-        self.assertNotIn("tested", said, "no release of the catalog: nothing changed for the Labs")
-        matrix = json.loads((self.catalog / "docs" / "compatibility.json").read_text(encoding="utf-8"))
-        self.assertEqual(list(matrix["playgrounds"]["shop"]["results"]), ["APIM_VERSION 4.14.0"], "a run not tried says nothing")
-        self.assertEqual(matrix["playgrounds"]["shop"]["results"]["APIM_VERSION 4.14.0"]["lab"], "abc")
-        self.assertIn("| APIM_VERSION 4.14.0 | Fails ([run](https://github.com/acme/catalog/actions/runs/7)) |",
-                      (self.catalog / "docs" / "compatibility.md").read_text(encoding="utf-8"))
+        self.assertEqual(said["tested"], "true", "a Lab now says it fails on these versions")
+        self.assertEqual([(one["versions"]["APIM_VERSION"], one["result"], one["lab"]) for one in self.recorded()],
+                         [("4.14.0", "fails", "abc"), ("4.12.26", "not tried", "abc")])
+        page = (self.catalog / "docs" / "compatibility.md").read_text(encoding="utf-8")
+        self.assertIn("| APIM_VERSION 4.14.0 | Fails ([run](https://github.com/acme/catalog/actions/runs/7)) |", page)
+        self.assertIn("| APIM_VERSION 4.12.26 | Not tried ([run](https://github.com/acme/catalog/actions/runs/7)) |", page)
+
+    def test_the_same_result_again_and_a_run_not_tried_are_recorded_without_a_release(self):
+        self.outputs([(SET, 1)])
+        code, out, _, said = self.outputs([(SET, 1), ({**SET, "APIM_VERSION": "4.12.26"}, 2)])
+        self.assertEqual((code, said.get("tested")), (0, None))
+        self.assertEqual(len(self.recorded()), 2, "one result for each set: the newest")
 
     def test_a_set_that_works_closes_the_issue_of_its_minor_version_and_releases_the_catalog(self):
         after = {"playgrounds": {"shop": {**BUILT["playgrounds"]["shop"], "tested": [SET, BUILT["playgrounds"]["shop"]["tested"][0]]}}}
         code, out, _, said = self.outputs([(SET, 0)], reload=lambda: after)
         self.assertEqual((code, out), (0, "Shop: tested on APIM_VERSION 4.12.25\n"))
         self.assertEqual((said["tested"], json.loads(said["fixed"])[0]["title"]), ("true", "Shop does not work on Gravitee 4.12"))
-        self.assertIn("| APIM_VERSION 4.12.25 | Works |", (self.catalog / "docs" / "compatibility.md").read_text(encoding="utf-8"))
+        self.assertIn("| APIM_VERSION 4.12.25 | Works ([run](https://github.com/acme/catalog/actions/runs/7)) |",
+                      (self.catalog / "docs" / "compatibility.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.recorded()[0]["run"], "https://github.com/acme/catalog/actions/runs/7", "a pass keeps its run too")
+
+    def test_a_set_of_its_file_that_now_fails_goes_and_the_newest_of_its_line_that_works_takes_its_place(self):
+        older = {**SET, "APIM_VERSION": "4.13.0"}
+        (self.compose.parent / "results.json").write_text(json.dumps({"results": [
+            {"versions": older, "result": "works", "date": "2026-12-01"},
+            {"versions": BUILT["playgrounds"]["shop"]["tested"][0], "result": "works", "date": "2026-12-02"}]}), encoding="utf-8")
+        after = {"playgrounds": {"shop": {**BUILT["playgrounds"]["shop"], "tested": [older]}}}
+        jobs = [{"item": JOB["item"], "versions": json.dumps(BUILT["playgrounds"]["shop"]["tested"][0], sort_keys=True),
+                 "name": "Shop on APIM_VERSION 4.13.1"}]
+        plan = self.folder / "plan.json"
+        plan.write_text(json.dumps({"include": jobs}), encoding="utf-8")
+        (self.folder / "results").mkdir()
+        self.result("results/0.json", found=BUILT["playgrounds"]["shop"]["tested"][0], code=1)
+        code, out, _ = self.run_step(versions.record_main, str(self.catalog), "--plan", str(plan), "--results", str(self.folder / "results"),
+                                     project=BUILT, reload=lambda: after, lab="abc")
+        self.assertEqual(code, 0)
+        self.assertIn('- APIM_VERSION: "4.13.0"', self.compose.read_text(encoding="utf-8"))
+        self.assertNotIn('"4.13.1"', self.compose.read_text(encoding="utf-8"))
+        self.assertEqual({one["versions"]["APIM_VERSION"]: one["result"] for one in self.recorded()}, {"4.13.1": "fails", "4.13.0": "works"})
 
     def test_a_job_that_wrote_no_result_is_said_and_the_others_are_recorded(self):
         after = {"playgrounds": {"shop": {**BUILT["playgrounds"]["shop"], "tested": [SET, BUILT["playgrounds"]["shop"]["tested"][0]]}}}
@@ -149,19 +182,23 @@ class Steps(Case):
             with self.subTest(answer=answer), mock.patch.object(versions.updates, "_git", return_value=answer):
                 self.assertEqual(versions.lab_commit(), commit)
 
-    def test_a_set_that_failed_is_tried_again_once_the_playground_or_the_lab_changed(self):
+    def test_a_set_is_tried_again_once_the_playground_or_the_lab_changed_and_not_before(self):
         tags = {"APIM_VERSION": ["4.13.1", "4.12.25"]}
         def plan(lab):
             return self.run_step(versions.plan_main, str(self.catalog), project=BUILT, lab=lab,
                                  tags=lambda built, key, registry: tags[key])[1]
 
-        self.outputs([(SET, 1)])
+        both = "Shop on APIM_VERSION 4.12.25\nShop on APIM_VERSION 4.13.1\n"
+        self.outputs([(SET, 1), (BUILT["playgrounds"]["shop"]["tested"][0], 0)])
         self.assertEqual(plan("abc"), "Every playground is tested on the newest versions\n")
         self.compose.write_text(self.compose.read_text(encoding="utf-8").replace('"4.13.1"', '"4.13.0"'), encoding="utf-8")
         self.assertEqual(plan("abc"), "Every playground is tested on the newest versions\n", "its tested is the record's own")
-        self.assertEqual(plan("def"), "Shop on APIM_VERSION 4.12.25\n", "another Lab")
+        (self.compose.parent / "results.json").write_text((self.compose.parent / "results.json").read_text(encoding="utf-8") + "\n",
+                                                          encoding="utf-8")
+        self.assertEqual(plan("abc"), "Every playground is tested on the newest versions\n", "and so is its record")
+        self.assertEqual(plan("def"), both, "another Lab")
         (self.compose.parent / "seed.yaml").write_text("fixed: true\n", encoding="utf-8")
-        self.assertEqual(plan("abc"), "Shop on APIM_VERSION 4.12.25\n", "a file of the playground changed")
+        self.assertEqual(plan("abc"), both, "a file of the playground changed")
 
     def git(self, *command):
         subprocess.run(["git", "-C", str(self.catalog), *command], check=True, capture_output=True)

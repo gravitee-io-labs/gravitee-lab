@@ -1,5 +1,5 @@
 {
-  "level": 14,
+  "level": 15,
   "files": [
     {"path": ".catalog/standard.mk", "class": "managed", "since": 1, "when": "always", "scope": "full"},
     {"path": ".github/dependabot.yml", "class": "managed", "since": 1, "when": "always", "scope": "full"},
@@ -107,6 +107,11 @@
     "14": {
       "summary": "A run of Gravitee versions that did not finish, a playground file left out for instance, still opens the issue of each set that failed: the issue of the unfinished run comes in addition to them, not in their place. A try job that stopped before it wrote its result, cancelled or out of time, was neither recorded nor reported: it now fails the record once the others are pushed, which opens the issue of the unfinished run. Dependabot proposes the base-image and Python updates of the images an add-on builds too, not only those of a playground's apps. E2E run by hand with no pull request tries every item, instead of failing on changed, which needs one. standard.mk quotes the path of catalog.py: make works with a LAB whose path has a space.",
       "manual": [],
+      "settings": []
+    },
+    "15": {
+      "summary": "Gravitee versions keeps every result in the record of its playground, playgrounds/<id>/results.json, which every Lab installs with it, in place of docs/compatibility.json, which no Lab read: a Lab then says a playground works on every set it worked on, and fails on a set it failed on. x-gravitee.tested keeps the newest set of each line that works and the sets written by hand. A set whose files or Lab changed is tried again. A failure within 25 minutes is tried once more in its job. A version the seeder does not know yet is not tried, and opens no issue. A release comes when a set works or fails where it did not. Remove docs/compatibility.json once the record of each playground holds what it said.",
+      "manual": ["Move the results of docs/compatibility.json to the record of each playground, then remove it."],
       "settings": []
     }
   }

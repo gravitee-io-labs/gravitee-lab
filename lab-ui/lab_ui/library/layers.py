@@ -393,10 +393,11 @@ def saved_setting(project, variable):
 
 def enough(unit, variable, tag, wanted):
     """Whether an image tag meets the minimum a playground asks of it (`requires.images`): it is that version or a later one
-    (at_least), or the playground lists it among the versions it was tested with, which is the playground saying it works on it
-    (a preview such as 4.14.0-alpha.5 is before 4.14, and is fine only so)."""
-    return versions.at_least(tag, wanted) or any(versions.bare(tag)[0] == versions.bare(version[variable])[0]
-                                        for version in unit.get("tested") or [] if version.get(variable))
+    (at_least), or a version that is not a release which the playground lists among the versions it was tested with: the
+    playground saying it works on it (a preview such as 4.14.0-alpha.5 is before 4.14, and is fine only so). A release below the
+    minimum is not enough, whatever set names it: the minimum is what the playground needs now, a set what it once worked on."""
+    return versions.at_least(tag, wanted) or (not conform(tag) and any(
+        versions.bare(tag)[0] == versions.bare(version[variable])[0] for version in unit.get("tested") or [] if version.get(variable)))
 
 
 def _lacking(project, unit):
@@ -417,14 +418,15 @@ def needed(project, unit):
 
 
 def switch(project, unit, chosen=False):
-    """The versions a playground's start takes the stack to, {variable: value}: those of the latest set it was tested with that differ
-    from the ones saved, registries included. Always when the images saved are older than it asks (`requires.images`); when they only
-    differ, if the person chose it (`chosen`). That set must give each image it lacks, and meet what it asks of each. None when there
-    is nothing to go to."""
-    lacking, tested = _lacking(project, unit), next((one for one in reversed(unit.get("tested") or []) if one), {})
-    asked = ((unit.get("requires") or {}).get("images") or {}).items()
-    if not (lacking or chosen) or not all(tested.get(variable) for variable, _, _ in lacking) \
-            or not all(enough(unit, variable, str(tested[variable]), wanted) for variable, wanted in asked if tested.get(variable)):
+    """The versions a playground's start takes the stack to, {variable: value}: those of the set it worked on nearest to the ones
+    saved (nearest) that differ from them, registries included. Always when the images saved are older than it asks
+    (`requires.images`); when they only differ, if the person chose it (`chosen`). That set must give each image it lacks, and meet
+    what it asks of each. None when there is nothing to go to."""
+    lacking = _lacking(project, unit)
+    if not (lacking or chosen):
+        return None
+    tested = nearest(project, unit, [variable for variable, _, _ in lacking])
+    if not tested:
         return None
     to = {}
     for variable, value in tested.items():
@@ -521,38 +523,146 @@ def _listed(unit, variable, tag):
     return any(versions.bare(tag)[0] == versions.bare(one)[0] for one in named if one)
 
 
-def untested(project, unit, recorded=(), image_id=None):
-    """What a playground would start on that it was never tested with: None when there is none, else {"images": [{variable,
-    name, have, tested, goes_back}], "to": {variable: version}}. An image the playground tells of (`tested`, the sets of versions
-    it was built and checked on, each a mapping of version variables, the latest last; and `requires.images`) is untested when
-    the saved images are not those of one of its sets (_tested), `tested` the version of the latest set to go to. `goes_back`:
-    what is there is no older than the version it was tested with, or says nothing of its version, so that the data it wrote
-    may not open on it. An image it asks a minimum of that no set covers is untested when its version is not a release
-    (`conform`) and the playground does not name it (`_listed`): `tested` is then None, there is no version to go to. What
-    it was started on well on this machine (`recorded`: {versions, images}, see tested.py) is tested too."""
-    sets = [tested for tested in unit.get("tested") or [] if tested]
+VERSION_VARIABLE = re.compile(r"[A-Z][A-Z0-9_]*_VERSION")
+
+
+def _same(have, version):
+    """Whether an image tag is that very version, its system (-debian) left out."""
+    return versions.bare(have)[0] == versions.bare(version)[0]
+
+
+def results(unit):
+    """(the sets a playground worked on, the entries of its record that failed). A set of its `tested` worked, as its authors or
+    the workflow Gravitee versions of its catalog say; an entry of its record (`results`, the newest of each set) worked or
+    failed, by what that workflow found, and one not tried says nothing. A set the record says fails is no set it works on,
+    even while `tested` still names it."""
+    record = unit.get("results") or []
+    failed = [one for one in record if one["result"] == "fails"]
+
+    def known_bad(found):   # the same versions, whatever registries either names
+        said = {key: value for key, value in found.items() if VERSION_VARIABLE.fullmatch(key)}
+        return any(said and {key for key in one["versions"] if VERSION_VARIABLE.fullmatch(key)} == said.keys()
+                   and all(_same(value, one["versions"][key]) for key, value in said.items()) for one in failed)
+    worked = [found for found in [*(unit.get("tested") or []), *(one["versions"] for one in record if one["result"] == "works")]
+              if found and not known_bad(found)]
+    return worked, failed
+
+
+def _saved(project, unit):
+    """{variable: (what is saved, whose)} of every variable a playground is judged on: those of its sets, of its record and of its
+    minimums (`requires.images`)."""
+    worked, failed = results(unit)
     asked = (unit.get("requires") or {}).get("images") or {}
-    saved = {variable: saved_setting(project, variable) for variable in [*(v for tested in sets for v in tested), *asked]}
-    judged, found = None, []
-    for tested in sets:
-        known = [variable for variable in tested if saved[variable]]
-        if known and all(_tested(saved[variable][0], tested[variable]) for variable in known):
-            judged = tested
+    names = [*(variable for found in worked for variable in found), *(variable for one in failed for variable in one["versions"]),
+             *asked]
+    return {variable: saved_setting(project, variable) for variable in dict.fromkeys(names)}
+
+
+def _saved_of(saved, found):
+    """The variables of a set that have a saved value."""
+    return [variable for variable in found if saved.get(variable)]
+
+
+def _within(saved, found):
+    """Whether the images saved are those of a set: each variable it names that is saved is its version, or taken for it (_tested);
+    False for a set that names none of them."""
+    known = _saved_of(saved, found)
+    return bool(known) and all(_tested(saved[variable][0], found[variable]) for variable in known)
+
+
+def _exactly(saved, found):
+    """Whether the images saved are those of a set, each its very version."""
+    known = _saved_of(saved, found)
+    return bool(known) and all(_same(saved[variable][0], found[variable]) for variable in known)
+
+
+def _crossed(saved, found, failed):
+    """Whether going from a set it worked on (`found`) to the images saved passes the version of a set it failed on (`failed`):
+    a variable taken for a later release of its minor version (_tested) whose way up holds that set's version of it, after the
+    one it worked on and no later than the one saved. That release may be what broke it, or another image of that set: what is
+    saved is then not known to work, nor known to fail."""
+    for variable in _saved_of(saved, found):
+        have, bad = saved[variable][0], failed.get(variable)
+        if not bad or variable.endswith("_REGISTRY") or _same(have, found[variable]) or _same(bad, found[variable]):
+            continue
+        if _tested(bad, found[variable]) and _tested(have, bad):
+            return True
+    return False
+
+
+def _apart(have, version):
+    """How many minor versions lie between two tags: 4.12.20 and 4.14.9 are 2 apart, a major version is 100 minor ones; 0 for a tag
+    without numbers (a demo build)."""
+    found = [versions.split(tag) for tag in (have, version)]
+    if not all(found):
+        return 0
+    (one, two) = ((numbers[0] * 100 + (numbers[1] if len(numbers) > 1 else 0)) for numbers, *_ in found)
+    return abs(one - two)
+
+
+def nearest(project, unit, lacking=()):
+    """The set a playground worked on (results) that a start best goes to from the images saved: one that meets what it asks
+    (`requires.images`) and gives each image it lacks (`lacking`); of those, one that goes back on no image (the data a newer
+    version wrote may not open on an older one), then one that changes the fewest minor versions, then the newest. None when no
+    set will do. The fewest minor versions are counted apart, so that 4.12 goes to 4.13 rather than to 4.14."""
+    worked, _ = results(unit)
+    saved = _saved(project, unit)
+    asked = (unit.get("requires") or {}).get("images") or {}
+    fit = [found for found in worked if all(found.get(variable) for variable in lacking)
+           and all(enough(unit, variable, str(found[variable]), wanted) for variable, wanted in asked.items() if found.get(variable))]
+
+    def rank(found):
+        keys = [variable for variable in _saved_of(saved, found) if not variable.endswith("_REGISTRY")]
+        back = any(_goes_back(saved[variable][0], found[variable]) for variable in keys)
+        moved = sum(_apart(saved[variable][0], found[variable]) for variable in keys)
+        newest = [versions.order(versions.parse(found[variable]) or ((0,), "")) for variable in found if VERSION_VARIABLE.fullmatch(variable)]
+        return (not back, -moved, newest)
+    return max(fit, key=rank, default=None)
+
+
+def untested(project, unit, recorded=(), image_id=None):
+    """What a playground would start on that it is not known to work on: None when it is, else {"images": [{variable, name, have,
+    tested, goes_back}], "to": {variable: version}, "fails", "cause"}. It works on the images saved when they are those of a set it
+    worked on (results: its `tested` and what its record says works), each image its version or a later release of its minor
+    version (_tested), unless the way up crosses a version its record says failed (_crossed): then it is not known, and `cause` is
+    that failure. It fails on them when its record says so of their very versions (`fails`, the entry: its date, its run). Each
+    image is said as it is (`have`) and as it is in the nearest set it worked on (`tested`, nearest), with `goes_back` when that
+    is older, so that the data it wrote may not open on it. An image it asks a minimum of that no set covers is untested when its
+    version is not a release (`conform`) and the playground does not name it (_listed): `tested` is then None. What it was started
+    on well on this machine (`recorded`: {versions, images}, see tested.py) works too. A playground that names no set, has no
+    record and asks no minimum is not judged."""
+    worked, failed = results(unit)
+    asked = (unit.get("requires") or {}).get("images") or {}
+    saved = _saved(project, unit)
     if any(_recorded(project, one["versions"], one.get("images") or {}, image_id) for one in recorded):
         return None
-    latest = judged or next((tested for tested in reversed(sets) if any(saved[variable] for variable in tested)), None)
-    if latest and not judged:
-        found = [{"variable": variable, "name": saved[variable][1], "have": saved[variable][0], "tested": version,
-                  "goes_back": not variable.endswith("_REGISTRY") and _goes_back(saved[variable][0], version)}
-                 for variable, version in latest.items() if saved[variable] and not _tested(saved[variable][0], version)]
+    fails = next((one for one in failed if _exactly(saved, one["versions"])), None)
+    judged = cause = None
+    if not fails:
+        covering = [found for found in worked if _within(saved, found)]
+        judged = next((found for found in covering if not any(_crossed(saved, found, one["versions"]) for one in failed)), None)
+        if not judged:
+            cause = next((one for found in covering for one in failed if _crossed(saved, found, one["versions"])), None)
+    latest = judged or nearest(project, unit) or next((found for found in reversed(worked) if _saved_of(saved, found)), None)
+    differs = (lambda have, version: not _same(have, version)) if fails or cause else \
+        (lambda have, version: not _tested(have, version))
+    found = []
+    if not judged:
+        if latest:
+            found = [{"variable": variable, "name": saved[variable][1], "have": saved[variable][0], "tested": version,
+                      "goes_back": not variable.endswith("_REGISTRY") and _goes_back(saved[variable][0], version)}
+                     for variable, version in latest.items() if saved.get(variable) and differs(saved[variable][0], version)]
+        elif fails:
+            found = [{"variable": variable, "name": saved[variable][1], "have": saved[variable][0], "tested": None, "goes_back": False}
+                     for variable in _saved_of(saved, fails["versions"]) if not variable.endswith("_REGISTRY")]
     for variable in asked:
-        if saved[variable] and variable not in (latest or {}) and not conform(saved[variable][0]) \
-                and not _listed(unit, variable, saved[variable][0]):
+        if saved.get(variable) and variable not in (latest or {}) and not conform(saved[variable][0]) \
+                and not _listed(unit, variable, saved[variable][0]) and not any(one["variable"] == variable for one in found):
             found.append({"variable": variable, "name": saved[variable][1], "have": saved[variable][0], "tested": None,
                           "goes_back": False})
-    if not found:
+    if not found and not fails and not cause:
         return None
-    return {"images": found, "to": {one["variable"]: one["tested"] for one in found if one["tested"]}}
+    return {"images": found, "to": {one["variable"]: one["tested"] for one in found if one["tested"]}, "fails": fails, "cause": cause}
 
 
 def or_later(wanted):

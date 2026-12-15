@@ -47,10 +47,10 @@ def untested(project, playground):
 
 
 def offered(project, playground):
-    """The versions a playground's start offers to go to (layers.switch, chosen): those it was tested with, when the ones saved are not
-    them and it did not start well on them here (untested), nor older than it asks (then its start goes there: layers.switch). None
-    otherwise."""
-    if layers.switch(project, playground) or not untested(project, playground):
+    """The versions a playground's start offers to go to (layers.switch, chosen): the nearest it worked on, when its record says it
+    fails on the ones saved (untested, `fails`), nor older than it asks (then its start goes there: layers.switch). None
+    otherwise: on versions it is only not known to work on, it starts as they are."""
+    if layers.switch(project, playground) or not (untested(project, playground) or {}).get("fails"):
         return None
     return layers.switch(project, playground, True)
 

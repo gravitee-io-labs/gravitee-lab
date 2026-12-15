@@ -344,6 +344,11 @@ class License(Case):
         self.assertEqual(layers.depends(self.project, on_top, ["apim-gateway"]), {"alert-engine"})
 
 
+
+def pair(apim, am):
+    return {"APIM_VERSION": apim, "AM_VERSION": am}
+
+
 class Plans(Case):
 
     def setUp(self):
@@ -538,7 +543,7 @@ class Plans(Case):
                 gateway["tag"] = tag
                 self.assertEqual(layers.untested(self.project, welcome) is None, fine, f"{tested} {tag}")
 
-    def test_the_stack_goes_to_the_latest_set_it_was_tested_with(self):
+    def test_the_stack_goes_to_the_nearest_set_it_was_tested_with(self):
         welcome, gateway = self.project["playgrounds"]["welcome"], self.project["services"]["apim-gateway"]
         gateway.update(raw_image="graviteeio/apim-gateway:${APIM_VERSION:-4.12.20}", tag="amp-demo-latest")
         welcome["tested"] = [{"APIM_VERSION": "4.13.0-alpha.1"}, {"APIM_VERSION": "4.13.0-alpha.3"}]
@@ -546,7 +551,7 @@ class Plans(Case):
         self.assertEqual(layers.untested(self.project, welcome), {
             "images": [{"variable": "APIM_VERSION", "name": owner, "have": "amp-demo-latest", "tested": "4.13.0-alpha.3",
                         "goes_back": True}],
-            "to": {"APIM_VERSION": "4.13.0-alpha.3"}})
+            "to": {"APIM_VERSION": "4.13.0-alpha.3"}, "fails": None, "cause": None})
         # On an older version it does not go back: what it wrote opens on a later one
         gateway["tag"] = "4.12.21"
         self.assertFalse(layers.untested(self.project, welcome)["images"][0]["goes_back"])
@@ -603,6 +608,74 @@ class Plans(Case):
         self.assertEqual(found["to"], {"APIM_VERSION": "4.13.0-alpha.7"})
         self.assertEqual([one["variable"] for one in found["images"]], ["APIM_VERSION"])
 
+    def bank(self, apim, am, tested=(), results=()):
+        """The playground on these versions of API Management and Access Management, with its `tested` and its record."""
+        welcome = self.project["playgrounds"]["welcome"]
+        gateway, access = self.project["services"]["apim-gateway"], self.project["services"]["mongodb"]
+        gateway.update(raw_image="graviteeio/apim-gateway:${APIM_VERSION:-4.12.20}", tag=apim)
+        access.update(raw_image="graviteeio/am-gateway:${AM_VERSION:-4.12.7}", tag=am,
+                      owner={"kind": "platform", "id": "access-management", "name": "Access Management"})
+        welcome["requires"] = {"images": {"APIM_VERSION": "4.13"}}
+        welcome["tested"] = [pair(*one) for one in tested]
+        welcome["results"] = [{"versions": pair(apim_was, am_was), "result": result, "date": "2026-12-15"}
+                              for (apim_was, am_was), result in results]
+        return welcome
+
+    def test_a_set_it_worked_on_is_tested_whatever_newer_sets_it_has(self):
+        # What the record holds: every set a run found it works on, and not only the newest of each line, which `tested` keeps
+        record = [(("4.14.8", "4.14.3"), "works"), (("4.14.9", "4.14.3"), "works"), (("4.14.10", "4.14.5"), "works")]
+        for apim, am in (("4.14.8", "4.14.3"), ("4.14.9", "4.14.4"), ("4.14.10", "4.14.5"), ("4.14.12", "4.14.6")):
+            with self.subTest(apim=apim, am=am):
+                self.assertIsNone(layers.untested(self.project, self.bank(apim, am, [("4.14.10", "4.14.5")], record)))
+        found = layers.untested(self.project, self.bank("4.14.7", "4.14.3", [("4.14.10", "4.14.5")], record))
+        self.assertEqual((found["fails"], found["cause"], found["to"]), (None, None, {"APIM_VERSION": "4.14.10", "AM_VERSION": "4.14.5"}),
+                         "never tried, an earlier patch is not known: the newest set of its minor version is the one to go to")
+
+    def test_its_record_says_it_fails_on_these_very_versions(self):
+        record = [(("4.13.20", "4.13.12"), "works"), (("4.13.21", "4.13.14"), "fails"), (("4.14.9", "4.14.3"), "works"),
+                  (("4.14.10", "4.14.5"), "fails")]
+        welcome = self.bank("4.14.10", "4.14.5", [("4.13.20", "4.13.12"), ("4.14.10", "4.14.5")], record)
+        found = layers.untested(self.project, welcome)
+        self.assertEqual(found["fails"]["versions"], pair("4.14.10", "4.14.5"))
+        self.assertEqual(found["to"], {"APIM_VERSION": "4.14.9", "AM_VERSION": "4.14.3"},
+                         "a set of its tested that its record says fails is no set it works on")
+        self.assertEqual(layers.switch(self.project, welcome, True), {"APIM_VERSION": "4.14.9", "AM_VERSION": "4.14.3"})
+        # From a version that fails, a start goes forward rather than back: the data of a newer version may not open on an older one
+        welcome = self.bank("4.13.21", "4.13.14", [("4.13.20", "4.13.12"), ("4.14.9", "4.14.3")], record)
+        self.assertEqual(layers.untested(self.project, welcome)["to"], {"APIM_VERSION": "4.14.9", "AM_VERSION": "4.14.3"})
+
+    def test_a_later_release_is_not_known_once_a_version_on_the_way_failed(self):
+        record = [(("4.13.20", "4.13.12"), "works"), (("4.13.21", "4.13.14"), "fails")]
+        for apim, am, cause in (("4.13.21", "4.13.12", True), ("4.13.22", "4.13.12", True), ("4.13.20", "4.13.14", True),
+                                ("4.13.20", "4.13.13", False), ("4.13.20", "4.13.12", False)):
+            with self.subTest(apim=apim, am=am):
+                found = layers.untested(self.project, self.bank(apim, am, [("4.13.20", "4.13.12")], record))
+                self.assertEqual(bool(found and found["cause"]), cause)
+                self.assertFalse(found and found["fails"], "not these very versions")
+        found = layers.untested(self.project, self.bank("4.13.22", "4.13.12", [("4.13.20", "4.13.12")], record))
+        self.assertEqual([(one["have"], one["tested"]) for one in found["images"]], [("4.13.22", "4.13.20")])
+        # A set that works after the failure clears the way up from it
+        record.append((("4.13.22", "4.13.14"), "works"))
+        self.assertIsNone(layers.untested(self.project, self.bank("4.13.23", "4.13.14", [("4.13.22", "4.13.14")], record)))
+
+    def test_a_run_not_tried_says_nothing(self):
+        record = [(("4.14.10", "4.14.5"), "not tried")]
+        self.assertIsNone(layers.untested(self.project, self.bank("4.14.10", "4.14.5", [("4.14.9", "4.14.3")], record)))
+
+    def test_the_nearest_set_goes_back_on_no_image_then_changes_the_fewest_minor_versions_then_is_the_newest(self):
+        record = [(("4.12.30", "4.12.12"), "works"), (("4.13.18", "4.13.12"), "works"), (("4.13.20", "4.13.12"), "works"),
+                  (("4.14.9", "4.14.3"), "works"), (("4.13.21", "4.13.14"), "fails")]
+        for apim, am, to in (("4.13.21", "4.13.14", pair("4.14.9", "4.14.3")), ("4.13.4", "4.13.3", pair("4.13.20", "4.13.12")),
+                             ("4.12.20", "4.12.12", pair("4.13.20", "4.13.12"))):
+            with self.subTest(apim=apim, am=am):
+                self.assertEqual(layers.nearest(self.project, self.bank(apim, am, (), record)), to)
+
+    def test_a_release_below_what_it_asks_is_not_enough_whatever_set_names_it(self):
+        welcome = self.bank("4.12.20", "4.12.7", [("4.12.20", "4.12.7")])
+        self.assertFalse(layers.enough(welcome, "APIM_VERSION", "4.12.20", "4.13"))
+        welcome["tested"] = [{"APIM_VERSION": "4.13.0-alpha.5"}]
+        self.assertTrue(layers.enough(welcome, "APIM_VERSION", "4.13.0-alpha.5", "4.13"), "a preview it names is")
+
     def test_a_playground_that_names_nothing_has_nothing_to_be_untested_on(self):
         welcome = self.project["playgrounds"]["welcome"]
         welcome["tested"], welcome["requires"] = [], {}
@@ -633,7 +706,7 @@ class Plans(Case):
         gateway["tag"] = "4.13.0-alpha.5"
         self.assertEqual(layers.untested(self.project, welcome), {
             "images": [{"variable": "APIM_VERSION", "name": owner, "have": "4.13.0-alpha.5", "tested": None, "goes_back": False}],
-            "to": {}})
+            "to": {}, "fails": None, "cause": None})
         # Tested, it is named: the playground says it works on it
         welcome["tested"] = [{"APIM_VERSION": "4.13.0-alpha.5"}]
         self.assertIsNone(layers.untested(self.project, welcome))

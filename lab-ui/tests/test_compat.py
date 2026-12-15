@@ -1,4 +1,4 @@
-"""compat: the versions of Gravitee a playground is tried on each night, and the record of what passed in its `x-gravitee.tested`.
+"""compat: the versions of Gravitee a playground is tried on each night, and the sets of its record kept in its `x-gravitee.tested`.
 No network: the tags of each image are given."""
 
 import json
@@ -86,8 +86,8 @@ class Review(unittest.TestCase):
     def test_a_newer_set_replaces_its_line_whatever_the_order_of_its_variables(self):
         old = {"APIM_VERSION": "4.10.3", "APIM_REGISTRY": "graviteeio", "AM_VERSION": "4.10.1", "AM_REGISTRY": "graviteeio"}
         new = {"AM_REGISTRY": "graviteeio", "AM_VERSION": "4.10.2", "APIM_REGISTRY": "graviteeio", "APIM_VERSION": "4.10.5"}
-        self.assertEqual(compat.merged([old], [new], ["APIM_VERSION", "AM_VERSION"]), [new])
-        self.assertEqual(compat.merged([new], [old], ["APIM_VERSION", "AM_VERSION"]), [new], "an older one never replaces it")
+        self.assertEqual(compat.merged([old], [old, new], ["APIM_VERSION", "AM_VERSION"]), [new])
+        self.assertEqual(compat.merged([new], [new, old], ["APIM_VERSION", "AM_VERSION"]), [new], "an older one never replaces it")
 
     def test_a_tag_that_reads_badly_leaves_the_playground_for_the_next_night_and_the_others_go_on(self):
         built = {"playgrounds": {"bank": {**unit([both("4.12.25", "4.12.10")], {"APIM_VERSION": "4.12"}), "catalog": "acme"},
@@ -100,15 +100,17 @@ class Review(unittest.TestCase):
                 raise RuntimeError("Not found on Docker Hub")
             return TAGS[key]
         jobs = compat.plan(built, "acme", tags, warn=said.append)
-        self.assertEqual([job["item"] for job in jobs], ["playground:shop"])
+        self.assertEqual([(job["item"], json.loads(job["versions"])["APIM_VERSION"]) for job in jobs],
+                         [("playground:bank", "4.12.25"), ("playground:shop", "4.13.1"), ("playground:shop", "4.12.25")],
+                         "its own sets are tried again all the same: they need no tags")
         self.assertIn("next night", said[-1])
 
     def test_a_set_that_says_only_some_of_the_variables_stays_until_one_that_says_them_all_has_its_line(self):
         keys = ["APIM_VERSION", "AM_VERSION"]
         older = {"APIM_VERSION": "4.11.3", "APIM_REGISTRY": "graviteeio"}
         sets = [older, both("4.12.3", "4.12.1")]
-        self.assertEqual(compat.merged(sets, [both("4.13.1", "4.13.1")], keys), [older, both("4.12.3", "4.12.1"), both("4.13.1", "4.13.1")])
-        self.assertEqual(compat.merged(sets, [both("4.11.31", "4.11.20")], keys), [both("4.11.31", "4.11.20"), both("4.12.3", "4.12.1")],
+        self.assertEqual(compat.merged(sets, [*sets, both("4.13.1", "4.13.1")], keys), [older, both("4.12.3", "4.12.1"), both("4.13.1", "4.13.1")])
+        self.assertEqual(compat.merged(sets, [*sets, both("4.11.31", "4.11.20")], keys), [both("4.11.31", "4.11.20"), both("4.12.3", "4.12.1")],
                          "a set that says them all wins its line")
 
     def test_another_image_of_a_set_is_neither_judged_nor_a_reason_to_stop_following_it(self):
@@ -145,24 +147,49 @@ class Plan(unittest.TestCase):
             asked.append(registry)
             return TAGS[key]
         jobs = compat.plan(built, "acme", tags)
-        self.assertEqual([(job["item"], json.loads(job["versions"])) for job in jobs], [("playground:shop", both("4.12.25", "4.12.10"))])
+        self.assertEqual([(job["item"], json.loads(job["versions"])) for job in jobs],
+                         [("playground:shop", both("4.12.25", "4.12.10")), ("playground:shop", both("4.13.1", "4.13.1"))],
+                         "the newest release of a line it has no set for, then its own set again, on the files it has now")
         self.assertEqual(jobs[0]["name"], "Shop on APIM_VERSION 4.12.25, AM_VERSION 4.12.10")
         self.assertEqual(set(asked), {"graviteeio"})
+
+    def test_a_set_its_record_holds_a_result_of_on_these_files_and_this_lab_is_not_tried_again(self):
+        built = {"playgrounds": {"shop": {**unit([both("4.13.1", "4.13.1")], {"APIM_VERSION": "4.12"}), "catalog": "acme"}}}
+        asked = []
+
+        def known(uid, versions):
+            asked.append((uid, versions))
+            return versions == both("4.13.1", "4.13.1")
+        jobs = compat.plan(built, "acme", lambda project, key, registry: TAGS[key], known=known)
+        self.assertEqual([json.loads(job["versions"]) for job in jobs], [both("4.12.25", "4.12.10")])
+        self.assertEqual(asked, [("shop", both("4.12.25", "4.12.10")), ("shop", both("4.13.1", "4.13.1"))])
 
 
 class Merged(unittest.TestCase):
     def test_a_passed_set_replaces_its_line_and_the_newest_release_is_last(self):
         sets = [both("4.12.24", "4.12.9"), both("4.13.1", "4.13.1")]
-        self.assertEqual(compat.merged(sets, [both("4.12.25", "4.12.10")]), [both("4.12.25", "4.12.10"), both("4.13.1", "4.13.1")])
+        self.assertEqual(compat.merged(sets, [*sets, both("4.12.25", "4.12.10")]), [both("4.12.25", "4.12.10"), both("4.13.1", "4.13.1")])
+
+    def test_a_set_that_fails_goes_and_the_newest_its_line_works_on_takes_its_place(self):
+        record = [both("4.12.24", "4.12.9"), both("4.12.25", "4.12.10"), both("4.13.1", "4.13.1")]
+        found = compat.merged([both("4.12.26", "4.12.10"), both("4.13.1", "4.13.1")], record, failed=[both("4.12.26", "4.12.10")])
+        self.assertEqual(found, [both("4.12.25", "4.12.10"), both("4.13.1", "4.13.1")])
+        self.assertEqual(compat.merged([both("4.13.1", "4.13.1")], [], failed=[both("4.13.1", "4.13.1")]), [],
+                         "a line nothing works on has no set: a pull request runs on the core's defaults")
+
+    def test_a_set_a_person_wrote_stays_in_its_place_whatever_a_run_finds(self):
+        written = [both("4.13.0", "4.13.0"), both("4.13.1", "4.12.10")]
+        found = compat.merged(written, [both("4.12.25", "4.12.10"), both("4.13.1", "4.13.1")])
+        self.assertEqual(found, [both("4.12.25", "4.12.10"), both("4.13.0", "4.13.0"), both("4.13.1", "4.13.1"), both("4.13.1", "4.12.10")])
 
     def test_a_line_out_of_the_five_newest_goes_and_a_pre_release_goes_once_its_line_has_a_release(self):
         sets = [both(f"4.{minor}.0", f"4.{minor}.0") for minor in (8, 9, 10, 11, 12)] + [both("4.13.0-alpha.7", "4.13.0-alpha.10")]
-        found = compat.merged(sets, [both("4.13.1", "4.13.1")])
+        found = compat.merged(sets, [*sets, both("4.13.1", "4.13.1")])
         self.assertEqual([one["APIM_VERSION"] for one in found], ["4.9.0", "4.10.0", "4.11.0", "4.12.0", "4.13.1"])
 
     def test_a_pre_release_above_the_releases_comes_before_them_and_a_build_first_untouched(self):
         demo = {"APIM_VERSION": "amp-demo-latest", "APIM_REGISTRY": "graviteeio.azurecr.io"}
-        found = compat.merged([demo, both("4.13.1", "4.13.1")], [both("4.14.0-alpha.1", "4.14.0-alpha.3")])
+        found = compat.merged([demo, both("4.13.1", "4.13.1")], [both("4.13.1", "4.13.1"), both("4.14.0-alpha.1", "4.14.0-alpha.3")])
         self.assertEqual(found, [demo, both("4.14.0-alpha.1", "4.14.0-alpha.3"), both("4.13.1", "4.13.1")],
                          "the last set is what a Start offers to switch to: a release")
 

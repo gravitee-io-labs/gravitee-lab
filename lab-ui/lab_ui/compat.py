@@ -1,5 +1,5 @@
 """The versions of Gravitee a playground is tried on, so that what it says it was tested with (`x-gravitee.tested`) follows
-Gravitee's releases, and the record of what passed. The catalogs' workflow *Gravitee versions* runs it every night, through
+Gravitee's releases, and the sets it keeps there. The catalogs' workflow *Gravitee versions* runs it every night, through
 `catalog.py ci versions-plan` and `versions-record`: the plan here, a run of each set (`server.py --e2e ITEM --versions JSON`),
 then the record.
 
@@ -8,12 +8,15 @@ registries; a minor version of Gravitee (4.13) is a line. Only the images of Gra
 image comes from Gravitee's registry): another version in a set is carried over as it is. What it is tried on is, for each of the
 MINORS newest lines that every image a followed variable starts publishes (`images.tags`), the newest release of that line, and
 the newest pre-release of a line that has no release yet, above every release. A line below what its `requires.images` asks is
-left out, and so is a set that is not newer than the one it has for that line.
+left out, and so is a set that is not newer than the one it has for that line. Its own sets of releases are tried again whenever
+its files or the Lab change, and no set is tried twice on the same files and Lab (`plan`, `known`).
 
-What passes replaces the set of its line, or adds one. A line that falls out of the MINORS newest goes, and so does a pre-release
-once a release of its line is there. A set of a build that is no version (amp-demo-latest), and a registry that is not Docker
-Hub's, are the playground's own: never tried here, never touched. The sets are written with the builds first, then the
-pre-releases, then the releases oldest first: the last set is the one a Start offers to switch to (`layers.untested`), a release."""
+What passes replaces the set of its line in `tested`, or adds one, and a set that fails goes from it: `tested` holds the newest set
+each line works on, which a pull request tries again. Every set tried, working or not, is in the playground's record (`results.json`,
+written by `catalogs/ci/versions.py`), and stays there. A line that falls out of the MINORS newest goes from `tested`, and so does a
+pre-release once a release of its line is there. A set of a build that is no version (amp-demo-latest), and a registry that is not
+Docker Hub's, are the playground's own: never tried here, never touched. The sets are written with the builds first, then the
+pre-releases, then the releases oldest first."""
 
 import json
 import re
@@ -176,13 +179,15 @@ def said(unit, versions, follow=None):
     return ", ".join(f"{key} {value}" for key, value in versions.items() if VERSION_KEY.fullmatch(key) and key in keys)
 
 
-def plan(built, ns=None, tags=None, warn=None, night=0, failed=None):
-    """The jobs of a night: [{item, versions (a JSON object as text), name}] for each shared playground of the catalog `ns`
-    (every catalog when None) and each set it is to be tried on, MAX_JOBS at most: the playgrounds are taken in turn from the
-    one `night` (a day's number) points at, so that one whose sets keep failing never takes the place of the others for good.
-    `tags(built, variable, registry)` lists the tags of a version variable, those each image it starts has (`images.tags`). A
-    playground whose tags cannot be read is said to `warn(sentence)` and left for the next night. `failed(uid, said)` is true of
-    a set that failed on the files the playground has now: it is not tried again until they change."""
+def plan(built, ns=None, tags=None, warn=None, night=0, known=None):
+    """The jobs of a run: [{item, versions (a JSON object as text), name}] for each shared playground of the catalog `ns` (every
+    catalog when None) and each set it is to be tried on, MAX_JOBS at most: the playgrounds are taken in turn from the one `night`
+    (a day's number) points at, so that one whose sets keep failing never takes the place of the others for good. A playground is
+    tried on the newest releases it has no set for (candidates), then on its sets of releases (`tested`), so that what it says
+    it works on is tried again on the files it has now. `tags(built, variable, registry)` lists the tags of a version variable,
+    those each image it starts has (`images.tags`). A playground whose tags cannot be read is said to `warn(sentence)` and left
+    for the next run. `known(uid, versions)` is true of a set its record holds a result of on the files the playground has now
+    and the Lab that runs: it is not tried again until either changes."""
     tags = tags or (lambda project, key, registry: [tag["name"] for tag in images.tags(project, key, registry)])
     follow = followed(built)
     jobs = []
@@ -199,13 +204,15 @@ def plan(built, ns=None, tags=None, warn=None, night=0, failed=None):
         except (OSError, ValueError, LookupError, RuntimeError) as error:
             if warn:
                 warn(f"{unit['name']}: its versions could not be read ({' '.join(str(error).split())[:120]}): next night")
-            continue
+            found = []
+        found += [{key: str(value) for key, value in tested.items()} for tested in _numeric(unit, follow)]
+        planned = set()
         for versions in found:
-            label = said(unit, versions, follow)
-            if failed and failed(uid, label):
+            text = json.dumps(versions, sort_keys=True)
+            if text in planned or (known and known(uid, versions)):
                 continue
-            jobs.append({"item": f"playground:{uid}", "versions": json.dumps(versions, sort_keys=True),
-                         "name": f"{unit['name']} on {label}"})
+            planned.add(text)
+            jobs.append({"item": f"playground:{uid}", "versions": text, "name": f"{unit['name']} on {said(unit, versions, follow)}"})
     if len(jobs) > MAX_JOBS and warn:
         warn(f"{len(jobs)} sets to try: {MAX_JOBS} tonight, the rest the next nights")
     return jobs[:MAX_JOBS]
@@ -215,16 +222,24 @@ def plan(built, ns=None, tags=None, warn=None, night=0, failed=None):
 # The record
 # ---------------------------------------------------------------------------------------------------------------------
 
-def merged(sets, passed, keys=None):
-    """The sets a playground says it was tested with once `passed` (sets that a run tried well) are in: a passed set replaces
-    the set of its line when it is newer, a line out of the MINORS newest goes, and so does a pre-release whose line has a
-    release. `keys`, the variables a set is judged on, in order (`variables`; those of the first set by default). A set that
-    says only some of them (an older set, before the playground used Access Management) stays under its own line until a set
-    that says them all is there for that line. The builds come first as they were, then the pre-releases, then the releases
-    oldest first."""
+def merged(sets, passed, keys=None, failed=()):
+    """The sets a playground says it was tested with (`tested`: the newest it works on of each line, which a pull request tries
+    again) once `passed` (sets that a run tried well, every one its record says works) are in: a passed set replaces the set of its
+    line when it is newer, a set `failed` names (those its record says fail now) goes, a line out of the MINORS newest goes, and so
+    does a pre-release whose line has a release. Every set it worked on stays in its record, whatever is kept here. A set of `tested`
+    that neither `passed` nor `failed` names is one a person wrote, not one a run found: it stays as it is, in its place among the
+    others. `keys`, the variables a set is judged on, in order (`variables`; those of the first set by default). A set that says
+    only some of them (an older set, before the playground used Access Management) stays under its own line until a set that says
+    them all is there for that line. The builds come first as they were, then the pre-releases, then the releases oldest first."""
     follow = set(keys) if keys else None
+    bad = [_versions(found, follow) for found in failed]
+    ran = bad + [_versions(found, follow) for found in passed]
     builds = [found for found in sets if found and not _versions(found, follow)]
-    numbered = [found for found in [*sets, *passed] if found and _versions(found, follow)]
+    own = [found for found in sets if found and _versions(found, follow) and _versions(found, follow) not in ran]
+    numbered = [found for found in [*sets, *passed] if found and _versions(found, follow) and _versions(found, follow) in ran
+                and _versions(found, follow) not in bad]
+    if own:
+        return [*builds, *_placed(merged([], numbered, keys) if numbered else [], own, keys, follow)]
     if not numbered:
         return builds
     keys = keys or [key for key in numbered[0] if VERSION_KEY.fullmatch(key)]
@@ -250,6 +265,21 @@ def merged(sets, passed, keys=None):
         return [found for (line, early, _), found in sorted(by_line.items(), key=lambda item: item[0][2] != full)
                 if line == numbers and early == pre]
     return [*builds, *(found for line in pres for found in of(line, True)), *(found for line in releases for found in of(line, False))]
+
+
+def _placed(sets, own, keys, follow):
+    """The sets `merged` keeps with those a person wrote (`own`) each put among them by its version: the pre-releases first, then
+    the releases oldest first."""
+    def rank(found):
+        versions = _versions(found, follow)
+        key = next((key for key in keys or [] if key in versions), None) or next(iter(versions))
+        return versions[key][1] is None, order(versions[key])
+    builds = [found for found in sets if not _versions(found, follow)]
+    numbered = [found for found in sets if _versions(found, follow)]
+    for found in own:
+        place = next((index for index, kept in enumerate(numbered) if rank(kept) > rank(found)), len(numbered))
+        numbered.insert(place, found)
+    return [*builds, *numbered]
 
 
 TESTED = re.compile(r"^  tested:[^\n]*\n(?:(?:    [^\n]*|[ \t]*)\n)*", re.M)

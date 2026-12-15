@@ -523,10 +523,15 @@ def _names_of(rels, root=None):
 # Copy to Personal: the person's own version of an item of a catalog
 # ---------------------------------------------------------------------------------------------------------------------
 
-def _not_copied(folder, names):
-    """What Copy to Personal leaves of an item's folder: what its seed recorded, and a link, whose target is no file of the item
-    (a folder catalog is a folder of this machine, whose links may lead anywhere)."""
-    return {name for name in names if name == ".state" or os.path.islink(os.path.join(folder, name))}
+def _not_copied(kind, top):
+    """What Copy to Personal leaves of the folder of an item (`top`), for copytree: what its seed recorded, what its catalog found a
+    playground works on (paths.unit_results: the copy is the person's to change, and what it is started on well here is its record,
+    tested.py), and a link, whose target is no file of the item (a folder catalog is a folder of this machine, whose links may lead
+    anywhere)."""
+    def ignore(folder, names):
+        return {name for name in names if name == ".state" or os.path.islink(os.path.join(folder, name))
+                or (kind == "playground" and name == paths.RESULTS and Path(folder) == Path(top))}
+    return ignore
 
 
 def _copies(found, kind, uid, users):
@@ -630,7 +635,7 @@ def copy(kind, uid, users=False, allow=False):
                 if k == "setup":
                     target.write_text(texts[node], encoding="utf-8")
                     continue
-                shutil.copytree(paths.ROOT / places[node], target, ignore=_not_copied)
+                shutil.copytree(paths.ROOT / places[node], target, ignore=_not_copied(k, paths.ROOT / places[node]))
                 for path in target.rglob("*"):   # a catalog's files are read only where they are installed: the copy is the person's
                     path.chmod(path.stat().st_mode | 0o200)
                 target.chmod(target.stat().st_mode | 0o200)

@@ -162,7 +162,7 @@ the check of a catalog reports it. *Kinds* says which kind of unit may carry the
 | `x-gravitee.accounts` | any | The sign-ins its guide uses, shown with copy buttons. A `password` and a `key` are settings, never literals |
 | `x-gravitee.conflicts` | any | Maps each add-on it cannot run with to the reason. Only an add-on's is read |
 | `x-gravitee.gateway` | addon | The gateway of a remote Gravitee that the add-on runs on this machine: `platform`, `service`, `token` |
-| `x-gravitee.tested` | playground | The sets of versions it was built and checked on, the latest last |
+| `x-gravitee.tested` | playground | The sets of versions it was built and checked on. Its record, `results.json` in its folder, holds what Gravitee versions found |
 | `x-gravitee.terminal` | playground | The service whose shell the terminal pane opens: one of its own or of what it includes, never its seed service |
 | `x-gravitee.host_access` | any | Maps a service to the reason it takes more of this machine than its container does: it runs privileged, mounts the Docker socket, and so on |
 | `x-gravitee.copy_of` | any | Written by the Lab in the person's copy of an item of a catalog (Copy to Personal): the id of the item it was copied from, its twin on this Lab. A catalog's item, and an exported file, never carry it: an item of a catalog or of an import that says it is blocked (T29) |

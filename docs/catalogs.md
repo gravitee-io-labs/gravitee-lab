@@ -183,7 +183,8 @@ the names of the original's services, which its neighbours and its seed call it 
 the other, only one of the two runs at a time (the Lab says which to turn off), and **Back to the catalog version** drops your
 copy, with your settings kept. A catalog's item that includes the original cannot be changed to include your copy: choose
 **<item> and what uses it** to copy those too, up to the playgrounds, and your own items that used one of them then use the
-copy. The copy takes the original's settings and secrets, not what its seed recorded, nor a link of its folder. A copy of an
+copy. The copy takes the original's settings and secrets, not what its seed recorded, nor the record of what its catalog found it works
+on (`results.json`: the copy is yours to change), nor a link of its folder. A copy of an
 item of a private catalog is that catalog's content: the copy says which private catalogs it comes from (`private_from`), and so do
 the share, the move, the export and the import that follow, whatever comes later at the id it was copied from. Only a share back
 into one of those catalogs, the catalog of Git itself found private, takes that one off the list: a share into a working copy
