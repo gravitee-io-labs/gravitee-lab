@@ -108,6 +108,22 @@ class Machine(Case):
             self.assertEqual(self.ran, [])
         self.assertNotIn("docker", machine._asked)
 
+    def test_startup_leaves_the_engine_that_docker_context_names_alone(self):
+        self.answers[("docker", "info")] = (1, "", "Cannot connect to the Docker daemon")
+        with mock.patch.dict(machine.os.environ, {"DOCKER_CONTEXT": "desktop-linux"}):
+            machine.start_docker()
+        self.assertEqual(self.ran, [])
+
+    def test_startup_opens_orbstack_on_its_context_and_leaves_another_context_alone(self):
+        self.patch(machine, "docker_app", return_value=("/Applications/OrbStack.app", "OrbStack"))
+        self.answers[("docker", "info")] = (1, "", "Cannot connect to the Docker daemon")
+        self.answers[("pgrep", "-f")] = (1, "", "")
+        for context, opened in (("desktop-linux", False), ("orbstack", True)):
+            with self.subTest(context=context):
+                self.answers[("docker", "context")] = (0, f"{context}\n", "")
+                machine.start_docker()
+                self.assertEqual(["open", "/Applications/OrbStack.app"] in self.ran, opened)
+
     def test_startup_does_not_treat_a_permission_error_as_a_stopped_daemon(self):
         self.answers[("docker", "info")] = (1, "", "permission denied while trying to connect")
         machine.start_docker()
@@ -198,6 +214,14 @@ class Machine(Case):
             machine.start_docker()
         self.assertEqual([cmd for cmd in self.ran if cmd[:2] == [DESKTOP, "desktop"] and cmd[2] != "status"],
                          [[DESKTOP, "desktop", "start", "--detach"]])
+
+    def test_startup_in_wsl_leaves_docker_desktop_stopped_when_the_distribution_runs_its_own_engine(self):
+        self.in_wsl(status="stopped")
+        self.patch(machine.shutil, "which", side_effect=lambda name: "/usr/bin/docker")
+        self.answers[("docker", "info")] = (1, "", "Cannot connect to the Docker daemon")
+        self.answers[("docker", "context")] = (0, "default\n", "")
+        machine.start_docker()
+        self.assertNotIn([DESKTOP, "desktop", "start", "--detach"], self.ran)
 
     def test_in_wsl_docker_desktop_for_windows_is_started_from_here_and_said_as_starting(self):
         self.in_wsl(status="stopped")

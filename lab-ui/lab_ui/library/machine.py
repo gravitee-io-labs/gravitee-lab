@@ -2,10 +2,11 @@
 or later, the memory Docker has, the free disk where Docker keeps its images, the ports the platform publishes, and Git 2.25
 or later for the catalogs. The page asks again every few seconds while it shows them, so that a line turns right by itself
 once it is fixed. A fix is a link to open, a command to copy, or, on a Mac and in WSL, Docker Desktop to start, which is run
-here.
+here. When the Lab UI starts, it starts that app itself if Docker is down.
 
     report()        {checks: [{id, state, title, detail, actions}], ready}
     act(id)         runs a fix that runs here; CatalogError `machine_action` (400) for any other
+    start_docker_background()   at the Lab UI's start, starts Docker where start_docker() says, without waiting for it
 
 A state is ok, warn (the lab starts, with a risk), error (it does not), working (a fix is on its way) or idle (known once
 Docker runs). An action is {id, label, primary} and, for a link, `href`; for a command to copy, `copy`."""
@@ -421,10 +422,17 @@ def _docker_action(action, cli, app):
         _asked["docker"] = time.monotonic()
 
 
+def _engine_of_wsl():
+    # Docker Engine installed in the distribution: its docker is a file of its own, where Docker Desktop's is a link
+    found = shutil.which("docker") or ""
+    return system() == "wsl" and bool(found) and not found.startswith("/mnt/") and not os.path.islink(found)
+
+
 def start_docker():
-    """Start the local Docker app if it is down. Leave explicit endpoints and WSL reconnects to the user."""
+    """At start, open the app that runs Docker on a Mac, or start Docker Desktop for WSL, when it is down. Docker named
+    by DOCKER_HOST, DOCKER_CONTEXT or another context, and an engine of the distribution, are the person's to start."""
     app, cli = docker_app(), desktop_cli()
-    if not (app or cli) or os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT"):
+    if not (app or cli) or os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT") or _engine_of_wsl():
         return
     if not _windows_docker():
         try:

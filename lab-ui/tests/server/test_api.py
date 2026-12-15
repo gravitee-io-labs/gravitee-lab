@@ -1959,8 +1959,8 @@ class StateOfCatalogs(LabUI):
 
 
 class Startup(Case):
-    """Bind the port before checking Docker, finishing recovery and starting first-run work. A second Lab UI or a CLI-only
-    invocation skips these startup steps."""
+    """Bind the port first; only once it is bound, start Docker where it is down, finish what a stop left, write the intent of the
+    first run and start the background threads. A second `make ui` touches nothing; `--check`, `--list` and `--e2e` run none of it."""
 
     STEPS = (("machine", "start_docker_background"), ("service", "recover"), ("moving", "recover_at_start"),
              ("firstrun", "reconcile"), ("firstrun", "start_worker"))

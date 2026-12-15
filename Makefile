@@ -81,7 +81,7 @@ openssl-ok:
 
 ##@ Run the lab
 
-# The Lab UI checks and starts Docker where it can without making it a prerequisite for opening the page
+# Docker is not checked here: the Lab UI starts it where it is down, and its first step gives the fix of what is missing, Docker included
 # Python keeps the locale of the terminal (a C locale stays C, in UTF-8 mode), so the Lab UI draws its marks as install.sh did
 ui: python-ok init ## Open the Lab UI on http://localhost:9000
 	@PYTHONCOERCECLOCALE=0 $(PYTHON) lab-ui/server.py
