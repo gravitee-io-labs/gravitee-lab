@@ -7,11 +7,13 @@ of what is tried and what is kept are the Lab's (`lab_ui/compat.py`). Each step 
     versions-plan PATH [--github-output]
         The matrix of the night: one job for each playground of the catalog and each set of versions it is to be tried on, which
         writes two outputs, `matrix` (`{"include": [{item, versions, name}]}`) and `count`. A set its record holds a result of is
-        not tried again while the playground's files and the Lab are the ones of that result (`results.json`, below).
+        not tried again while the playground's files and the Lab are the ones of that result (`results.json`, below), and a set
+        not tried not again that day.
     versions-record PATH --plan FILE --results DIR
         Writes in the catalog at PATH what each job of the plan found: each file of DIR is `{item, versions, code}`, which a run wrote,
         and only a job of the plan (FILE, the matrix the plan wrote) counts. Its result (works, fails, not tried: code 0, 1, 2), with
-        its date, its run, the playground's files and the Lab, replaces the one of the same set in the record of the playground,
+        its date, its run, the playground's files and the Lab, replaces the one of the same set (a run not tried replaces none but
+        another not tried) in the record of the playground,
         playgrounds/<id>/results.json, which every Lab installs with it; the page docs/compatibility.md says every record. The
         `tested` of a playground whose record changed is merged again (compat.merged): the newest set of each line that works, and
         the sets a person wrote. Prints a line for each playground whose `tested` it wrote. A file it does not write the way a
@@ -160,10 +162,15 @@ def plan_main(argv, out, err, **seams) -> int:
     night = seams.get("night", datetime.date.today().toordinal())
     lab = seams.get("lab", lab_commit())
 
+    day = datetime.date.fromordinal(night).isoformat()
+
     def known(uid, versions):
+        """A set has its result on these files and this Lab; one not tried only on the day it was, since what kept it from a run
+        may be gone the next (an image published, a package back on npm)."""
         place = folder / "playgrounds" / _local(uid)
         files = fingerprint(place)
-        return any(one["versions"] == versions and one.get("lab") == lab and one.get("files") == files for one in read_results(place))
+        return any(one["versions"] == versions and one.get("lab") == lab and one.get("files") == files
+                   and (one["result"] != "not tried" or one["date"] == day) for one in read_results(place))
     jobs = compat.plan(seams.get("project") or _project(), ns, seams.get("tags"), warn=lambda said: err.write(f"{said}\n"), night=night,
                        known=known)
     out.write("".join(f"{job['name']}\n" for job in jobs) or "Every playground is tested on the newest versions\n")
@@ -197,9 +204,9 @@ def record_results(folder, built, ns, planned, results, err, lab):
     """Writes each job that ran in the record of its playground (paths.RESULTS), the result replacing the one of the same set, and
     the page of the catalog; (lines said, the issues to open, the issues to close, how many jobs of the plan wrote no result, each
     said on `err`, {uid: its record} of the playgrounds whose record changed, the playgrounds a set of which now works or fails
-    where it did not). An exit code of 2 is a run that was not tried (a login
-    or a setting only a person can give, a version the seeder does not know yet): recorded, so that it is not tried again on the
-    same files and Lab, it says nothing of the versions and opens no issue."""
+    where it did not). An exit code of 2 is a run that was not tried (a login or a setting only a person can give, a version the
+    seeder does not know yet, an image that could not be pulled or built): it says nothing of the versions, so it opens no issue and
+    never replaces the result its set had; a set with none records it, so that it is not tried again that day."""
     server, repository, run_id = (os.environ.get(name, "") for name in ("GITHUB_SERVER_URL", "GITHUB_REPOSITORY", "GITHUB_RUN_ID"))
     run = f"{server}/{repository}/actions/runs/{run_id}" if server and repository and run_id else ""
     today = datetime.date.today().isoformat()
@@ -216,6 +223,8 @@ def record_results(folder, built, ns, planned, results, err, lab):
         versions = json.loads(job["versions"])
         entries = changed.get(uid, read_results(place))
         was = next((one["result"] for one in entries if one["versions"] == versions), None)
+        if code == 2 and was in ("works", "fails"):
+            continue
         if code != 2 and was != OUTCOME[code]:
             news.add(uid)   # what a Lab judges by changed: not a run not tried, nor the same result again
         entries = [one for one in entries if one["versions"] != versions] + [

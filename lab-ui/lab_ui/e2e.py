@@ -54,9 +54,10 @@ NAME_LIMIT = 200    # characters of an item named on a command line
 # start that would switch them), a registry that needs a login
 UNABLE = re.compile(r"Needs settings|Needs a license|Not in the license|License expired|The license|Would also change|"
                     r"Not logged in")
-# What a seed says of a version of Gravitee its seeder does not know yet (seeder/lab_seeder/versions.py): this Lab cannot try it, a later
-# one may. A version is not taken to fail for it
-UNSEEDED = re.compile(r"neither a release nor a build the seeder knows")
+# What a start that failed before the item met Gravitee says, so that the versions are not taken to fail for it: a version of Gravitee
+# its seeder does not know yet (seeder/lab_seeder/versions.py: a later Lab may try it), an image it could not pull (one not published
+# yet) and an image of the item that did not build (a package its Dockerfile installs, missing from npm for a while)
+UNTRIED = re.compile(r"neither a release nor a build the seeder knows|^Could not pull |\bfailed to solve: ")
 # What a container may be once started and settled: up, or a one-shot that ended well
 UP = {"running", "healthy", "done"}
 # What a set of versions may name: a setting in capitals that says the version, the tag, the registry, the image, the repository or
@@ -285,7 +286,7 @@ class Run:
                 raise
             if not done["ok"]:
                 error = done.get("error") or "the start failed"
-                raise (Unable if UNSEEDED.search(error) else Failed)(error)
+                raise (Unable if UNTRIED.search(error) else Failed)(error)
 
     def cancel(self, jid):
         """Cancels the job as its button does, and waits for it to end: its command ends with it."""

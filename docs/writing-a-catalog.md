@@ -210,8 +210,9 @@ starts on a machine with no lab, with the license, as the end-to-end run does. A
 in its job, so that a passing failure is not recorded.
 
 Every result goes in the playground's record, `playgrounds/<id>/results.json`, one entry for each set: *works*, *fails* or *not
-tried* (a version the seeder of the Lab does not know yet, a login only a person can give), with the date, the run, the playground's
-files and the Lab it was had on. A set is not tried again while the playground's folder and the Lab are the ones of its result:
+tried* (a version the seeder of the Lab does not know yet, a login only a person can give, an image that could not be pulled or
+built), with the date, the run, the playground's files and the Lab it was had on. A set not tried never replaces the result its set
+had, and is tried again the next day. A set is not tried again while the playground's folder and the Lab are the ones of its result:
 change the playground, or move the catalog to a newer Lab, and the next run tries again the newest releases and the sets of releases
 of its `tested`. Every Lab installs the record with the playground and judges the images saved against every set it worked on
 ([Tested versions](playgrounds.md#tested-versions)): someone who stays on an older release keeps a tested playground.
