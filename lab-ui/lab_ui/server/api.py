@@ -1022,11 +1022,13 @@ def is_lab_ui(port):
 
 
 def start_up():
-    """What the Lab does once its port is bound in this order: the sweeper finishes what a stop left in the installs of the Lab, what a
-    stop left of a change of Personal is put right, the intent of the first run is written and what has no copy is marked as downloading,
-    and the background threads of the Lab start. Each step is local and fast but the last ones, which return at once; a failure of one
-    is said in a line and never keeps the Lab from serving, because its row says what is wrong."""
-    for what, step in (("finishing what a stop left", service.recover),
+    """What the Lab does once its port is bound in this order: Docker is started where it is down, the sweeper finishes what a stop
+    left in the installs of the Lab, what a stop left of a change of Personal is put right, the intent of the first run is written and
+    what has no copy is marked as downloading, and the background threads of the Lab start. Each step is local and fast but those that
+    start a thread, which return at once; a failure of one is said in a line and never keeps the Lab from serving, because its row says
+    what is wrong."""
+    for what, step in (("starting Docker", machine.start_docker_background),
+                       ("finishing what a stop left", service.recover),
                        ("finishing a change of Personal that a stop left", moving.recover_at_start),
                        ("preparing the first run", firstrun.reconcile),
                        ("starting the download of catalogs", firstrun.start_worker),

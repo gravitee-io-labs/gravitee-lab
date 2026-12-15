@@ -2,10 +2,11 @@
 or later, the memory Docker has, the free disk where Docker keeps its images, the ports the platform publishes, and Git 2.25
 or later for the catalogs. The page asks again every few seconds while it shows them, so that a line turns right by itself
 once it is fixed. A fix is a link to open, a command to copy, or, on a Mac and in WSL, Docker Desktop to start, which is run
-here.
+here. When the Lab UI starts, it starts that app itself if Docker is down.
 
     report()        {checks: [{id, state, title, detail, actions}], ready}
     act(id)         runs a fix that runs here; CatalogError `machine_action` (400) for any other
+    start_docker_background()   at the Lab UI's start, starts Docker where start_docker() says, without waiting for it
 
 A state is ok, warn (the lab starts, with a risk), error (it does not), working (a fix is on its way) or idle (known once
 Docker runs). An action is {id, label, primary} and, for a link, `href`; for a command to copy, `copy`."""
@@ -133,6 +134,17 @@ def desktop_cli():
     return None
 
 
+def _windows_docker():
+    # Without WSL integration, the docker on PATH is Docker Desktop's Windows command rather than the distribution's.
+    return system() == "wsl" and (shutil.which("docker") or "").startswith("/mnt/")
+
+
+def _desktop_status(cli):
+    rc, out, _ = compose.run([cli, "desktop", "status"], timeout=15)
+    found = re.search(r"^Status\s+(\w+)", out, re.MULTILINE) if rc == 0 else None
+    return found.group(1).lower() if found else None
+
+
 def _desktop(title):
     """The Docker row in WSL when Docker does not answer in it: Docker Desktop for Windows not installed, not running,
     starting, connecting (its link serves the distribution and its daemon has not answered yet), or running without this
@@ -141,9 +153,7 @@ def _desktop(title):
     if not cli:
         return _check("docker", "error", title, "Docker is not installed", _install_docker())
     distro = os.environ.get("WSL_DISTRO_NAME") or "this distribution"
-    rc, out, _ = compose.run([cli, "desktop", "status"], timeout=15)
-    found = re.search(r"^Status\s+(\w+)", out, re.MULTILINE) if rc == 0 else None
-    status = found.group(1).lower() if found else None
+    status = _desktop_status(cli)
     if status != "running":
         if _waiting("docker") or status == "starting":
             return _check("docker", "working", title, "Docker Desktop is starting")
@@ -183,9 +193,7 @@ def _install_docker():
 def _docker():
     """The Docker row, and what Docker says of itself when it answers"""
     title = "Docker"
-    # In WSL without Docker Desktop's integration, `docker` is Docker Desktop's command for Windows: it only says so
-    windows = system() == "wsl" and (shutil.which("docker") or "").startswith("/mnt/")
-    if windows or compose.run(["docker", "--version"], timeout=10)[0] == 127:
+    if _windows_docker() or compose.run(["docker", "--version"], timeout=10)[0] == 127:
         if system() == "wsl":
             return _desktop(title), None
         app = docker_app()
@@ -400,23 +408,67 @@ DESKTOP_ACTIONS = {"start-desktop": ("start", "--detach"), "reconnect-desktop": 
 DESKTOP_APP = "Docker Desktop.exe"
 
 
+def _docker_action(action, cli, app):
+    if action == "open-docker":
+        command, timeout, failure = ["open", app[0]], 20, "The app did not open"
+    else:
+        command = [str(Path(cli).parents[2] / DESKTOP_APP)] if action == "open-desktop" else \
+            [cli, "desktop", *DESKTOP_ACTIONS[action]]
+        timeout, failure = 30, "Docker Desktop did not answer"
+    rc, _, err = compose.run(command, timeout=timeout)
+    if rc != 0:
+        raise CatalogError("machine_action", err.strip() or failure, 400)
+    if action != "open-desktop":
+        _asked["docker"] = time.monotonic()
+
+
+def _engine_of_wsl():
+    # Docker Engine installed in the distribution: its docker is a file of its own, where Docker Desktop's is a link
+    found = shutil.which("docker") or ""
+    return system() == "wsl" and bool(found) and not found.startswith("/mnt/") and not os.path.islink(found)
+
+
+def start_docker():
+    """At start, open the app that runs Docker on a Mac, or start Docker Desktop for WSL, when it is down. Docker named
+    by DOCKER_HOST, DOCKER_CONTEXT or another context, and an engine of the distribution, are the person's to start."""
+    app, cli = docker_app(), desktop_cli()
+    if not (app or cli) or os.environ.get("DOCKER_HOST") or os.environ.get("DOCKER_CONTEXT") or _engine_of_wsl():
+        return
+    if not _windows_docker():
+        try:
+            compose.docker_info()
+            return
+        except compose.ComposeError as error:
+            if "permission denied" in str(error).lower():
+                return
+        rc, context, _ = compose.run(["docker", "context", "show"], timeout=5)
+        local = "orbstack" if app and app[1] == "OrbStack" else "desktop-linux"
+        # A missing CLI is normal before the app's first run. Other contexts may name a different engine.
+        if rc != 127 and (rc != 0 or context.strip() not in ("default", local)):
+            return
+    if app and not _opening(app):
+        _docker_action("open-docker", cli, app)
+    elif cli and not _waiting("docker") and _desktop_status(cli) == "stopped":
+        _docker_action("start-desktop", cli, app)
+
+
+def start_docker_background():
+    """Let the UI serve its machine checks while Docker is starting."""
+    def start():
+        try:
+            start_docker()
+        except CatalogError as error:
+            print(f"Gravitee Lab UI: could not start Docker ({error})", file=sys.stderr)
+
+    threading.Thread(target=start, name="lab-start-docker", daemon=True).start()
+
+
 def act(action):
     """Runs a fix that runs on this machine: open the app that runs Docker, start or reconnect Docker Desktop from WSL, or
     Apple's installer of Git"""
     cli, app = desktop_cli(), docker_app()
-    if action == "open-docker" and app:
-        rc, _, err = compose.run(["open", app[0]], timeout=20)
-        if rc != 0:
-            raise CatalogError("machine_action", err.strip() or "The app did not open", 400)
-        _asked["docker"] = time.monotonic()
-    elif action in DESKTOP_ACTIONS and cli:
-        command = [str(Path(cli).parents[2] / DESKTOP_APP)] if action == "open-desktop" else \
-            [cli, "desktop", *DESKTOP_ACTIONS[action]]
-        rc, _, err = compose.run(command, timeout=30)
-        if rc != 0:
-            raise CatalogError("machine_action", err.strip() or "Docker Desktop did not answer", 400)
-        if action != "open-desktop":
-            _asked["docker"] = time.monotonic()
+    if (action == "open-docker" and app) or (action in DESKTOP_ACTIONS and cli):
+        _docker_action(action, cli, app)
     elif action == "install-clt" and system() == "mac":
         _asked["git"] = time.monotonic()
         compose.run(["/usr/bin/xcode-select", "--install"], timeout=20)

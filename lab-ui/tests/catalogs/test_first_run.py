@@ -423,6 +423,7 @@ class Early(Case):
     """The first start does not run when the Lab only checks, lists, or finds another Lab serving."""
 
     def setUp(self):
+        self.patch(api.machine, "start_docker_background")
         self.steps = [self.patch(firstrun, "reconcile", side_effect=AssertionError("reconcile ran")),
                       self.patch(firstrun, "start_worker", side_effect=AssertionError("the worker started")),
                       self.patch(service, "recover", side_effect=AssertionError("the sweeper ran"))]
